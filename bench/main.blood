@@ -9,6 +9,8 @@ const WARM_UP: u64 = 100
 const QUERIES: [str; 12] = ["s", "sl", "chr", "vsc", "phở", "inbox", "pull request", "switcher main", "excel plan", "quarterly plan second draft", "slakc", "zzzzzzzz"]
 /// The most that finding a query may take, from docs/requirements.md.
 const SEARCH_LIMIT_NS: u64 = 200_000
+/// Queries of one or two letters take far less, so they get a quarter of the time.
+const SHORT: u64 = 2
 /// Something else may keep the machine busy for a moment, so what is too slow gets this many tries.
 const TRIES: u64 = 4
 
@@ -91,7 +93,7 @@ fn search(name: str, w: core.World, limit_ns: u64) -> bool needs { std.sys.Stdio
     let good = true
     for q in QUERIES {
         for one_typo in [false, true] {
-            let quick = check("$name, \"$q\"${if one_typo { " with a typo" } else { "" }}", Limit { ns: limit_ns }, mut s, { mut s =>
+            let quick = check("$name, \"$q\"${if one_typo { " with a typo" } else { "" }}", Limit { ns: if q.len() <= SHORT { limit_ns / 4 } else { limit_ns } }, mut s, { mut s =>
                 s.ask(q, one_typo)
                 s.prefer(w, picks, 100)
                 let _ = s.jump(.WhenUnique).is_some().black_box()

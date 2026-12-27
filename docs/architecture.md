@@ -233,8 +233,8 @@ nothing for F13 and up, and nothing for what macOS or a menu takes. The names ar
 `sessions/` has scripts of what a user does and what should come of it. `replay` plays them with the engine and the
 bridge's fake Mac, and `docs/sessions.md` explains the lines. `bench` times the search and the engine with 200 windows,
 counts how often they allocate memory, and plays 30,000 sessions with the engine to see whether memory grows. Its limits
-are at or below the targets in `docs/requirements.md` and a few times what it takes now, because the machines that run
-it differ.
+are a few times what it takes now, because the machines that run it differ, and at or below the targets in
+`docs/requirements.md`. Only titles of 160 characters, all 200 of them, get twice the target.
 It also times how long the app needs to draw the panel, without what macOS and the graphics chip add.
 `tools/check.sh` runs both, so a session that goes another way, a slowdown or a leak fails the build.
 

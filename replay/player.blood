@@ -86,7 +86,10 @@ priv fn Player.act(mut p: Player, line: str, block: Vec<str>) needs { bridge.Mac
             bridge.Mac.FakeControl.lose_waiting()
         }
         "hold" => p.hold(p.modifiers(rest)?.states()[0])
-        "release" => p.hold(bridge.Modifiers { bits: 0 })
+        "release" => {
+            if p.held.bits == 0 { p.wrong("nothing is held")? }
+            p.hold(bridge.Modifiers { bits: 0 })
+        }
         "press" => p.press(rest)?
         "type" => p.type_in(rest)?
         "delete" => {
@@ -100,8 +103,15 @@ priv fn Player.act(mut p: Player, line: str, block: Vec<str>) needs { bridge.Mac
         }
         "click" => p.step(.Click { target: p.target(rest)? })
         "point" => p.step(.Point { target: p.target(rest)? })
-        "scroll" => p.step(.Scroll { by: p.whole(rest, -1000)? })
-        "elsewhere" => p.step(.Dismiss)
+        "scroll" => {
+            let by = p.whole(rest, -1000)?
+            if !p.engine.panel.open { p.wrong("there is no list to scroll")? }
+            p.step(.Scroll { by })
+        }
+        "elsewhere" => {
+            if !p.engine.panel.open { p.wrong("there is no list to click beside")? }
+            p.step(.Dismiss)
+        }
         "wait" => p.wait(p.whole(rest, 1)?.to_u64() * MS)
         "fingers" => p.land(words)?
         "slide" => p.slide(words)?
@@ -147,6 +157,7 @@ priv fn Player.wait(mut p: Player, ns: u64) needs { bridge.Mac, bridge.Mac.FakeC
 /// `open App` or `open App | Title`.
 priv fn Player.open(p: Player, text: str) needs { bridge.Mac.FakeControl } fails { Wrong } {
     let parts = text.split(" | ")
+    if parts.len() > 2 || parts[0].is_empty() || parts[parts.len() - 1].is_empty() { p.wrong("what opens is \"App\" or \"App | Title\"")? }
     let running = app_named(parts[0])
     if parts.len() == 1 && running.is_some() { p.wrong("\"$text\" is open already")? }
     let id = running ?? bridge.Mac.FakeControl.open_app(parts[0])
@@ -214,6 +225,7 @@ priv fn Player.deliver(mut p: Player, text: str) -> bool needs { bridge.Mac, bri
 /// Types one character after the other, all at the same moment. They go into the search while one is open.
 priv fn Player.type_in(mut p: Player, text: str) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
     if p.engine.panel.open && (!p.engine.panel.searching || p.held.bits != 0) { p.wrong("this list has no search field to type in, so its keys go with \"press\"")? }
+    if unquoted(text).is_empty() { p.wrong("there is nothing to type")? }
     for c in unquoted(text).chars() {
         let query = p.engine.panel.query.clone()
         query.push_char(c)
@@ -232,6 +244,7 @@ priv fn unquoted(text: str) -> str {
 
 /// `fingers 0.1,0.95 0.2,0.95`: these land, in this order.
 priv fn Player.land(mut p: Player, words: Vec<str>) needs { bridge.Mac.FakeControl } fails { Wrong } {
+    if words.len() == 1 { p.wrong("a finger is \"x,y\"")? }
     for w in words[1..] {
         let at = w.split(",")
         if at.len() != 2 { fail Wrong { line: p.line, reason: "a finger is \"x,y\"" } }
@@ -243,6 +256,7 @@ priv fn Player.land(mut p: Player, words: Vec<str>) needs { bridge.Mac.FakeContr
 /// `slide 0.05 -0.1`: all fingers go this far to the right and this far up, in ten steps.
 priv fn Player.slide(mut p: Player, words: Vec<str>) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
     if words.len() != 3 { fail Wrong { line: p.line, reason: "a slide is how far to the right and how far up" } }
+    if p.fingers.is_empty() { p.wrong("no finger is down")? }
     let x = p.number(words[1])? / 10.0
     let y = p.number(words[2])? / 10.0
     for _ in 0..10u64 {

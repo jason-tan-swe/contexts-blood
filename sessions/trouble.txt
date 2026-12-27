@@ -17,11 +17,10 @@ list
 release
 front Notes | Ideas
 
-# The news that Command is up gets lost.
+# The news that Command is up gets lost. The list ends as soon as the core knows that something is missing.
 open Mail | Inbox
 hold command
 press tab
 release-unheard
-wait 1100
 list closed
 front Notes | Ideas

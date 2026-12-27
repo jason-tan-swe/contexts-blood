@@ -15,11 +15,21 @@ Commit `685d1b2`. One approved, three asked for changes. Major findings, all fix
   to agree with the script.
 - **One entry leaked on every switch passed the memory check.** The limit went from 1 MB to 200 KB in 30,000 sessions.
 
-Small ones that are fixed as well: time limits of about five times what a step takes now, instead of up to 66 times; a
+Small ones that are fixed as well: time limits of three to five times what a step takes now, instead of up to 66 times; a
 key that changes nothing has to be marked as such; numbers that make no sense, scripts without a step and titles that
 two windows share are told; the memory check also starts and quits an app each time; a test that the app starts with
 what it remembers; sessions for the rules of the letter jump that had none, for "best-match", for turning a list into
 a search, for minimizing and hiding, and for options that are off. The default file says that ignored and paused apps
 stay so with the sidebar off.
 
-Known and left as it is: the memory check covers the engine, not the screens.
+## Round 2
+
+Commit `1ce97c1`, a round on those fixes. All four approved it. Small ones that are fixed as well: every step that can
+do nothing is told; a session no longer waits for something that has happened already; a search with one or two letters
+has a limit of its own; an app that is ignored twice is kept once.
+
+Known and left as it is:
+
+- The memory check covers the engine, not the screens, and lets one lost number of 8 bytes in a whole session pass.
+- The longer searches may take as long as the target allows, which is several times what most of them take.
+- The question whether keys are still held, once a second, has tests in `core` and no session.
