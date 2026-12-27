@@ -1,6 +1,6 @@
 name: check
-# Every push is checked on Linux. Hosted Macs cost about ten times as much, so they only join a run that was
-# started by hand, once Linux passes. main only ever moves to a commit that has already passed on its branch.
+# Every push is checked on Linux. Hosted Macs only join a run that was started by hand, once Linux passes.
+# main only ever moves to a commit that has already passed on its branch.
 on:
   push:
     branches-ignore: [main]

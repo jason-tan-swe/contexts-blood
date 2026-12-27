@@ -1,41 +1,40 @@
 # Requirements
 
-What version 1 has to do. Checkers judge every change against this file, so change it only when Jason
-decides something.
+What version 1 has to do. Checkers judge every change against this file, so change it only when the owner
+decides something. The owner is the one person this app is for.
 
-It is the requirements part of the plan of December 27, 2026. Jason's own words come first and win
+It is the requirements part of the plan that the owner agreed to. The core requirements come first and win
 wherever the rest differs.
 
-## In Jason's words
+## Core requirements
 
-All from December 27, 2026.
-
-1. "Replicate https://contexts.co but in blood lang for Mac."
-2. "me silicon command tab with sidebar and gestures but opportunity to disable those"
-3. "also need the ability to do something like cmd space to pop open the window and use fuzzy search or
-   even faster algorithm but not intensive that allows one to type a letter and it goes to that
-   particular currently open application"
-4. "rebindable too"
-5. "for your question should be able to customize it". The question was whether a typed letter switches
-   at once or waits for Enter.
-6. "sounds good. prioritize performance and less about niceties of the ui prioritizing
-   minimalisticness and lots of customizable for power users". What sounded good: when two apps share a
-   letter, both stay listed with the usual pick on top, and an app can be given a fixed letter.
+1. **What it is:** the app does what [Contexts](https://contexts.co) does, for the Mac, written in Blood.
+2. **For whom, and what is in it:** it is for the owner alone, on Apple Silicon. It has Command-Tab, a sidebar
+   and gestures. The sidebar and the gestures can each be switched off.
+3. **Search:** a shortcut such as Command-Space opens a window where typing finds things with fuzzy search, or
+   with something even faster, as long as it isn't heavy. Typing a letter goes to that particular app among
+   those that are open now.
+4. **Shortcuts:** all of them can be changed, the one for search too.
+5. **What a letter does:** whether a typed letter switches at once or waits for Enter is a setting.
+6. **Two apps with the same letter:** both stay listed with the usual pick on top. An app can be given a fixed
+   letter.
+7. **Priorities:** performance comes first, and niceties of the interface matter less. It is minimal, and
+   power users can customize a lot.
 
 ## Settled
 
-- It is for Jason only, on an Apple Silicon Mac.
+- It is for the owner only, on an Apple Silicon Mac.
 - Version 1 has Command-Tab, search with a letter jump, the sidebar and gestures. The sidebar and
   gestures each have an off switch.
 - Every shortcut can be changed.
 - Where goals conflict, performance wins, then customization, then looks. The screens stay plain: rows
   of icon and title, no animation, no window previews.
-- Private Mac calls and a small Objective-C part are allowed. This follows the plan's recommendation;
-  Jason was shown both and said to begin.
+- Private Mac calls and a small Objective-C part are allowed. This follows the plan's recommendation,
+  which the owner saw and then said to begin.
 
 ## Still open
 
-- The macOS version on Jason's Mac. The plan supports 26 and 27, with 15 as the floor.
+- The macOS version on the owner's Mac. The plan supports 26 and 27, with 15 as the floor.
 - The app's name. `contexts-blood` is the repository's name and a placeholder. The app can't be called
   Contexts or use its icon.
 - The default search shortcut. The plan recommends Command-Space with Spotlight's shortcut turned off.
@@ -73,7 +72,7 @@ This inventory comes from the Contexts 3.9 feature page and its full release his
 | Fast Search | Hold a modifier such as Fn, type one or two letters, release to switch | Modifier-key watch | 1 |
 | Left or right modifier | The left and right keys can be set separately | Modifier-key watch | 1 |
 | Fixed keyboard language | Search can always use one input source | Input source | 1 |
-| Letter jump | Jason's addition, described in the next section | None | 1 |
+| Letter jump | An addition to what Contexts does, described in the next section | None | 1 |
 
 ### Sidebar
 
