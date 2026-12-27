@@ -1,0 +1,53 @@
+/// What the app remembers by itself from run to run: the picks, and what the user chose in the sidebar's menus.
+/// The user's settings are apart, because the app never writes to those.
+namespace core
+
+pub struct State {
+    pub picks: Picks = Picks {}
+    /// Apps that no list shows, as `AppEntry.key`.
+    pub ignored: Vec<str> = []
+    /// Apps in which the shortcuts are paused.
+    pub paused: Vec<str> = []
+}
+
+/// As the state file keeps it.
+pub fn State.text(s: State) -> str {
+    let out = "# contexts-blood writes this file itself.\n"
+    out.push("ignored = ${quoted(s.ignored)}\npaused = ${quoted(s.paused)}\n")
+    for x in s.picks.all {
+        out.push("\n[[pick]]\nquery = ${toml.format_toml_string(x.query)}\napp = ${toml.format_toml_string(x.app)}\ntitle = ${toml.format_toml_string(x.title)}\n")
+    }
+    out
+}
+
+priv fn quoted(names: Vec<str>) -> str {
+    let all: Vec<str> = [toml.format_toml_string(n) for n in names]
+    "[${std.text.join(all, ", ")}]"
+}
+
+/// Reads what `text` wrote. What can't be read is left out, because losing it does little harm.
+pub fn State.parse(text: str) -> State {
+    let out = State {}
+    let file = try { toml.parse_with(text, .V1_1)? } catch { toml.Error { .. } => return out }
+    for v in file.get_array("ignored") ?? [] { if v is .Str { v } { out.ignored.push(v.clone()) } }
+    for v in file.get_array("paused") ?? [] { if v is .Str { v } { out.paused.push(v.clone()) } }
+    for v in file.get_array("pick") ?? [] {
+        if v.get_str("query") is .Some(query) && v.get_str("app") is .Some(app) && v.get_str("title") is .Some(title) && out.picks.all.len() < MAX_PICKS {
+            out.picks.all.push(Pick.saved(query, app, title))
+        }
+    }
+    out
+}
+
+/// Takes over what an earlier run remembered. For an engine that hasn't started.
+pub fn Engine.restore(mut e: Engine, move s: State) {
+    e.picks = s.picks
+    e.world.ignored = s.ignored
+    e.paused_apps = s.paused
+}
+
+/// What there is to remember now.
+pub fn Engine.state(e: Engine) -> State { State { picks: Picks { all: e.picks.all.clone(), revision: e.picks.revision }, ignored: e.world.ignored.clone(), paused: e.paused_apps.clone() } }
+
+/// Whether that is something else than `s`.
+pub fn Engine.differs(e: Engine, s: State) -> bool { e.picks.revision != s.picks.revision || e.world.ignored != s.ignored || e.paused_apps != s.paused }

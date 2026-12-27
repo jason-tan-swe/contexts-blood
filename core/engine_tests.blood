@@ -1476,6 +1476,9 @@ test "an app that is ignored by hand leaves the open list, and one that is pause
         assert d.selected() == window(LIST)
         d.engine.step(.On { target: .Window { id: IDEAS }, action: .Ignore }, d.now)
         assert shown(d.engine.panel.list) == [4, 2]
+        // Once more keeps it once.
+        d.engine.step(.On { target: .Window { id: IDEAS }, action: .Ignore }, d.now)
+        assert d.engine.world.ignored.len() == 1
         d.engine.step(.On { target: .Window { id: IDEAS }, action: .ListIgnored }, d.now)
         assert shown(d.engine.panel.list).contains(1) && d.engine.world.ignored == []
         assert !d.engine.paused_in(d.mail)

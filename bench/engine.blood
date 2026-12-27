@@ -1,0 +1,124 @@
+/// The engine as a whole: how long the user waits for it, and whether its memory grows.
+namespace bench
+
+/// Our share of a switch may be 5 ms, says docs/requirements.md. Opening the list and letting go are the two halves of
+/// it. These limits are three to five times what they take, so that a slowdown shows long before the user feels it.
+const OPEN_LIMIT_NS: u64 = 60_000
+const SWITCH_LIMIT_NS: u64 = 20_000
+/// A letter may take 16 ms until it is on the screen, and nearly all of that is for drawing.
+const LETTER_LIMIT_NS: u64 = 40_000
+/// Apps change their titles all the time, also while nobody switches.
+const NEWS_LIMIT_NS: u64 = 5_000
+const IDLE_LIMIT_NS: u64 = 2_000
+
+/// Sessions before memory is measured and until it is measured again. A day has fewer switches than that.
+const SETTLE: u64 = 3_000
+const DAY: u64 = 30_000
+/// About 7 bytes for each session. Usually it doesn't grow at all.
+const GROWTH_LIMIT: u64 = 200_000
+
+struct Bench {
+    engine: core.Engine
+    now: u64 = 0
+    /// Counts up, for titles that are never the same.
+    n: u64 = 0
+    /// Something didn't do what is timed, so its time says nothing.
+    wrong: bool = false
+}
+
+/// How many items are listed. `.None` with no list open.
+fn Bench.listed(b: Bench) -> Option<u64> { if b.engine.panel.open { .Some(b.engine.panel.list.items.len()) } else { .None } }
+
+fn Bench.expect(mut b: Bench, right: bool) { if !right { b.wrong = true } }
+
+fn Bench.step(mut b: Bench, input: core.Input) needs { bridge.Mac } {
+    b.now += 1_000_000
+    b.engine.step(input, b.now)
+}
+
+fn Bench.hold(mut b: Bench, bits: u32) needs { bridge.Mac, Feed } {
+    Feed.push(.ModifiersChanged { held: bridge.Modifiers { bits }, time_ns: b.now })
+    b.step(.Wake)
+}
+
+fn Bench.press(mut b: Bench, code: u32) needs { bridge.Mac } {
+    for h in b.engine.hotkeys() {
+        if h.code == code && !h.shift {
+            b.step(.Hotkey { id: h.id })
+            return
+        }
+    }
+}
+
+/// Command-Tab, letting go, then a search with a jump in it.
+fn Bench.session(mut b: Bench, round: u64) needs { bridge.Mac, Feed } {
+    b.hold(bridge.LEFT_COMMAND)
+    for _ in 0..1 + round % 5 { b.press(48) }
+    b.expect(b.listed() == .Some(WINDOWS))
+    b.hold(0)
+    b.expect(b.listed() is .None)
+    b.press(49)
+    b.expect(b.engine.panel.searching)
+    b.hold(0)
+    b.step(.Typed { text: "pull" })
+    b.step(.Press { key: core.Key { code: 36 }, mods: core.Mods {}, repeat: false })
+    b.expect(b.listed() is .None)
+    // An app starts with a window, and both go again.
+    let app = bridge.AppId { pid: (APPS + round).to_i32() + 1 }
+    let id = bridge.WindowId { number: (WINDOWS + round).to_u32() + 1 }
+    let one = window(round, " in round $round")
+    one.id = id
+    one.app = app
+    Feed.push(.AppUpdated { app: bridge.App { id: app, name: "App $round", bundle_id: "test.app$round" } })
+    Feed.push(.WindowUpdated { window: one })
+    Feed.push(.AppFocused { app })
+    Feed.push(.WindowFocused { window: id })
+    b.step(.Wake)
+    Feed.push(.WindowClosed { window: id })
+    Feed.push(.AppClosed { app })
+    b.step(.Wake)
+}
+
+fn engine() -> bool needs { std.sys.Stdio } {
+    provide { Still() } {
+        let b = Bench { engine: core.Engine.new(core.Settings.default()) }
+        for e in scan("") { Feed.push(e) }
+        b.step(.Wake)
+        let good: Vec<bool> = []
+        b.hold(bridge.LEFT_COMMAND)
+        good.push(check("Command-Tab opens the list", Limit { ns: OPEN_LIMIT_NS, allocations: 30 }, mut b, { mut b => b.press(48) }, { mut b =>
+            b.expect(b.listed() == .Some(WINDOWS))
+            b.step(.Dismiss)
+        }))
+        b.press(48)
+        good.push(check("letting go brings the window", Limit { ns: SWITCH_LIMIT_NS, allocations: 5 }, mut b, { mut b => b.hold(0) }, { mut b =>
+            b.expect(b.listed() is .None)
+            b.hold(bridge.LEFT_COMMAND)
+            b.press(48)
+        }))
+        b.hold(0)
+        b.press(49)
+        b.hold(0)
+        good.push(check("a letter in the search", Limit { ns: LETTER_LIMIT_NS, allocations: 5 }, mut b, { mut b => b.step(.Typed { text: "qu" }) }, { mut b =>
+            b.expect(b.listed() is .Some(n) && n > 0 && n < WINDOWS)
+            b.step(.Typed { text: "" })
+            b.expect(b.listed() == .Some(WINDOWS))
+        }))
+        b.step(.Dismiss)
+        good.push(check("a window gets another title", Limit { ns: NEWS_LIMIT_NS, allocations: 10 }, mut b, { mut b =>
+            b.n += 1
+            Feed.push(.WindowUpdated { window: window(b.n % WINDOWS, " ${b.n}") })
+            b.step(.Wake)
+        }, { mut b => b.expect(b.engine.world.window(window(b.n % WINDOWS, "").id) is .Some(w) && w.window.title.ends_with(" ${b.n}")) }))
+        good.push(check("nothing happened", Limit { ns: IDLE_LIMIT_NS }, mut b, { mut b => b.step(.Wake) }, { _ => }))
+
+        for round in 0..SETTLE { b.session(round) }
+        let before = std.perf.rss_bytes() ?? 0
+        for round in 0..DAY { b.session(SETTLE + round) }
+        let grown = (std.perf.rss_bytes() ?? 0).saturating_sub(before)
+        let small = before > 0 && grown <= GROWTH_LIMIT
+        std.sys.Stdio.eprintln("${if small { "ok  " } else { "GROWS" }} memory after $DAY sessions: ${grown / 1000} KB more than the ${before / 1000} KB before")
+        if b.wrong { std.sys.Stdio.eprintln("WRONG a session went another way than it should") }
+        small && !b.wrong && !good.contains(false)
+    }
+}

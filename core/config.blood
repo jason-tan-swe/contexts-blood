@@ -66,6 +66,7 @@ priv fn Reader.settings(mut r: Reader, move root: Node, mut s: Settings) {
     } else {
         for x in s.switchers { for shortcut in x.shortcuts { r.claim(shortcut, 0) } }
     }
+    r.sidebar(r.section(mut root, "sidebar"), mut s.sidebar)
     r.list_keys(r.section(mut root, "list-keys"), mut s.list_keys)
     r.search(r.section(mut root, "search"), mut s.search)
     r.gesture(r.section(mut root, "gesture"), mut s)
@@ -88,14 +89,28 @@ priv fn Reader.switcher(mut r: Reader, move t: Node, mut all: Vec<Switcher>) {
     r.everywhere(mut t, "back", mut s.back)
     r.flag(mut t, "hold", mut s.hold)
     r.choice(mut t, "scope", [("all-apps", Scope.AllApps), ("current-app", Scope.CurrentApp)], mut s.list.scope)
-    r.choice(mut t, "sort", [("recent", Sort.Recent), ("name", Sort.Name)], mut s.list.sort)
-    r.choice(mut t, "group", [("none", Grouping.None), ("space", Grouping.Space), ("app", Grouping.App)], mut s.list.group)
+    r.in_order(mut t, mut s.list)
     r.what_to_list(mut t, mut s.list)
     r.done(t, "[[switcher]]")
     all.push(s)
 }
 
-/// The options that a switcher and the search share.
+priv fn Reader.sidebar(mut r: Reader, move t: Node, mut s: Sidebar) {
+    r.choice(mut t, "show", [("always", SidebarShow.Always), ("at-edge", SidebarShow.AtEdge), ("off", SidebarShow.Off)], mut s.show)
+    r.choice(mut t, "edge", [("left", Edge.Left), ("right", Edge.Right)], mut s.edge)
+    r.flag(mut t, "hide-in-full-screen", mut s.hide_in_full_screen)
+    r.number(mut t, "width", 100.0, 10000.0, mut s.width)
+    r.in_order(mut t, mut s.list)
+    r.what_to_list(mut t, mut s.list)
+    r.done(t, "[sidebar]")
+}
+
+priv fn Reader.in_order(mut r: Reader, mut t: Node, mut o: ListOptions) {
+    r.choice(mut t, "sort", [("recent", Sort.Recent), ("name", Sort.Name)], mut o.sort)
+    r.choice(mut t, "group", [("none", Grouping.None), ("space", Grouping.Space), ("app", Grouping.App)], mut o.group)
+}
+
+/// The options that a switcher, the sidebar and the search share.
 priv fn Reader.what_to_list(mut r: Reader, mut t: Node, mut o: ListOptions) {
     r.choice(mut t, "spaces", [("all", SpaceFilter.All), ("visible-and-full-screen", SpaceFilter.VisibleAndFullScreen), ("visible", SpaceFilter.Visible)], mut o.spaces)
     r.flag(mut t, "this-display", mut o.this_display)

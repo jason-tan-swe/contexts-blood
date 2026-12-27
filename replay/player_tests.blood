@@ -1,0 +1,110 @@
+/// A script that is wrong has to say so, or the ones that pass would mean nothing.
+namespace replay
+
+fn outcome(script: str) -> str {
+    provide { bridge.Mac.Fake() } {
+        try {
+            play(script)?
+            "fine"
+        } catch { Wrong { line, reason } => "$line: $reason" }
+    }
+}
+
+/// What `expect_front` says.
+fn front(p: Player, wanted: str) -> str needs { bridge.Mac.FakeControl } {
+    try {
+        p.expect_front(wanted)?
+        "fine"
+    } catch { Wrong { line, reason } => "$line: $reason" }
+}
+
+const TWO: str = "open Notes | Ideas\nopen Mail | Inbox\n"
+
+test "a script passes when all of it comes true" {
+    assert outcome("$TWO\nhold command\npress tab\nlist\n  Mail | Inbox\n  > Notes | Ideas\nrelease\nlist closed\nfront Notes | Ideas\n") == "fine"
+}
+
+test "what comes out differently is told with its line, and with what came" {
+    assert outcome("${TWO}front Notes | Ideas") == "3: in front is Mail | Inbox"
+    assert outcome("${TWO}hold command\npress tab\nlist closed") == "5: the list is open\n  Mail | Inbox\n  > Notes | Ideas"
+    assert outcome("${TWO}hold command\npress tab\nlist\n  > Mail | Inbox\n  Notes | Ideas").starts_with("5: the list is open")
+    assert outcome("${TWO}hold command\npress tab\nlist\n  Mail | Inbox").starts_with("5: the list is open")
+    assert outcome("${TWO}list") == "3: the list is closed"
+    assert outcome("settings\n  show-after-ms = 100\n${TWO}hold command\npress tab\nlist\n  Mail | Inbox\n  > Notes | Ideas").starts_with("7: the list is hidden")
+}
+
+test "keys that nothing takes, and letters that land in an app, don't go unnoticed" {
+    assert outcome("${TWO}press tab") == "3: nothing of the switcher takes \"tab\" now"
+    assert outcome("${TWO}type hello\nwait 1") == "4: before this, \"hello\" was typed into the app in front"
+    assert outcome("${TWO}type hello\nlanded help") == "4: \"hello\" was typed into the app"
+    assert outcome("${TWO}type hello") == "3: at the end, \"hello\" was typed into the app in front"
+}
+
+test "a line that makes no sense is told" {
+    assert outcome("dance") == "1: there is no step \"dance\""
+    assert outcome("focus Inbox") == "1: there is no window \"Inbox\""
+    assert outcome("quit Mail") == "1: there is no app \"Mail\""
+    assert outcome("press foo") == "1: \"foo\" is not a key"
+    assert outcome("wait long") == "1: \"long\" is not a number"
+    assert outcome("hold tab") == "1: \"tab\" is not a modifier key"
+    assert outcome("click Mail | Inbox") == "1: \"Mail | Inbox\" isn't in the list"
+    assert outcome("# one\nsettings\n  badges = true\n  badges = 1\nopen Mail").starts_with("4: ")
+    assert outcome("open Mail\nsettings\n  badges = true") == "2: nothing goes below \"settings\""
+    assert outcome("open Mail\n  Inbox") == "1: nothing goes below \"open\""
+}
+
+test "a step that can't happen, or would do nothing, is told" {
+    let ideas = "${TWO}close Ideas\n"
+    assert outcome("${ideas}focus Ideas") == "4: there is no window \"Ideas\""
+    assert outcome("${ideas}close Ideas") == "4: there is no window \"Ideas\""
+    assert outcome("${TWO}open Notes | Inbox\nfocus Inbox") == "4: there are 2 windows \"Inbox\""
+    assert outcome("${TWO}open Mail") == "3: \"Mail\" is open already"
+    assert outcome("lift") == "1: no finger is down"
+    assert outcome("slide 0 -0.1") == "1: no finger is down"
+    assert outcome("fingers") == "1: a finger is \"x,y\""
+    assert outcome("release") == "1: nothing is held"
+    assert outcome("scroll 1") == "1: there is no list to scroll"
+    assert outcome("elsewhere") == "1: there is no list to click beside"
+    assert outcome("type") == "1: there is nothing to type"
+    for name in ["", " Notes |", " A | B | C"] { assert outcome("open$name") == "1: what opens is \"App\" or \"App | Title\"" }
+    assert outcome("lift 3") == "1: nothing goes after \"lift\""
+    assert outcome("hold command\nrelease foo") == "2: nothing goes after \"release\""
+    assert outcome("wait -5") == "1: \"-5\" makes no sense here"
+    assert outcome("wait nan").starts_with("1: ")
+    assert outcome("scroll 1.7") == "1: \"1.7\" makes no sense here"
+    assert outcome("${TWO}hold command\npress tab\npress x") == "5: the list does nothing with \"x\""
+    assert outcome("${TWO}hold command\npress tab\npress down in vain") == "5: the switcher does something with \"down\""
+    assert outcome("${TWO}press x in vain") == "fine"
+    assert outcome("${TWO}hold command\npress tab\ntype x").starts_with("5: this list has no search field")
+    assert outcome("${TWO}hold command\npress space\nrelease\ndelete 1") == "6: there is nothing to delete"
+}
+
+test "a script without a step isn't a session" {
+    assert outcome("") == "1: nothing happens in this script"
+    assert outcome("# later\n\nsettings\n  badges = true\n") == "1: nothing happens in this script"
+}
+
+test "an app or a window that is gone can open again" {
+    for gone in ["quit Notes", "close Ideas", "hold command\npress tab\npress q\nrelease"] {
+        assert outcome("$TWO$gone\nopen Notes | Ideas\nfront Notes | Ideas\nfocus Inbox\nfocus Ideas\nhold command\npress tab\nlist\n  Notes | Ideas\n  > Mail | Inbox") == "fine"
+    }
+}
+
+test "in front is what the Mac says, not what the switcher hopes for" {
+    provide { bridge.Mac.Fake() } {
+        let p = Player { engine: core.Engine.new(core.Settings.default()), line: 7 }
+        let app = bridge.Mac.FakeControl.open_app("Notes")
+        let _ = bridge.Mac.FakeControl.open_window(app, "Ideas")
+        // Nothing has told the switcher yet.
+        assert front(p, "Notes | Ideas") == "7: in front is Notes | Ideas, but the switcher takes it for nothing"
+        p.wake()
+        assert front(p, "Notes | Ideas") == "fine"
+        assert front(p, "Notes") == "7: in front is Notes | Ideas"
+    }
+}
+
+test "a space at the end of a search shows" {
+    let search = "${TWO}hold command\npress space\nrelease\ntype \"in \"\n"
+    assert outcome("${search}list for \"in \"\n  > Mail | Inbox") == "fine"
+    assert outcome("${search}list for in\n  > Mail | Inbox").starts_with("7: the list is for \"in \"")
+}

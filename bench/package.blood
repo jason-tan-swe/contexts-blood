@@ -5,5 +5,7 @@ Package {
     deps: [
         Dep { name: "bridge" }
         Dep { name: "core" }
+        Dep { name: "stage", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
     ]
 }

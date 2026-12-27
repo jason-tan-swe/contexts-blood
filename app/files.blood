@@ -1,5 +1,4 @@
-/// The two files of the app: the user's settings, which it only reads, and its own state, which holds what was
-/// chosen for which query.
+/// The two files of the app: the user's settings, which it only reads, and its own state.
 namespace app
 
 /// How often it looks whether the settings have changed. That costs one question to the file system.
@@ -23,8 +22,8 @@ pub struct Files {
     priv seen: Option<Version> = .None
     /// The file was gone or empty at the last look.
     priv gone: bool = false
-    /// The `Picks.revision` in the state file.
-    priv saved: u64 = 0
+    /// What the state file says.
+    priv saved: core.State = core.State {}
     priv cannot_save: bool = false
 }
 
@@ -75,44 +74,47 @@ pub fn read_settings(path: str) -> core.Settings needs { std.sys.Fs } fails { co
     core.Settings.parse(text)?
 }
 
-/// What was chosen in earlier runs. A state file that can't be read counts as none.
-pub fn Files.picks(f: Files) -> core.Picks needs { std.sys.Fs } {
-    try { core.Picks.parse(std.sys.Fs.read_text(f.state)?) } catch {
-        std.sys.IoError { .. } => core.Picks {}
-        std.Malformed { .. } => core.Picks {}
-    }
+/// The app as it starts: with the settings file, and with what it remembers.
+pub fn Files.start(mut f: Files) -> Model needs { std.sys.Fs, std.sys.Stdio } {
+    let model = Model.new(f.look() ?? core.Settings.default())
+    f.tell()
+    model.settings_file = f.settings.clone()
+    model.mistakes = f.mistakes.clone()
+    model.on_defaults = !f.mistakes.is_empty()
+    f.restore(mut model.engine)
+    model
 }
 
-/// Writes the state file if something was chosen since the last time. When that fails, the next call tries again.
-pub fn Files.save(mut f: Files, picks: core.Picks) needs { std.sys.Fs, std.sys.Stdio } {
-    if picks.revision == f.saved { return }
+/// Gives the engine what earlier runs remembered. A state file that can't be read counts as none.
+pub fn Files.restore(mut f: Files, mut e: core.Engine) needs { std.sys.Fs } {
+    let s = try { core.State.parse(std.sys.Fs.read_text(f.state)?) } catch {
+        std.sys.IoError { .. } => core.State {}
+        std.Malformed { .. } => core.State {}
+    }
+    e.restore(move s)
+    f.saved = e.state()
+}
+
+/// Writes the state file if there is something new. When that fails, the next call tries again.
+pub fn Files.save(mut f: Files, e: core.Engine) needs { std.sys.Fs, std.sys.Stdio } {
+    if !e.differs(f.saved) { return }
+    let now = e.state()
     try {
         std.sys.Fs.make_dir_all(std.path.parent(f.state) ?? "/")?
-        std.sys.Fs.write_atomic(f.state, picks.text())?
-        f.saved = picks.revision
+        std.sys.Fs.write_atomic(f.state, now.text())?
+        f.saved = now
         f.cannot_save = false
     } catch {
         std.sys.IoError { .. } => {
-            if !f.cannot_save { std.sys.Stdio.eprintln("${f.state} can't be written, so what was chosen is only kept until the app quits.") }
+            if !f.cannot_save { std.sys.Stdio.eprintln("${f.state} can't be written, so what the app remembers is only kept until the app quits.") }
             f.cannot_save = true
         }
     }
 }
 
-/// The app with what the files say.
-pub fn Files.start(mut f: Files) -> Model needs { std.sys.Fs, std.sys.Stdio } {
-    let m = Model.new(f.look() ?? core.Settings.default())
-    m.settings_file = f.settings.clone()
-    m.mistakes = f.mistakes.clone()
-    m.on_defaults = !f.mistakes.is_empty()
-    m.engine.picks = f.picks()
-    f.tell()
-    m
-}
-
-/// Brings the files and the running app in line: saves what was chosen, and takes in new settings.
+/// Brings the files and the running app in line: saves what is to be remembered, and takes in new settings.
 pub fn Files.follow(mut f: Files, mut m: Model) -> bool needs { bridge.Mac, std.sys.Fs, std.sys.Stdio } {
-    f.save(m.engine.picks)
+    f.save(m.engine)
     let before = f.mistakes.clone()
     let news = false
     if f.look() is .Some(settings) {

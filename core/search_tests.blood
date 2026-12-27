@@ -537,13 +537,3 @@ fn forgives_one(mut t: std.Tape) -> bool {
 test "with one typo allowed, exactly what fits without one character is found, too" {
     verify.property(name: "forgives one", seed: 10, trials: 3000) { mut t => forgives_one(mut t) }
 }
-
-test "picks are the same after they were written and read" {
-    let picks = Picks {}
-    for i in 0..MAX_PICKS + 5 { picks.all.push(Pick.saved("q$i", "app", "Tab\there \"$i\"\u{1}")) }
-    let again = Picks.parse(picks.text())
-    assert again.all.len() == MAX_PICKS && again.revision == 0
-    for i in 0..MAX_PICKS { assert again.all[i].query == picks.all[i].query && again.all[i].app == "app" && again.all[i].title == picks.all[i].title }
-    assert Picks.parse("[[pick]]\nquery = \"a\"\n[[pick]]\nquery = \"b\"\napp = \"x\"\ntitle = \"\"").all.len() == 1
-    assert Picks.parse("[[pick").all.is_empty() && Picks.parse("pick = 1").all.is_empty()
-}

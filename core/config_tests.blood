@@ -48,6 +48,19 @@ group = "app"
 ignore = ["Finder", { app = "Mail", title = "Inbox*" }, { title = "Untitled" }]
 [[switcher]]
 name = "two"
+[sidebar]
+show = "at-edge"
+edge = "right"
+hide-in-full-screen = false
+width = 300
+sort = "recent"
+group = "app"
+spaces = "visible"
+this-display = true
+minimized = "left-out"
+hidden = "left-out"
+windowless = "in-order"
+ignore = ["Music"]
 [list-keys]
 next = ["j"]
 previous = ["k"]
@@ -99,6 +112,11 @@ test "every option does what it says" {
     for r in [Rule.new(.Some("Mail"), .Some("Inbox*")), Rule.new(.None, .Some("Untitled"))] { if r is .Some(r) { rules.push(r.clone()) } }
     assert one.list.ignore == rules
     assert s.switchers[1] == Switcher { name: "two", shortcuts: [] }
+    let bar = s.sidebar
+    assert bar.show == .AtEdge && bar.edge == .Right && !bar.hide_in_full_screen && bar.width == 300.0
+    assert bar.list == ListOptions {
+        sort: .Recent, group: .App, spaces: .Visible, this_display: true, minimized: .LeftOut, hidden: .LeftOut, windowless: .InOrder, ignore: app_rules(["Music"])
+    }
     assert s.list_keys == ListKeys {
         next: [chord("j")], previous: [chord("k")], choose: [chord("space")], cancel: [chord("escape"), chord("period")]
         close: [chord("x")], quit: [chord("control+q")], minimize: [], hide: [chord("shift+h")], search: [chord("slash")]
@@ -129,7 +147,7 @@ test "the default file explains every option, and names no other" {
         assert DEFAULT_FILE.contains("\n$key = ")
         options += 1
     }
-    assert options == 51
+    assert options == 63
 }
 
 test "what isn't there keeps its default" {
@@ -174,7 +192,7 @@ test "all mistakes are told, from top to bottom" {
         "6: the file has no option \"serach\""
     ]
     assert wrong("[[switcher]]\nhold = 1\n\n[[switcher]]\nholds = true") == ["2: \"hold\" is either true or false", "5: [[switcher]] has no option \"holds\""]
-    for place in ["[list-keys]", "[search]", "[gesture]"] { assert wrong("$place\nx = 1") == ["2: $place has no option \"x\""] }
+    for place in ["[sidebar]", "[list-keys]", "[search]", "[gesture]"] { assert wrong("$place\nx = 1") == ["2: $place has no option \"x\""] }
 }
 
 test "shortcuts that can't work are mistakes" {
@@ -230,7 +248,7 @@ test "fixed letters and the gesture's switcher have to exist" {
 
 test "numbers have limits" {
     let limits: Vec<(str, str, str, str)> = [
-        ("show-after-ms", "", "0", "5000"), ("font-size", "look", "6", "72"), ("icon-size", "look", "8", "256"), ("width", "look", "100", "10000")
+        ("show-after-ms", "", "0", "5000"), ("font-size", "look", "6", "72"), ("icon-size", "look", "8", "256"), ("width", "look", "100", "10000"), ("width", "sidebar", "100", "10000")
         ("remember-up-to", "search", "0", "100"), ("hold-keys-ms", "search", "0", "5000"), ("fingers", "gesture", "2", "5")
         ("zone-height", "gesture", "0.01", "1"), ("zone-width", "gesture", "0.01", "1"), ("step", "gesture", "0.005", "0.5")
     ]

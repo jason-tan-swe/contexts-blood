@@ -1,0 +1,106 @@
+# Command-Space, a letter: straight to the only app with it, as the requirements describe.
+open Safari | News
+open Slack | general
+open Slack | random
+open Google Chrome | Search
+open Mail | Inbox
+
+hold command
+press space
+release
+list for
+  Mail | Inbox
+  > Google Chrome | Search
+  Slack | random
+  Slack | general
+  Safari | News
+# Typed quickly. The rest of the word doesn't land in the app.
+type chrome
+list closed
+front Google Chrome | Search
+wait 200
+type x
+wait 60
+type x
+landed x
+
+# Two apps with an S: both stay, and the second letter decides. Slack opens with the window used last.
+hold command
+press space
+release
+type s
+list for s
+  > Slack | random
+  Slack | general
+  Safari | News
+type l
+list closed
+front Slack | random
+wait 300
+
+# The one chosen with Enter is on top the next time.
+focus Inbox
+hold command
+press space
+release
+type s
+press down
+press down
+press enter
+front Safari | News
+focus general
+focus Inbox
+hold command
+press space
+release
+type s
+list for s
+  > Safari | News
+  Slack | general
+  Slack | random
+press escape
+front Mail | Inbox
+
+# A space first turns the jump off, and then titles count as well.
+hold command
+press space
+release
+type " g"
+list for  g
+  > Google Chrome | Search
+  Slack | general
+delete 1
+type gen
+press enter
+front Slack | general
+
+# Both start with SL, so that doesn't decide, and Enter does.
+open Slides | Talk
+open Mail | Draft
+hold command
+press space
+release
+type sl
+list for sl
+  > Slides | Talk
+  Slack | general
+  Slack | random
+press enter
+front Slides | Talk
+wait 300
+
+# The app that the user is in doesn't count, so C stays with Chrome.
+open Calendar | March
+hold command
+press space
+release
+type c
+front Google Chrome | Search
+wait 300
+# When it is the only one, the jump goes to its next window.
+focus Draft
+hold command
+press space
+release
+type m
+front Mail | Inbox

@@ -1,0 +1,26 @@
+# Windows close under the list, and the core falls behind. The list still ends, and the right window comes.
+open Notes | Ideas
+open Mail | Draft
+open Notes | Shopping
+open Mail | Inbox
+
+hold command
+press tab
+close Shopping
+list
+  Mail | Inbox
+  > Mail | Draft
+  Notes | Ideas
+quit Mail
+list
+  > Notes | Ideas
+release
+front Notes | Ideas
+
+# The news that Command is up gets lost. The list ends as soon as the core knows that something is missing.
+open Mail | Inbox
+hold command
+press tab
+release-unheard
+list closed
+front Notes | Ideas

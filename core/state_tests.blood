@@ -1,0 +1,45 @@
+namespace core
+
+test "what is remembered is the same after it was written and read" {
+    let s = State { ignored: ["com.example.dock", "a \"name\", [x]"], paused: ["phở"] }
+    for i in 0..MAX_PICKS + 5 { s.picks.all.push(Pick.saved("q$i", "app", "Tab\there \"$i\"\u{1}")) }
+    let again = State.parse(s.text())
+    assert again.ignored == s.ignored && again.paused == s.paused
+    assert again.picks.all.len() == MAX_PICKS && again.picks.revision == 0
+    for i in 0..MAX_PICKS {
+        let pick = again.picks.all[i]
+        assert pick.query == s.picks.all[i].query && pick.app == "app" && pick.title == s.picks.all[i].title
+    }
+}
+
+test "what can't be read of the state is left out" {
+    let s = State.parse("ignored = [\"x\", 1]\npaused = 5\n[[pick]]\nquery = \"a\"\n[[pick]]\nquery = \"b\"\napp = \"x\"\ntitle = \"\"")
+    assert s.ignored == ["x"] && s.paused == [] && s.picks.all.len() == 1
+    assert State.parse("[[pick").picks.all.is_empty() && State.parse("pick = 1").picks.all.is_empty() && State.parse("") .ignored == []
+}
+
+test "an app that was ignored or paused in the sidebar still is after a restart" {
+    let kept = ""
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        let before = d.engine.state()
+        assert !d.engine.differs(before)
+        d.engine.step(.On { target: .Window { id: LIST }, action: .Ignore }, d.now)
+        assert d.engine.differs(before)
+        before = d.engine.state()
+        d.engine.step(.On { target: .Window { id: INBOX }, action: .Pause }, d.now)
+        assert d.engine.differs(before)
+        kept = d.engine.state().text()
+    }
+    provide { bridge.Mac.Fake() } {
+        let mail = bridge.Mac.FakeControl.open_app("Mail")
+        let _ = bridge.Mac.FakeControl.open_window(bridge.Mac.FakeControl.open_app("Notes"), "List")
+        let _ = bridge.Mac.FakeControl.open_window(mail, "Inbox")
+        let e = Engine.new(Settings.default())
+        e.restore(State.parse(kept))
+        e.step(.Wake, 0)
+        assert e.paused && e.paused_in(mail)
+        let list = e.world.list(ListOptions {}, .None)
+        assert list.items.len() == 1 && list.items[0].app == mail
+    }
+}

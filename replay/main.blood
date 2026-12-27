@@ -1,0 +1,23 @@
+namespace replay
+
+/// Plays the scripts named on the command line. 1 when one of them goes another way than it says.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let failed = false
+    for path in std.os.args() {
+        try {
+            let script = std.sys.Fs.read_text(path)?
+            provide { bridge.Mac.Fake() } { play(script)? }
+            std.sys.Stdio.eprintln("ok   $path")
+        } catch {
+            Wrong { line, reason } => {
+                std.sys.Stdio.eprintln("$path:$line: $reason")
+                failed = true
+            }
+            _ => {
+                std.sys.Stdio.eprintln("$path can't be read")
+                failed = true
+            }
+        }
+    }
+    if failed || std.os.args().is_empty() { 1 } else { 0 }
+}

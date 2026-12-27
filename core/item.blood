@@ -29,7 +29,8 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
             return
         }
         .Ignore => {
-            e.world.ignored.push(a.key().to_owned())
+            let key = a.key().to_owned()
+            if !e.world.ignored.contains(key) { e.world.ignored.push(key) }
             e.world.revision += 1
             e.follow()
             return

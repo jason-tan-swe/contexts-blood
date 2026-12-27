@@ -1,0 +1,139 @@
+# Command-Tab: hold, press, let go. The list shows windows, last used first.
+open Notes | Ideas
+open Mail | Draft
+open Notes | Shopping
+open Mail | Inbox
+
+hold command
+press tab
+list
+  Mail | Inbox
+  > Notes | Shopping
+  Mail | Draft
+  Notes | Ideas
+release
+list closed
+front Notes | Shopping
+
+# A quick one goes back to where the user was.
+hold command
+press tab
+release
+front Mail | Inbox
+
+# Further down, back up, and around the end.
+hold command
+press tab
+press tab
+press down
+list
+  Mail | Inbox
+  Notes | Shopping
+  Mail | Draft
+  > Notes | Ideas
+hold command+shift
+press tab
+hold command
+list
+  Mail | Inbox
+  Notes | Shopping
+  > Mail | Draft
+  Notes | Ideas
+press down
+press down
+list
+  > Mail | Inbox
+  Notes | Shopping
+  Mail | Draft
+  Notes | Ideas
+press escape
+list closed
+release
+front Mail | Inbox
+
+# The selected window can be closed from the list, and its app can be quit.
+hold command
+press tab
+press w
+list
+  Mail | Inbox
+  > Mail | Draft
+  Notes | Ideas
+press down
+press q
+list
+  Mail | Inbox
+  > Mail | Draft
+release
+front Mail | Draft
+
+# A click takes an item.
+open Notes | Ideas
+hold command
+press tab
+list
+  Notes | Ideas
+  > Mail | Draft
+  Mail | Inbox
+click Mail | Inbox
+list closed
+release
+front Mail | Inbox
+
+# The wheel and the pointer select one.
+hold command
+press tab
+list
+  Mail | Inbox
+  > Notes | Ideas
+  Mail | Draft
+scroll 1
+release
+front Mail | Draft
+hold command
+press tab
+press tab
+list
+  Mail | Draft
+  Mail | Inbox
+  > Notes | Ideas
+point Mail | Inbox
+release
+front Mail | Inbox
+
+# A key that means nothing changes nothing, and a click elsewhere closes the list.
+hold command
+press tab
+press x in vain
+elsewhere
+list closed
+release
+front Mail | Inbox
+
+# What is minimized or hidden goes last, and comes back when it is chosen.
+hold command
+press tab
+press m
+press escape
+press tab
+list
+  Mail | Inbox
+  > Notes | Ideas
+  Mail | Draft
+press tab
+release
+front Mail | Draft
+focus Ideas
+focus Draft
+hold command
+press tab
+press h
+press escape
+press tab
+list
+  Mail | Draft
+  > Mail | Inbox
+  Notes | Ideas
+press tab
+release
+front Notes | Ideas

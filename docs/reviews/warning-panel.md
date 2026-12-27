@@ -47,3 +47,6 @@ For N-06: `PermissionChanged { granted: true }` should come at the start too, be
 the permission was lost.
 
 For A-03, on a real Mac: the button that opens the settings file, which no test runs.
+
+Then `main` was merged in, with the replays and the state file. Both sides had given `app.Files` a `start`, which is one
+function now, and its test checks what each side needs.

@@ -1,0 +1,23 @@
+# With "best-match", a letter always switches, to the first in the list.
+settings
+  [search]
+  jump = "best-match"
+open Safari | News
+open Slack | general
+open Slack | random
+open Mail | Inbox
+
+hold command
+press space
+release
+type s
+list closed
+front Slack | random
+wait 300
+focus News
+focus Inbox
+hold command
+press space
+release
+type s
+front Safari | News
