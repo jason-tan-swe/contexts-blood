@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="243" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#dfe3ea"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="399" height="194" rx="10" fill="#f7f7f8" stroke="#c9cacf" stroke-width="1"/>
+<rect x="219.71" y="152" width="164.29" height="27" rx="6" fill="#2a5db8"/>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#1d1e21">The switcher needs a permission</text>
+<text x="16" y="56.05" font-size="13" fill="#1d1e21">Without it, the switcher can't see or change windows.</text>
+<text x="16" y="81.05" font-size="13" fill="#1d1e21">In System Settings, open Privacy &amp; Security, then</text>
+<text x="16" y="98.05" font-size="13" fill="#1d1e21">System &amp; App Protection Override, and choose Bypass</text>
+<text x="16" y="115.05" font-size="13" fill="#1d1e21">System Protections for contexts-blood, for all apps.</text>
+<text x="16" y="140.05" font-size="13" fill="#1d1e21">If it is on there already, turn it off and on again.</text>
+<text x="146.1" y="170.05" font-size="13" fill="#63666e">Not now</text>
+<text x="233.71" y="170.05" font-size="13" fill="#ffffff">Open System Settings</text>
+</g>
+</svg>

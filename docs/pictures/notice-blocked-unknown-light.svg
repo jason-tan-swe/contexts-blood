@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="201" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#dfe3ea"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="399" height="152" rx="10" fill="#f7f7f8" stroke="#c9cacf" stroke-width="1"/>
+<rect x="337.32" y="110" width="46.68" height="27" rx="6" fill="#2a5db8"/>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#1d1e21">An app is blocking shortcuts</text>
+<text x="16" y="56.05" font-size="13" fill="#1d1e21">It has a password field open, and macOS hides the</text>
+<text x="16" y="73.05" font-size="13" fill="#1d1e21">keys from other apps then. It doesn't say which app.</text>
+<text x="16" y="98.05" font-size="13" fill="#1d1e21">Until it is closed, these do nothing: fn with letters.</text>
+<text x="351.32" y="128.05" font-size="13" fill="#ffffff">OK</text>
+</g>
+</svg>

@@ -202,6 +202,20 @@ change:
   from the settings, because the app never writes to the settings file. They last until the app ends, and from
   C-07 on they belong into its state file.
 
+What doesn't work shows in a notice, a small panel in the corner of the main display (`app/notice.blood`):
+
+- **One notice at a time, with one thing to do about it.** They come in the order of `About`: the permission, then
+  mistakes in the settings, then shortcuts that don't work, then shortcuts that a password field keeps from working.
+- **It goes away by itself** when it is no longer true. What the user puts away stays away until it is over or says
+  something else. Shortcuts are the exception, because they are let go and taken again all the time: the same notice
+  about them doesn't come twice before the app ends.
+- **It never takes the keyboard,** so it is no hindrance to typing or to an open list.
+- **A password field is news only after ten seconds, and only while the user is in another app.** Typing a password
+  takes the shortcuts away by design. An app that forgets to end that is what the user has to know about. Shortcuts
+  that macOS itself brings go on working, so when all are of that kind, there is no notice (`core/blocked.blood`).
+- **The panel's height is known before it is drawn,** so the text is broken into lines by the letters' usual widths,
+  a little too early rather than too late.
+
 The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
 pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app
 icons are colored squares, because only macOS has the real ones.
@@ -225,7 +239,7 @@ the same as `Settings.default()`.
 - A file that is gone or empty counts from the second look on, because an editor may be saving it.
 - **An option is in four places:** the struct it belongs to, `config.blood`, `default_file.blood` and the test with
   every option. The one with the defaults fails when the default file and the code differ.
-- `Files.mistakes` is what a warning should show. Until there is one, they go to the program's error output.
+- `Files.mistakes` go to the notice (`Model.mistakes`), and to the program's error output.
 - **What was chosen for a query** is in `~/Library/Application Support/contexts-blood/state.toml`, written at most every
   two seconds and when the app quits. It holds window titles, and nothing in it is ever sent anywhere.
 

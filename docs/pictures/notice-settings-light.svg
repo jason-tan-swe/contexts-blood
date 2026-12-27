@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="209" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#dfe3ea"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="399" height="160" rx="10" fill="#f7f7f8" stroke="#c9cacf" stroke-width="1"/>
+<rect x="247.41" y="118" width="136.59" height="27" rx="6" fill="#2a5db8"/>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#1d1e21">2 mistakes in the settings</text>
+<text x="16" y="56.05" font-size="13" fill="#1d1e21">Line 2: &quot;width&quot; is a number from 100.0 to 10000.0</text>
+<text x="16" y="81.05" font-size="13" fill="#1d1e21">Line 5: &quot;comand&quot; is not a modifier key</text>
+<text x="16" y="106.05" font-size="13" fill="#1d1e21">Until the file is right, the settings from before stay.</text>
+<text x="173.8" y="136.05" font-size="13" fill="#63666e">Not now</text>
+<text x="261.41" y="136.05" font-size="13" fill="#ffffff">Open the settings</text>
+</g>
+</svg>

@@ -99,12 +99,27 @@ pub fn Files.save(mut f: Files, picks: core.Picks) needs { std.sys.Fs, std.sys.S
     }
 }
 
+/// The app with what the files say.
+pub fn Files.start(mut f: Files) -> Model needs { std.sys.Fs, std.sys.Stdio } {
+    let m = Model.new(f.look() ?? core.Settings.default())
+    m.settings_file = f.settings.clone()
+    m.mistakes = f.mistakes.clone()
+    m.on_defaults = !f.mistakes.is_empty()
+    m.engine.picks = f.picks()
+    f.tell()
+    m
+}
+
 /// Brings the files and the running app in line: saves what was chosen, and takes in new settings.
 pub fn Files.follow(mut f: Files, mut m: Model) needs { bridge.Mac, std.sys.Fs, std.sys.Stdio } {
     f.save(m.engine.picks)
     let before = f.mistakes.clone()
-    if f.look() is .Some(settings) { m.engine.use_settings(settings) }
+    if f.look() is .Some(settings) {
+        m.engine.use_settings(settings)
+        m.on_defaults = false
+    }
     if f.mistakes == before { return }
+    m.mistakes = f.mistakes.clone()
     if f.mistakes.is_empty() {
         std.sys.Stdio.eprintln(if f.seen == .Some(.Missing) { "${f.settings} is gone, so every option has its default" } else { "${f.settings} is fine again" })
     } else { f.tell() }

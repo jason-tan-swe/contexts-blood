@@ -81,6 +81,77 @@ priv fn search(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHost
     }
 }
 
+/// Every kind of notice, with what brings it up.
+priv fn notices(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    for (name, major, minor) in [("notice-permission-26", 26u32, 0u32), ("notice-permission-27-0", 27, 0), ("notice-permission-27-3", 27, 3), ("notice-permission-lost", 26, 0)] {
+        provide { bridge.Mac.Fake(), Desk.New() } {
+            bridge.Mac.FakeControl.emit(.Started { os: bridge.OsVersion { major, minor, patch: 0 } })
+            bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+            if name.ends_with("lost") { bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true }) }
+            bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+            save_notice(folder, name, theme, Stage.open(settings(theme)))?
+        }
+    }
+    for name in ["notice-settings", "notice-settings-start"] {
+        provide { bridge.Mac.Fake(), Desk.New() } {
+            bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+            let s = Stage.open(settings(theme))
+            s.model.on_defaults = name.ends_with("start")
+            let file: str = if s.model.on_defaults { "\n[look]\nwidht = 600\n" } else { "[look]\nwidth = \"wide\"\n\n[search]\nshortcuts = [\"comand+space\"]\n" }
+            try { let _ = core.Settings.parse(file)? } catch { core.Mistakes { all } => s.model.mistakes = all }
+            s.send(.Keeper, .Step { input: .Wake })
+            save_notice(folder, name, theme, move s)?
+        }
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .Spotlight, enabled: true })
+        let st = settings(theme)
+        st.replace_macos_shortcuts = false
+        save_notice(folder, "notice-macos", theme, Stage.open(move st))?
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        DeskControl.refuse(49)
+        save_notice(folder, "notice-refused", theme, Stage.open(settings(theme)))?
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp] { bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true }) }
+        let st = settings(theme)
+        st.replace_macos_shortcuts = false
+        save_notice(folder, "notice-macos-command-tab", theme, Stage.open(move st))?
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp] { bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true }) }
+        let s = Stage.open(settings(theme))
+        let st = settings(theme)
+        st.switchers = []
+        bridge.Mac.FakeControl.fail_next(.TimedOut)
+        s.model.engine.use_settings(move st)
+        save_notice(folder, "notice-macos-off", theme, move s)?
+    }
+    for name in ["notice-blocked", "notice-blocked-unknown"] {
+        provide { bridge.Mac.Fake(), Desk.New() } {
+            bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+            let _ = open_windows([("Safari", "Sign in"), ("Mail", "Inbox")])
+            let st = settings(theme)
+            st.search.fast = [core.FN]
+            let s = Stage.open(move st)
+            bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: if name.ends_with("unknown") { .None } else { .Some(bridge.AppId { pid: 101 }) } })
+            s.turn()
+            DeskControl.advance(10_000_000_000)
+            save_notice(folder, name, theme, move s)?
+        }
+    }
+}
+
+priv fn save_notice(folder: str, name: str, theme: core.Theme, move s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    s.turn()
+    if s.shown(.Notice) is .Some(w) { save(folder, name, theme, w)? }
+}
+
 /// The sidebar of a Mac with two Spaces: at rest, under the pointer, and with an item's menu.
 priv fn sidebar(folder: str, theme: core.Theme, edge: core.Edge) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
     provide { bridge.Mac.Fake(), Desk.New() } {
@@ -124,6 +195,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
                 for count in [1u64, 20, 200] { switcher(args[0], theme, count)? }
                 grouped(args[0], theme)?
                 search(args[0], theme)?
+                notices(args[0], theme)?
                 for edge in [core.Edge.Left, core.Edge.Right] { sidebar(args[0], theme, edge)? }
             }
         }

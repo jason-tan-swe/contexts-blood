@@ -1,0 +1,15 @@
+/// Breaking text into lines.
+namespace app
+
+test "text breaks between words, and nothing gets lost" {
+    let text = "In System Settings, open Privacy & Security, then Accessibility, and turn on contexts-blood."
+    for width in [40.0f32, 150.0, 368.0, 5000.0] { assert std.text.join(broken(text, 13.0, width), " ") == text }
+    assert broken(text, 13.0, 5000.0).len() == 1 && broken(text, 13.0, 368.0).len() == 2
+    // A word alone can be too long.
+    assert broken("a incomprehensibilities b", 13.0, 40.0) == ["a", "incomprehensibilities", "b"]
+    assert broken("", 13.0, 100.0) == [""]
+    // Wide letters need more lines, and larger ones too.
+    assert broken("WWWW WWWW WWWW", 13.0, 150.0).len() > broken("iiii iiii iiii", 13.0, 150.0).len()
+    assert broken(text, 26.0, 368.0).len() > 3
+    assert broken("これは 長い 文です", 13.0, 60.0).len() == 3
+}

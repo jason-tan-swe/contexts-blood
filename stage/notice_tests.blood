@@ -1,0 +1,302 @@
+/// Whole sessions with the notices about what doesn't work.
+namespace stage
+
+fn Stage.notice(s: Stage) -> Vec<str> { s.on(.Notice) }
+
+/// Presses the button with this label.
+fn Stage.answer(mut s: Stage, label: str) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let at: Option<(f32, f32)> = .None
+    if s.shown(.Notice) is .Some(w) { for t in w.seen() { if t.text == label { at = .Some((t.x + t.w / 2.0, t.y + t.h / 2.0)) } } }
+    assert at.is_some()
+    if at is .Some(p) { s.click(.Notice, p.0, p.1) }
+}
+
+/// Lets the time pass that a password field may be there.
+fn Stage.wait_long(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, DeskControl, ui.WindowHost } {
+    DeskControl.advance(10_000_000_000)
+    s.turn()
+}
+
+fn started(major: u32, minor: u32) needs { bridge.Mac.FakeControl } {
+    bridge.Mac.FakeControl.emit(.Started { os: bridge.OsVersion { major, minor, patch: 0 } })
+    bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+}
+
+fn opened_settings() -> Vec<bridge.SettingsPage> needs { bridge.Mac.FakeControl } {
+    let out: Vec<bridge.SettingsPage> = []
+    for c in bridge.Mac.FakeControl.sent() { if c is .OpenSettings { page } { out.push(page) } }
+    out
+}
+
+test "while everything works, there is no notice" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        let s = Stage.open(core.Settings.default())
+        s.command_tab()
+        s.let_go()
+        s.wait_long()
+        assert s.at(.Notice) is .None
+    }
+}
+
+test "without the permission, the notice says where it is, and goes away once it is there" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        started(26, 1)
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        let s = Stage.open(core.Settings.default())
+        assert s.notice() == [
+            "The switcher needs a permission", "Without it, the switcher can't see or change windows."
+            "In System Settings, open Privacy & Security, then", "Accessibility, and turn on contexts-blood."
+            "If it is on there already, turn it off and on again.", "Not now | Open System Settings"
+        ]
+        // In the corner of the main display, below the menu bar, and never with the keyboard.
+        let .Some(w) = s.shown(.Notice) else { assert false; return }
+        let .Some(at) = w.origin() else { assert false; return }
+        assert at.x + w.size().w == MAIN_DISPLAY.width - 16.0 && at.y + w.size().h == MAIN_DISPLAY.height - 40.0
+        assert s.keyboard is .None
+        s.answer("Open System Settings")
+        // It stays, because it says what to do there.
+        assert opened_settings() == [bridge.SettingsPage.Permission] && s.notice().len() == 6
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        s.turn()
+        assert s.notice() == []
+        // Taken away again, it is told again.
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        s.turn()
+        assert s.notice()[0] == "The switcher lost its permission"
+        s.answer("Not now")
+        s.wait_long()
+        assert s.notice() == [] && opened_settings().len() == 1
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        s.turn()
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        s.turn()
+        assert s.notice()[0] == "The switcher lost its permission"
+    }
+}
+
+test "each macOS version has its own place for the permission" {
+    for (major, minor, place) in [
+        (15u32, 6u32, "Accessibility, and turn on"), (26, 9, "Accessibility, and turn on"), (27, 0, "Device Control and Data Access, and turn on"), (27, 2, "Device Control and Data Access, and turn on")
+        (27, 3, "System & App Protection Override, and choose Bypass System Protections"), (28, 0, "System & App Protection Override, and choose Bypass System Protections")
+    ] {
+        provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+            started(major, minor)
+            bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+            let s = Stage.open(core.Settings.default())
+            assert std.text.join(s.notice(), " ").contains("then $place")
+        }
+    }
+}
+
+test "mistakes in the settings name the line, and the button opens the file" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        s.model.settings_file = "/Users/me/settings.toml"
+        s.model.mistakes = [core.Mistake { line: 12, reason: "too wide" }]
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice() == ["A mistake in the settings", "Line 12: too wide", "Until the file is right, the settings from before stay.", "Not now | Open the settings"]
+        s.answer("Open the settings")
+        assert DeskControl.edited() == ["/Users/me/settings.toml"] && s.notice().len() == 4
+        s.answer("Not now")
+        s.wait_long()
+        assert s.notice() == [] && DeskControl.edited().len() == 1
+        // Other mistakes are news.
+        for i in 0..6u32 { s.model.mistakes.push(core.Mistake { line: 20 + i, reason: "too high" }) }
+        s.model.on_defaults = true
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice()[0] == "7 mistakes in the settings" && s.notice()[4..7] == ["Line 22: too high", "And 3 more.", "Until the file is right, every option has its default."]
+        s.model.mistakes.clear()
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice() == []
+    }
+}
+
+test "a shortcut that macOS keeps leads to its place in System Settings" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .Spotlight, enabled: true })
+        let settings = core.Settings.default()
+        settings.replace_macos_shortcuts = false
+        let s = Stage.open(move settings)
+        assert s.notice()[..2] == ["A shortcut doesn't work", "macOS keeps command+space for Spotlight."]
+        s.answer("Open System Settings")
+        assert opened_settings() == [bridge.SettingsPage.KeyboardShortcuts]
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .Spotlight, enabled: false })
+        s.turn()
+        assert s.notice() == []
+        // There is no switch for Command-Tab there, only in the switcher's own settings.
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+        s.turn()
+        assert s.notice()[1] == "macOS keeps command+tab for the next app."
+        s.answer("Open the settings")
+        assert DeskControl.edited().len() == 1
+    }
+}
+
+test "a shortcut that is taken can be tried again" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        DeskControl.refuse(49)
+        let s = Stage.open(core.Settings.default())
+        assert s.notice()[..2] == ["A shortcut doesn't work", "macOS doesn't let the switcher have command+space."]
+        let before = DeskControl.registered().len()
+        s.answer("Try again")
+        assert s.notice().len() > 2 && DeskControl.registered().len() == before
+        DeskControl.allow(49)
+        s.answer("Try again")
+        assert s.notice() == [] && DeskControl.registered().len() == before + 1
+    }
+}
+
+test "a password field in an app that the user has left is told, once it lasts" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let settings = core.Settings.default()
+        settings.search.fast = [core.FN]
+        let s = Stage.open(move settings)
+        // The user types a password in Safari.
+        bridge.Mac.FakeControl.focus_window(ids[1])
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .Some(bridge.AppId { pid: 102 }) })
+        s.turn()
+        s.wait_long()
+        assert s.notice() == []
+        // Then goes elsewhere, and Safari goes on hiding the keys.
+        bridge.Mac.FakeControl.focus_window(ids[2])
+        s.turn()
+        assert s.notice() == []
+        let sh = ui.app.Shell.new<app.Win, app.Msg>()
+        s.model.shell(mut sh)
+        assert sh.ats.find_index({ a => a.deadline_ns == app.Desk.now() + 10_000_000_000 }).is_some()
+        s.wait_long()
+        assert s.notice()[0] == "Safari is blocking shortcuts" && s.notice()[3] == "Until it is closed, these do nothing: fn with letters."
+        s.answer("Show Safari")
+        assert bridge.Mac.FakeControl.sent().contains(.ActivateApp { app: bridge.AppId { pid: 102 } }) && s.notice() == []
+        // Put away, it isn't told again with every other app.
+        bridge.Mac.FakeControl.focus_window(ids[2])
+        s.turn()
+        s.wait_long()
+        s.answer("Not now")
+        for id in [ids[1], ids[0]] {
+            bridge.Mac.FakeControl.focus_window(id)
+            s.turn()
+            s.wait_long()
+            assert s.notice() == []
+        }
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: false, app: .None })
+        s.turn()
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
+        s.turn()
+        s.wait_long()
+        assert s.notice()[0] == "An app is blocking shortcuts"
+        s.answer("OK")
+        assert s.notice() == []
+    }
+}
+
+test "a password field is no news when all shortcuts still work" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .Some(bridge.AppId { pid: 102 }) })
+        s.turn()
+        s.wait_long()
+        assert s.notice() == []
+    }
+}
+
+test "one notice shows at a time, the most important first, and the list works beside it" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        DeskControl.refuse(49)
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        let s = Stage.open(core.Settings.default())
+        s.model.mistakes = [core.Mistake { line: 1, reason: "too wide" }]
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice()[0] == "The switcher needs a permission"
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        s.turn()
+        assert s.notice()[0] == "A mistake in the settings"
+        s.command_tab()
+        assert s.panel().len() == 3 && s.keyboard == .Some(.Panel)
+        s.let_go()
+        assert raised() == [ids[1]]
+        s.answer("Not now")
+        assert s.notice()[0] == "A shortcut doesn't work"
+    }
+}
+
+test "each problem with a shortcut says what to do" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        // Holding back the letters for Fast Search doesn't work.
+        let fast = core.Settings.default()
+        fast.search.fast = [core.FN]
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        s.model.engine.use_settings(move fast)
+        s.turn()
+        s.turn()
+        assert s.notice() == [
+            "A shortcut doesn't work", "macOS doesn't let the switcher have fn with letters."
+            "Another app may have it. Quit that app and try again, or", "choose another shortcut in the settings.", "Not now | Try again"
+        ]
+        s.answer("Try again")
+        s.turn()
+        assert s.notice() == []
+    }
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp, .NextWindow] { bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true }) }
+        let s = Stage.open(core.Settings.default())
+        assert s.notice() == []
+        // Without any switcher, macOS should have its own shortcuts again.
+        let none = core.Settings.default()
+        none.switchers = []
+        bridge.Mac.FakeControl.fail_next(.TimedOut)
+        s.model.engine.use_settings(move none)
+        s.turn()
+        s.turn()
+        assert s.notice() == ["A shortcut doesn't work", "macOS didn't turn its shortcut for the next app on again.", "Not now | Try again"]
+        s.answer("Try again")
+        s.turn()
+        assert s.notice() == []
+    }
+}
+
+test "several shortcuts with one remedy share a notice, and the next remedy follows" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp, .Spotlight] { bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true }) }
+        let settings = core.Settings.default()
+        settings.replace_macos_shortcuts = false
+        let s = Stage.open(move settings)
+        assert s.notice()[1] == "macOS keeps command+space for Spotlight."
+        s.answer("Not now")
+        assert s.notice() == ["2 shortcuts don't work", "macOS keeps command+tab for the next app.", "macOS keeps shift+command+tab for the app before.", "To take it from macOS, set replace-macos-shortcuts to", "true.", "Not now | Open the settings"]
+        s.answer("Not now")
+        assert s.notice() == []
+    }
+}
+
+test "a notice grows with the letters and stays on the display" {
+    for size in [9.0f32, 13.0, 24.0] {
+        provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+            started(27, 3)
+            bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+            let settings = core.Settings.default()
+            settings.look.font_size = size
+            let s = Stage.open(move settings)
+            let .Some(w) = s.shown(.Notice) else { assert false; return }
+            for t in w.seen() { assert t.x >= 16.0 && t.x + t.w <= w.size().w - 16.0 && t.y + t.h <= w.size().h }
+            let .Some(at) = w.origin() else { assert false; return }
+            assert at.x + w.size().w == MAIN_DISPLAY.width - 16.0
+        }
+    }
+}

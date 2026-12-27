@@ -9,9 +9,7 @@ priv const CHECK_SECONDS: i64 = 20
 fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let runner = ui.app.Runner.open<Win, Msg>()
     defer runner.close()
-    let model = Model.new(files.look() ?? core.Settings.default())
-    files.tell()
-    model.engine.picks = files.picks()
+    let model = files.start()
     let look_at = Desk.now() + LOOK_EVERY
     let started = false
     let until = Desk.now() + CHECK_SECONDS.to_u64() * 1_000_000_000
@@ -35,9 +33,10 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
         if Desk.now() >= look_at || model.quitting {
             look_at = Desk.now() + LOOK_EVERY
             let hotkeys = model.engine.hotkeys_revision
+            let mistakes = model.mistakes.clone()
             files.follow(mut model)
-            // For the shortcuts and the panel of the new settings.
-            if model.engine.hotkeys_revision != hotkeys {
+            // For the shortcuts and the panel of the new settings, and the notice about mistakes.
+            if model.engine.hotkeys_revision != hotkeys || model.mistakes != mistakes {
                 let _ = runner.send(mut model, .Keeper, .Step { input: .Wake }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
             }
         }
@@ -91,7 +90,7 @@ fn command(args: Vec<str>, home: str) -> Option<u8> needs { std.sys.Fs, std.sys.
     .Some(2)
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = std.os.args()
     let home = std.sys.Env.var_non_empty("HOME") ?? ""
     if command(args, home) is .Some(code) { return code }

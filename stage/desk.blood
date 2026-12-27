@@ -7,6 +7,7 @@ priv struct DeskState {
     registered: Vec<core.Hotkey> = []
     refused: Vec<u32> = []
     asked: u64 = 0
+    edited: Vec<str> = []
 }
 
 /// The test's side of the desk.
@@ -16,9 +17,13 @@ pub service DeskControl {
     fn registered() -> Vec<core.Hotkey>
     /// macOS doesn't give away shortcuts with this key.
     fn refuse(code: u32)
+    /// Now it does.
+    fn allow(code: u32)
     fn put_pointer_on(display: ui.Rect)
     /// How often the app asked for a shortcut.
     fn asked() -> u64
+    /// The files that were opened in an editor.
+    fn edited() -> Vec<str>
 }
 
 pub layer Desk.New(): app.Desk, DeskControl {
@@ -36,9 +41,15 @@ pub layer Desk.New(): app.Desk, DeskControl {
         }
     }
     fn unregister(window: u64, id: u32) { state.with { mut s => s.registered.retain { h => h.id != id } } }
+    fn edit(path: str) -> bool {
+        state.with { mut s => s.edited.push(path.clone()) }
+        true
+    }
+    fn edited() -> Vec<str> { state.with { mut s => s.edited.clone() } }
     fn advance(ns: u64) { state.with { mut s => s.now += ns } }
     fn registered() -> Vec<core.Hotkey> { state.with { mut s => s.registered.clone() } }
     fn refuse(code: u32) { state.with { mut s => s.refused.push(code) } }
+    fn allow(code: u32) { state.with { mut s => s.refused.retain { c => c != code } } }
     fn asked() -> u64 { state.with { mut s => s.asked } }
     fn put_pointer_on(display: ui.Rect) { state.with { mut s => s.pointer_display = .Some(display) } }
 }

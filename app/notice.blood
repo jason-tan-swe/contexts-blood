@@ -1,0 +1,202 @@
+/// What the user has to know because something doesn't work, and the one thing to do about it. It shows in a small
+/// panel, one notice at a time, and goes away by itself once it is no longer true.
+namespace app
+
+/// What a notice is about. The first of them that applies shows.
+@derive(Copy, Eq, Show)
+pub enum About { Permission, Settings, Shortcuts, Blocked }
+
+/// What its button does.
+@derive(Copy, Eq, Show)
+pub enum Remedy {
+    SystemSettings { page: bridge.SettingsPage }
+    /// Opens the settings file in the user's editor.
+    SettingsFile
+    ShowApp { app: bridge.AppId }
+    /// Asks macOS once more for the shortcuts.
+    TryAgain
+    /// There is nothing that the app can do.
+    Nothing
+}
+
+@derive(Eq, Show)
+pub struct Notice {
+    pub about: About
+    pub title: str
+    /// Each is a paragraph.
+    pub text: Vec<str>
+    pub button: str
+    pub remedy: Remedy
+}
+
+/// How long a password field in another app has to be there before that is worth a notice.
+const BLOCKED_FOR: u64 = 10_000_000_000
+
+/// The most mistakes, or shortcuts, that a notice names.
+priv const NAMED: u64 = 4
+
+/// All that applies now, the most important first.
+priv fn Model.wrong(m: Model) -> Vec<Notice> {
+    let e = m.engine
+    // Without the permission, nothing else can be right.
+    if e.denied { return [no_permission(e.os, e.had_permission)] }
+    let out: Vec<Notice> = []
+    if !m.mistakes.is_empty() { out.push(wrong_settings(m.mistakes, m.on_defaults)) }
+    m.add_problems(mut out)
+    if m.blocked_since is .Some(since) && m.time >= since + BLOCKED_FOR && e.blocked() is .Some(b) { out.push(m.blocked_by(b)) }
+    out
+}
+
+/// Where the permission is, by what each macOS version calls it.
+priv fn no_permission(os: Option<bridge.OsVersion>, had: bool) -> Notice {
+    let v = os ?? bridge.OsVersion { major: 26, minor: 0, patch: 0 }
+    let steps: str = if v.major < 27 {
+        "In System Settings, open Privacy & Security, then Accessibility, and turn on contexts-blood."
+    } else if v.major == 27 && v.minor < 3 {
+        "In System Settings, open Privacy & Security, then Device Control and Data Access, and turn on contexts-blood."
+    } else {
+        "In System Settings, open Privacy & Security, then System & App Protection Override, and choose Bypass System Protections for contexts-blood, for all apps."
+    }
+    Notice {
+        about: .Permission
+        title: if had { "The switcher lost its permission" } else { "The switcher needs a permission" }
+        text: [
+            "Without it, the switcher can't see or change windows.", steps
+            "If it is on there already, turn it off and on again."
+        ]
+        button: "Open System Settings", remedy: .SystemSettings { page: .Permission }
+    }
+}
+
+priv fn wrong_settings(mistakes: Vec<core.Mistake>, on_defaults: bool) -> Notice {
+    let text: Vec<str> = []
+    for i in 0..std.num.min(mistakes.len(), NAMED) { text.push("Line ${mistakes[i].line}: ${mistakes[i].reason}") }
+    if mistakes.len() > NAMED { text.push("And ${mistakes.len() - NAMED} more.") }
+    text.push(if on_defaults { "Until the file is right, every option has its default." } else { "Until the file is right, the settings from before stay." })
+    Notice { about: .Settings, title: if mistakes.len() == 1 { "A mistake in the settings" } else { "${mistakes.len()} mistakes in the settings" }, text, button: "Open the settings", remedy: .SettingsFile }
+}
+
+/// The problems with shortcuts, with one notice for each remedy.
+priv fn Model.add_problems(m: Model, mut out: Vec<Notice>) {
+    let problems = m.engine.problems()
+    if problems.is_empty() { return }
+    for remedy in [Remedy.SystemSettings { page: .KeyboardShortcuts }, .TryAgain, .SettingsFile] {
+        let lines: Vec<str> = []
+        for p in problems { if m.remedy_for(p) == remedy { lines.push(problem_text(p)) } }
+        if lines.is_empty() { continue }
+        let taken = remedy == .TryAgain && problems.find_index({ p => p is .Refused { .. } || p is .FastRefused { .. } }).is_some()
+        let title: str = if lines.len() == 1 { "A shortcut doesn't work" } else { "${lines.len()} shortcuts don't work" }
+        if lines.len() > NAMED {
+            let more = lines.len() - NAMED
+            lines.truncate(NAMED)
+            lines.push("And $more more.")
+        }
+        let button: str = match remedy {
+            .SystemSettings { .. } => {
+                lines.push("In System Settings, open Keyboard, then Keyboard Shortcuts, and turn it off there.")
+                "Open System Settings"
+            }
+            .TryAgain => {
+                if taken { lines.push("Another app may have it. Quit that app and try again, or choose another shortcut in the settings.") }
+                "Try again"
+            }
+            _ => {
+                if problems.find_index({ p => p is .MacosHasIt { .. } }).is_some() { lines.push("To take it from macOS, set replace-macos-shortcuts to true.") }
+                "Open the settings"
+            }
+        }
+        out.push(Notice { about: .Shortcuts, title, text: lines, button, remedy })
+    }
+}
+
+priv fn Model.remedy_for(m: Model, p: core.Problem) -> Remedy {
+    match p {
+        // System Settings has no switch for Command-Tab.
+        .MacosHasIt { by: .NextApp | .PreviousApp, .. } => if m.engine.settings.replace_macos_shortcuts { .TryAgain } else { .SettingsFile }
+        .MacosHasIt { .. } => .SystemSettings { page: .KeyboardShortcuts }
+        .Refused { .. } | .FastRefused { .. } | .MacosLostIt { .. } => .TryAgain
+        .Clash { .. } => .SettingsFile
+    }
+}
+
+priv fn problem_text(p: core.Problem) -> str {
+    match p {
+        .Clash { first, second } => "${first.text()} and ${second.text()} are the same press, so only the first works."
+        .Refused { shortcut } => "macOS doesn't let the switcher have ${shortcut.text()}."
+        .FastRefused { held } => "macOS doesn't let the switcher have ${core.Mods { bits: held.bits }.text()} with letters."
+        .MacosHasIt { shortcut, by } => "macOS keeps ${shortcut.text()} for ${use_of(by)}."
+        .MacosLostIt { shortcut } => "macOS didn't turn its shortcut for ${use_of(shortcut)} on again."
+    }
+}
+
+priv fn use_of(s: bridge.SystemShortcut) -> str {
+    match s {
+        .NextApp => "the next app", .PreviousApp => "the app before", .NextWindow => "the next window", .Spotlight => "Spotlight"
+        .PreviousInputSource => "the keyboard language before"
+    }
+}
+
+priv fn Model.blocked_by(m: Model, b: core.Blocked) -> Notice {
+    let named = std.num.min(b.shortcuts.len(), NAMED)
+    let more: str = if b.shortcuts.len() > named { ", and ${b.shortcuts.len() - named} more" } else { "" }
+    let these = "Until it is closed, these do nothing: ${std.text.join(b.shortcuts[..named].to_vec(), ", ")}$more."
+    let app: Option<view core.AppEntry> = match b.by { .Some(id) => m.engine.world.app(id), .None => .None }
+    match app {
+        .Some(a) => {
+            let name = a.app.name.clone()
+            Notice {
+                about: .Blocked, title: "$name is blocking shortcuts", text: ["It has a password field open, and macOS hides the keys from other apps then.", these]
+                button: "Show $name", remedy: .ShowApp { app: a.app.id }
+            }
+        }
+        .None => Notice {
+            about: .Blocked, title: "An app is blocking shortcuts"
+            text: ["It has a password field open, and macOS hides the keys from other apps then. It doesn't say which app.", these]
+            button: "OK", remedy: .Nothing
+        }
+    }
+}
+
+/// Brings the notice in line with everything else.
+fn Model.follow_wrong(mut m: Model) needs { Desk } {
+    m.time = Desk.now()
+    if m.engine.blocked().is_none() { m.blocked_since = .None } else if m.blocked_since is .None { m.blocked_since = .Some(m.time) }
+    if !m.engine.ready && !m.engine.denied { return }
+    // What the user has put away stays away until it is over. Shortcuts are let go and taken again all the time, so
+    // for them that is until the app ends.
+    let (denied, secure, fine) = (m.engine.denied, m.engine.secure_input, m.mistakes.is_empty())
+    m.put_away.retain { n => match n.about { .Permission => denied, .Settings => !fine, .Shortcuts => true, .Blocked => secure } }
+    m.notice = .None
+    for n in m.wrong() {
+        if !m.put_away.contains(n) {
+            m.notice = .Some(n.clone())
+            break
+        }
+    }
+}
+
+/// When a password field in another app has been there for long enough.
+fn Model.notice_at(m: Model) -> Option<u64> {
+    let since = m.blocked_since?
+    if m.time >= since + BLOCKED_FOR { .None } else { .Some(since + BLOCKED_FOR) }
+}
+
+/// The user pressed the notice's button, or put it away.
+fn Model.answer(mut m: Model, about: About, remedy: bool) needs { bridge.Mac, Desk } {
+    let .Some(n) = m.notice.clone() else { return }
+    // It can have changed just before.
+    if n.about != about { return }
+    if !remedy || n.remedy == .Nothing { m.put_away.push(n) } else {
+        match n.remedy {
+            .SystemSettings { page } => { let _ = bridge.Mac.send(.OpenSettings { page }) }
+            .SettingsFile => {
+                // When no editor opens, the notice is still there and says which line it is.
+                let _ = Desk.edit(m.settings_file)
+            }
+            .ShowApp { app } => { let _ = bridge.Mac.send(.ActivateApp { app }) }
+            .TryAgain => m.engine.try_again()
+            .Nothing => {}
+        }
+    }
+    m.step(.Wake)
+}

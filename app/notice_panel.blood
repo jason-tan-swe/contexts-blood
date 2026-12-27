@@ -1,0 +1,106 @@
+/// Draws the notice in a corner of the main display. It never takes the keyboard, and its buttons work with the
+/// pointer.
+namespace app
+
+/// The panel's width for letters of the usual size.
+priv const NOTICE_WIDTH: f32 = 400.0
+priv const NOTICE_PAD: f32 = 16.0
+/// Between the panel and the edges of the display, below the menu bar.
+priv const FROM_EDGE: f32 = 16.0
+priv const MENU_BAR: f32 = 40.0
+priv const BETWEEN: f32 = 8.0
+
+/// About how wide a character is, for a size of 1. A little too much, so that hardly any line gets too long.
+priv fn letter_width(c: u32) -> f32 {
+    if c > 127 { return if c < 0x2E80 { 0.65 } else { 1.05 } }
+    if "iljtfrI.,:;'|!()[] ".contains(std.text.from_scalar(c)) { return 0.37 }
+    if "mwMW@%".contains(std.text.from_scalar(c)) { return 0.95 }
+    if c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || "&+=<>~#_".contains(std.text.from_scalar(c)) { 0.7 } else { 0.58 }
+}
+
+/// The text in lines that fit, broken between words. So the panel's height is known before it is drawn.
+pub fn broken(text: str, size: f32, width: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let used: f32 = 0.0
+    for word in text.split(" ") {
+        let w: f32 = 0.0
+        let i: u64 = 0
+        while i < word.len() {
+            let c = std.text.decode_char(word, i)
+            w += letter_width(c.c) * size
+            i += c.len
+        }
+        let gap = letter_width(' ') * size
+        if out.is_empty() || used + gap + w > width {
+            out.push(word.clone())
+            used = w
+        } else {
+            out[out.len() - 1].push(" $word")
+            used += gap + w
+        }
+    }
+    out
+}
+
+priv fn title_size(look: core.Look) -> f32 { look.font_size + 1.0 }
+
+priv fn Model.notice_width(m: Model) -> f32 {
+    let most: f32 = 10_000.0
+    if m.main_display() is .Some(d) { most = d.width - 2.0 * FROM_EDGE }
+    std.num.min((NOTICE_WIDTH * m.engine.settings.look.font_size / 13.0).round(), most)
+}
+
+priv fn Model.main_display(m: Model) -> Option<bridge.Display> {
+    for d in m.engine.world.displays { if d.main { return .Some(d) } }
+    .None
+}
+
+priv fn button_height(look: core.Look) -> f32 { line_height(look.font_size) + 10.0 }
+
+fn Model.notice_spec(m: Model, n: Notice) -> ui.app.WindowSpec {
+    let look = m.engine.settings.look
+    let width = m.notice_width()
+    let room = width - 2.0 * NOTICE_PAD
+    let h = 2.0 * NOTICE_PAD + line_height(title_size(look)) + BETWEEN + button_height(look)
+    for t in n.text { h += BETWEEN + broken(t, look.font_size, room).len().to_f32() * line_height(look.font_size) }
+    let origin: Option<ui.app.Point> = match m.main_display() {
+        .Some(d) => .Some(mac_origin(m.engine.world, Frame { x: d.x + d.width - width - FROM_EDGE, y: d.y + MENU_BAR, w: width, h: h.round() }))
+        .None => .None
+    }
+    ui.app.WindowSpec {
+        kind: .FloatingPanel { size: ui.app.Size.new(width, h.round()), origin, focus: .NoKey, visible: true }
+        theme: ui_theme(look.theme)
+        motion: .Instant
+    }
+}
+
+fn Model.draw_notice(m: Model, n: Notice, mut v: ui.View<Msg>) {
+    let look = m.engine.settings.look
+    let c = colors(look.theme)
+    let font = ui.Font.sized(look.font_size, ui.FACE_REGULAR)
+    let panel = v.style(ui.Style { bg: .Some(c.panel), border: .Some(c.border), border_w: 1.0, radius: PANEL_RADIUS, pad: ui.Insets.all(NOTICE_PAD) })
+    let title = v.style(ui.Style { font: ui.Font.sized(title_size(look), ui.FACE_SEMIBOLD), color: .Some(c.text) })
+    let text = v.style(ui.Style { font, color: .Some(c.text) })
+    let main = v.style(ui.Style { bg: .Some(c.selected), radius: 6.0, pad: ui.Insets.xy(14.0, 0.0) })
+    let main_text = v.style(ui.Style { font, color: .Some(c.on_selected) })
+    let other = v.style(ui.Style { pad: ui.Insets.xy(14.0, 0.0) })
+    let other_text = v.style(ui.Style { font, color: .Some(c.quiet) })
+    v.col("notice", ui.Box { h: .Fill, gap: BETWEEN, style: panel }) { mut v =>
+        one_line(mut v, "title", n.title, .Fill, title_size(look), title)
+        for i in 0..n.text.len() {
+            v.col_ix(i, ui.Box {}) { mut v =>
+                let lines = broken(n.text[i], look.font_size, m.notice_width() - 2.0 * NOTICE_PAD)
+                for k in 0..lines.len() { one_line(mut v, "line-$k", lines[k], .Fill, look.font_size, text) }
+            }
+        }
+        v.row("buttons", ui.Box { h: .Fixed { pt: button_height(look) }, gap: BETWEEN, justify: .End }) { mut v =>
+            if n.remedy != .Nothing { button(mut v, "later", "Not now", .Answer { about: n.about, remedy: false }, look, other, other_text) }
+            button(mut v, "do", n.button, .Answer { about: n.about, remedy: true }, look, main, main_text)
+        }
+    }
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg, look: core.Look, box: ui.StyleId, words: ui.StyleId) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: button_height(look) }, align: .Center, style: box }) { mut v => one_line(mut v, "label", label, .Hug, look.font_size, words) }
+    v.on_click(move msg)
+}

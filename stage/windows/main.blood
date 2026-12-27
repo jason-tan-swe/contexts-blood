@@ -21,7 +21,7 @@ priv fn left_edge(mut r: ui.app.Runner<app.Win, app.Msg>, win: app.Win) -> f32 n
 
 /// The sidebar on the right, as a line, open, and as a line again. macOS takes a window only to where all of its
 /// first 32 points are on a display. So the line can be at the edge only if the window really is that thin.
-priv fn thin_sidebar() -> Vec<str> needs { ui.WindowHost } {
+priv fn thin_sidebar() -> Vec<str> needs { ui.WindowHost, std.sys.Process } {
     let wrong: Vec<str> = []
     provide { bridge.Mac.Fake(), app.Desk.Live } {
         let settings = core.Settings.default()
@@ -52,7 +52,7 @@ priv fn thin_sidebar() -> Vec<str> needs { ui.WindowHost } {
     wrong
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio } {
     let wrong = provide { ui.WindowHost } { thin_sidebar() }
     for w in wrong { std.sys.Stdio.eprintln(w) }
     if wrong.is_empty() { 0 } else { 1 }
