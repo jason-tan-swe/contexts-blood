@@ -112,7 +112,6 @@ priv fn ends(gone: Event, f: Event) -> bool {
         .WindowClosed { window } => subject(f) == .Some(.Window { id: window }) || f == .WindowFocused { window }
         .AppClosed { app } => subject(f) == .Some(.App { id: app }) || subject(f) == .Some(.Stalled { id: app })
             || subject(f) == .Some(.Badge { id: app }) || f == .AppFocused { app }
-            || f == .SecureInputChanged { on: true, app: .Some(app) }
         .WindowUpdated { window } => window.minimized && f == .WindowFocused { window: window.id }
         .AppUpdated { app } => app.hidden && f == .AppFocused { app: app.id }
         _ => false
@@ -222,6 +221,8 @@ priv fn quit(mut s: FakeState, id: AppId) -> Outcome {
     if app(s, id) is .None { return .Gone }
     for w in windows_of(s, id) { let _ = close(mut s, w) }
     tell(mut s, .AppClosed { app: id })
+    // A password field goes with its app.
+    if s.facts.contains(.SecureInputChanged { on: true, app: .Some(id) }) { tell(mut s, .SecureInputChanged { on: false, app: .None }) }
     .Ok
 }
 
@@ -255,7 +256,11 @@ priv fn perform(mut s: FakeState, command: Command) -> Outcome {
             tell(mut s, .LoginItemChanged { on })
             .Ok
         }
-        .SetBadges { .. } | .ClaimKeys { .. } | .HoldScroll { .. } | .HoldKeys { .. } | .UseInputSource { .. } | .OpenSettings { .. } => .Ok
+        .SetBadges { on } => {
+            if !on { s.facts.retain { f => !(f is .AppBadge { .. }) } }
+            .Ok
+        }
+        .ClaimKeys { .. } | .HoldScroll { .. } | .HoldKeys { .. } | .UseInputSource { .. } | .OpenSettings { .. } => .Ok
     }
 }
 

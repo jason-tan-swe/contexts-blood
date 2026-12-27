@@ -327,10 +327,11 @@ static BOOL bring_forward(pid_t helper, id window, uint32_t number, NSMutableStr
     BOOL alone = wait_for(0.5, ^{ return is_front(helper, @(number)); });
     AXError raised = AXUIElementPerformAction((__bridge AXUIElementRef)window, kAXRaiseAction);
     BOOL front = wait_for(3, ^{ return is_front(helper, @(number)); });
-    [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window has the keyboard %d and is in front %d. After the raise action (error %d): %d. ",
-                         (int)status, error, app_first, keyboard, alone, raised, front];
+    BOOL kept = wait_for(2, ^{ return (BOOL)(focused_window(helper) == number); });
+    [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window has the keyboard %d and is in front %d. After the raise action (error %d): keyboard %d, in front %d. ",
+                         (int)status, error, app_first, keyboard, alone, raised, kept, front];
     [detail appendFormat:@"Wanted %u, front first: %@. ", number, front_windows()];
-    return app_first && front;
+    return app_first && front && kept;
 }
 
 static id window_numbered(NSArray *windows, uint32_t number) {
@@ -350,10 +351,7 @@ static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
     uint32_t number = window_numbers(helper).lastObject.unsignedIntValue;
     id window = window_numbered(app_windows(helper), number);
     if (!window) return FAILS;
-    BOOL front = bring_forward(helper, window, number, detail);
-    BOOL keyboard = wait_for(2, ^{ return (BOOL)(focused_window(helper) == number); });
-    [detail appendFormat:@"Has the keyboard: %d", keyboard];
-    return front && keyboard ? WORKS : FAILS;
+    return bring_forward(helper, window, number, detail) ? WORKS : FAILS;
 }
 
 // The public way, also from the Finder: ask Accessibility for the window and then for the app.
@@ -446,9 +444,11 @@ static int32_t other_space(pid_t helper, NSMutableString *detail) {
     });
     // Lets the animation end.
     wait_for(1, ^{ return NO; });
-    BOOL listed = window_numbered(app_windows(helper), b_number) != nil;
-    id reached = window_numbered(windows_by_number(_AXUIElementCreateWithRemoteToken, helper), b_number);
-    [detail appendFormat:@"on another Space %d, in the app's own list %d, reached by number %d. ", apart, listed, reached != nil];
+    NSArray *listed = app_windows(helper), *numbered = windows_by_number(_AXUIElementCreateWithRemoteToken, helper);
+    id reached = window_numbered(numbered, b_number);
+    [detail appendFormat:@"on another Space %d. The app's own list has %lu windows, this one %d. By number there are %lu, this one %d. ",
+                         apart, listed.count, window_numbered(listed, b_number) != nil, numbered.count, reached != nil];
+    [detail appendFormat:@"On the screen: %@. ", front_windows()];
     BOOL raised = reached && bring_forward(helper, reached, b_number, detail);
     BOOL left = leave_helper(detail) && ![window_numbers(helper) containsObject:@(a_number)];
     id full = window_numbered(windows_by_number(_AXUIElementCreateWithRemoteToken, helper), a_number);
@@ -458,7 +458,7 @@ static int32_t other_space(pid_t helper, NSMutableString *detail) {
     BOOL back = wait_for(5, ^{ return [space_of(a_number) isEqual:space_of(b_number)]; });
     wait_for(1, ^{ return NO; });
     [detail appendFormat:@"Back together %d", back];
-    return apart && raised && returned ? WORKS : FAILS;
+    return apart && raised && returned && back ? WORKS : FAILS;
 }
 
 // MARK: macOS shortcuts

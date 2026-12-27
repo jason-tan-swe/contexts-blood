@@ -148,7 +148,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails 
             let helper = std.num.parse_u64(args[2]) ?? 0
             // Some checks signal the helper, and 0 or a negative number would signal many processes.
             if check < Checks.count().to_u64() && helper > 1 && helper <= 0x7FFFFFFF {
-                let buffer: [u8; 512] = [0; 512]
+                let buffer: [u8; 2048] = [0; 2048]
                 let verdict = Checks.check(check.to_i32(), helper.to_i32(), mut buffer)
                 std.sys.Stdio.write_out(c_text(buffer))?
                 return verdict.to_u8()

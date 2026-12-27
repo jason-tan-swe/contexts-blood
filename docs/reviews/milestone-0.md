@@ -37,3 +37,13 @@ had a major finding. Each minor one was fixed:
   watch covers claimed keys, and a scan includes badges and stalled apps.
 - **Probe:** the macOS shortcuts are put back when a check can't start, the keyboard is checked before the
   raise action, and a full-screen window is also raised from the Finder.
+
+## Round 3
+
+Four new checkers with the same models, on commit `cef6999`, looking at what changed since round 2. All four
+confirmed the fixes, and none had a major finding. Their minor ones were fixed:
+
+- **Probe:** it checks that a window on another Space ends up with the keyboard, counts the windows that
+  Accessibility gives while one is full screen, and no longer cuts its longest detail short.
+- **Fake Mac:** tests now pin the order of the windows after a raise, badges leave the scan while they are
+  off, and Secure Input is reported as off when the app that holds it quits.
