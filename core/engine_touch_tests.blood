@@ -204,6 +204,8 @@ test "in a list that a shortcut opened, two fingers from the corner scroll and l
         d.holds(CMD)
         d.hotkey("command+tab")
         let selected = d.selected()
+        // Scrolling is free from here, for the list.
+        assert scrolling() == [true, false]
         d.slide(TOP, at(3.0))
         assert d.selected() == selected && scrolling() == [true, false]
         d.touch(3, .Began, 0.5, 0.5)
@@ -249,7 +251,11 @@ test "when the engine can't know where the fingers are, the list closes without 
             d.touch(1, .Ended, 0.05, 0.8)
             d.touch(2, .Ended, 0.15, 0.8)
             assert raised() == [] && scrolling() == [true, false]
-            // And it works again.
+            // And it works again, also after the watch was gone.
+            d.holds(CMD)
+            d.hotkey("command+tab")
+            d.press("command+escape")
+            assert watched().len() == (if what == 1 { 2 } else { 1 })
             d.put(TOP.0, TOP.1)
             d.slide(TOP, at(1.0))
             assert d.engine.panel.open
@@ -266,6 +272,58 @@ test "fingers whose lifting was lost don't count for the next gesture" {
         d.touch(3, .Began, 0.05, 0.95)
         d.touch(4, .Began, 0.15, 0.95)
         assert scrolling() == [true, false, true]
+    }
+}
+
+test "a watch that macOS stopped is asked for again with the next list, and with nothing in between" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Touches, running: false })
+        d.wait(60 * SECOND)
+        d.wake()
+        assert watched() == [true]
+        // The Mac layer may do it by itself.
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Touches, running: true })
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert watched() == [true]
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Touches, running: false })
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert watched() == [true, true]
+        // That failed, so it is tried again. Waking up counts too.
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert watched() == [true, true, true]
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Touches, running: false })
+        bridge.Mac.FakeControl.emit(.Woke)
+        d.wake()
+        assert watched() == [true, true, true, true]
+    }
+}
+
+test "pausing is for the shortcuts, so the gesture works in a paused app too" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        let .Some(rule) = Rule.new(.Some("Mail"), .None) else { assert false; return }
+        s.paused_in = [move rule]
+        let d = Desk.open(move s)
+        assert d.engine.paused
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        assert d.engine.panel.open
+        // Going to another app and back leaves it open, unlike a list that a shortcut opened.
+        bridge.Mac.FakeControl.focus_window(LIST)
+        d.wake()
+        bridge.Mac.FakeControl.focus_window(INBOX)
+        d.wake()
+        assert d.engine.panel.open && d.engine.paused
+        d.touch(1, .Ended, 0.05, 0.9)
+        assert raised() == [3]
     }
 }
 

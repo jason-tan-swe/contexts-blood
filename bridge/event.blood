@@ -191,9 +191,12 @@ pub enum Event {
 
     KeyPressed { press: KeyPress }
     ModifiersChanged { held: Modifiers, time_ns: u64 }
+    /// Every finger that began also ends or is cancelled, unless a `Lost` came or the watch stopped. One that
+    /// rests sends nothing.
     Touched { touch: Touch }
     /// A watch started or stopped, whether or not the core asked. After a stop, the core treats every
-    /// finger as lifted, and asks which modifiers are held.
+    /// finger as lifted, and asks which modifiers are held. When macOS cuts a watch off, the Mac layer starts it
+    /// again by itself if it can, and sends both.
     WatchChanged { watch: Watch, running: bool }
 
     /// Whether the Accessibility permission is granted.

@@ -107,13 +107,16 @@ How a list that is held open can't get stuck:
 The gesture (`core/gesture.blood`) goes the same way: the Mac layer sends where the fingers are, `core.Gesture`
 turns that into ready, start, move, switch and cancel, and the engine opens the same list.
 
-- All fingers have to land in one top corner, and go down before they go aside or up.
+- All fingers have to land in one top corner, and from there go down together before they go aside or up.
 - From the moment they are in the corner, scrolling is held back from the app below. It is free again as soon as
   they do something else, or once all are up, because the end of a slide still scrolls.
 - Lifting the first finger switches. Escape cancels, and then all have to lift before the next one.
 - A list that a shortcut opened isn't the gesture's, so fingers scroll in it and don't close it.
 - When touches were lost, the watch stopped or the Mac slept, every finger counts as lifted and the list closes
   without a switch.
+- When macOS cuts the watch off, the Mac layer starts it again. If it can't, the core asks once more with each
+  list that opens, when the Mac wakes and with new settings.
+- Pausing the shortcuts in an app doesn't pause the gesture, which has its own switch.
 - Switched off, the app doesn't watch the trackpad at all.
 
 Shortcuts that clash, that macOS refuses, that macOS has itself or that it didn't take back are in

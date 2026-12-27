@@ -109,8 +109,9 @@ pub struct Engine {
     priv macos: Vec<MacosShortcut> = []
     priv refused: Vec<Shortcut> = []
     priv gesture: Gesture = Gesture {}
-    /// The trackpad is being watched, or was asked to be.
+    /// The trackpad is watched, or will be when macOS has done what it was asked.
     priv touches: bool = false
+    priv touches_ticket: Option<bridge.Ticket> = .None
     /// Scrolling is kept away from other apps.
     priv scroll_held: bool = false
     priv pointer: Option<bridge.DisplayId> = .None
@@ -210,6 +211,7 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
             }
             .Woke => {
                 e.forget_touches()
+                e.watch_touches()
                 // Much can have changed. If the scan fails, the next list that opens asks for another.
                 e.world.outdated = true
                 e.scan()
@@ -223,7 +225,10 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
                 // What is held now, only macOS can say.
                 if stopped { let _ = e.ask(now) }
             }
-            .WatchChanged { watch: .Touches, running } => if !running { e.forget_touches() }
+            .WatchChanged { watch: .Touches, running } => {
+                e.touches = running
+                if !running { e.forget_touches() }
+            }
             .Touched { touch } => e.touch(touch, now)
             .SecureInputChanged { on, .. } => {
                 let news = on && !e.secure_input
@@ -291,6 +296,11 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, outcome: bridge.Outcom
         if ok && e.world.outdated { e.scan() }
         return
     }
+    if e.touches_ticket == .Some(ticket) {
+        e.touches_ticket = .None
+        if !ok { e.touches = false }
+        return
+    }
     let raise = e.raises.find_index { r => r.0 == ticket }
     if raise is .Some(i) {
         let target = e.raises[i].1
@@ -327,11 +337,12 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, outcome: bridge.Outcom
     e.sync()
 }
 
-/// Watches the trackpad only while the gesture is on.
+/// Watches the trackpad only while the gesture is on. When macOS stopped the watch and the Mac layer couldn't
+/// start it again, the next list that opens, waking up and new settings each give it another try.
 priv fn Engine.watch_touches(mut e: Engine) needs { bridge.Mac } {
     if e.settings.gesture.on == e.touches { return }
     e.touches = e.settings.gesture.on
-    let _ = bridge.Mac.send(.SetWatch { watch: .Touches, on: e.touches })
+    e.touches_ticket = .Some(bridge.Mac.send(.SetWatch { watch: .Touches, on: e.touches }))
 }
 
 /// Nobody knows any more where the fingers are.
@@ -428,6 +439,9 @@ priv fn Engine.act(mut e: Engine, b: Binding, now: u64) needs { bridge.Mac } {
 priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, by: Option<Binding>, now: u64) needs { bridge.Mac } {
     if switcher >= e.settings.switchers.len() { return }
     if e.world.outdated { e.scan() }
+    e.watch_touches()
+    // From here on the keyboard has it, so fingers scroll again.
+    if by.is_some() { e.hold_scroll(false) }
     let display = e.display()
     let options = e.settings.switchers[switcher].list
     let app = e.world.current_app()
@@ -461,6 +475,7 @@ priv fn Engine.hold_open(mut e: Engine, now: u64) needs { bridge.Mac } {
 
 priv fn Engine.close(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open { return }
+    if e.panel.by_touch { e.gesture.stop() }
     e.panel = Panel {}
     e.ask_at = .None
     e.sync()
@@ -595,7 +610,8 @@ priv fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
     let paused = e.is_paused()
     if paused == e.paused { return }
     e.paused = paused
-    if paused { e.close() }
+    // Only the shortcuts pause.
+    if paused && !e.panel.by_touch { e.close() }
     e.renew()
 }
 

@@ -93,7 +93,11 @@ test "fingers in two different corners are not the gesture" {
 test "sliding aside or up from the corner isn't it, and gives scrolling back" {
     assert says((0.05, 0.95), (0.5, 0.93)) == [GestureEvent.Ready, .Cancel]
     assert says((0.05, 0.85), (0.05, 0.99)) == [GestureEvent.Ready, .Cancel]
-    // Going up is known before they lift.
+    // Both are known before they lift.
+    let aside = Trackpad {}
+    aside.put(0.05, 0.95)
+    aside.slide((0.05, 0.95), (0.12, 0.95))
+    assert aside.said == [GestureEvent.Ready, .Cancel]
     let up = Trackpad {}
     up.put(0.05, 0.85)
     up.slide((0.05, 0.85), (0.05, 0.9))
@@ -222,20 +226,84 @@ test "after lost events every finger counts as lifted" {
     assert p.said.len() == before
 }
 
-test "a finger whose lifting was missed doesn't block the gesture for good" {
+test "fingers that rest keep counting, however long" {
+    // A thumb at the bottom of the trackpad makes it three.
     let p = Trackpad {}
-    p.touch(9, .Began, 0.5, 0.5)
+    p.touch(9, .Began, 0.5, 0.05)
+    p.now += 60_000_000_000
     p.put(0.05, 0.95)
+    p.slide((0.05, 0.95), (0.05, 0.5))
     p.lift()
     assert p.said == []
-    p.now += 6_000_000_000
-    p.put(0.05, 0.95)
+    p.touch(9, .Ended, 0.5, 0.05)
+    // One that waits in the corner for the other.
+    p.touch(1, .Began, 0.05, 0.95)
+    p.now += 60_000_000_000
+    p.touch(2, .Began, 0.15, 0.95)
     assert p.said == [GestureEvent.Ready]
-    // Also one that was being followed.
-    p.slide((0.05, 0.95), (0.05, 0.8))
-    p.now += 6_000_000_000
+}
+
+test "what one finger did before the other landed isn't part of the slide" {
+    // It moved the pointer down, and then a second one comes for a tap or to scroll.
+    let p = Trackpad {}
+    p.touch(1, .Began, 0.05, 0.99)
+    for i in 1..=10u32 { p.touch(1, .Moved, 0.05, 0.99 - 0.016 * i.to_f32()) }
+    p.touch(2, .Began, 0.15, 0.9)
+    p.touch(2, .Moved, 0.15, 0.899)
+    // A third of a step together, which is still a tap.
+    p.touch(1, .Moved, 0.05, 0.81)
+    p.touch(2, .Moved, 0.15, 0.88)
+    p.lift()
+    assert p.said == [GestureEvent.Ready, .Cancel]
+    // It moved aside, and then both slide down.
+    let q = Trackpad {}
+    q.touch(1, .Began, 0.02, 0.95)
+    q.touch(1, .Moved, 0.18, 0.95)
+    q.touch(2, .Began, 0.28, 0.95)
+    q.slide((0.18, 0.95), (0.18, 0.85))
+    assert q.said == [GestureEvent.Ready, .Start]
+}
+
+test "one finger that slides while the other rests is no slide" {
+    let p = Trackpad {}
     p.put(0.05, 0.95)
-    assert p.said[p.said.len() - 2..] == [GestureEvent.Cancel, .Ready]
+    for i in 1..=30u32 { p.touch(1, .Moved, 0.05, 0.95 - 0.01 * i.to_f32()) }
+    p.lift()
+    assert p.said == [GestureEvent.Ready, .Cancel]
+}
+
+/// Both fingers are somewhere else in one event.
+fn Trackpad.jump(mut p: Trackpad, y: f32) { for f in 1..=2u32 { p.touch(f, .Moved, 0.05, y) } }
+
+test "a quick slide that jumps over several steps loses none, up or down" {
+    let p = Trackpad {}
+    p.put(0.05, 0.95)
+    p.jump(0.95 - 0.06 * 1.2)
+    p.jump(0.95 - 0.06 * 7.2)
+    assert p.moved() == 6
+    p.jump(0.95 - 0.06 * 2.2)
+    assert p.moved() == 1
+    // Above where they landed it counts the same way: never two for one, and never back.
+    let q = Trackpad {}
+    q.put(0.05, 0.82)
+    q.jump(0.82 - 0.06 * 1.1)
+    q.jump(0.82 + 0.06 * 2.0)
+    assert q.moved() == -3
+    let before = q.said.len()
+    q.slide((0.05, 0.82 + 0.06 * 2.0), (0.05, 0.82 + 0.06 * 0.9))
+    assert q.said[before..] == [GestureEvent.Move { by: 1 }]
+}
+
+test "with one finger, a new touch under the same number ends the old gesture" {
+    let p = Trackpad { options: GestureOptions { fingers: 1 } }
+    p.touch(1, .Began, 0.05, 0.95)
+    p.touch(1, .Moved, 0.05, 0.8)
+    assert p.said == [GestureEvent.Ready, .Start]
+    p.touch(1, .Began, 0.05, 0.95)
+    assert p.said[2..] == [GestureEvent.Cancel]
+    p.touch(1, .Ended, 0.05, 0.95)
+    p.touch(1, .Began, 0.05, 0.95)
+    assert p.said[3..] == [GestureEvent.Ready]
 }
 
 test "the finger count, the corners and the step can be changed" {
@@ -250,14 +318,24 @@ test "the finger count, the corners and the step can be changed" {
 
 fn part(n: u64) -> f32 { n.to_f32() / 1000.0 }
 
-/// Two fingers that land anywhere, together or one after the other, and slide straight in any direction with a
+/// Half of the time anywhere, and otherwise close to one of the edges of the corners, which are `edge` wide.
+fn near(mut t: std.Tape, edge: f32) -> f32 {
+    let around = edge - 0.03 + part(t.pick(61))
+    match t.pick(4) {
+        0 => around
+        1 => 1.0 - around
+        _ => part(t.pick(1001))
+    }
+}
+
+/// Two fingers that land anywhere, often right at the edge of a corner, together or one after the other, and slide straight in any direction with a
 /// little tremble. It may start only from a top corner and only downwards, and from there it has to.
 fn only_from_the_corners(mut t: std.Tape) -> bool {
     let p = Trackpad {}
-    let ax = part(t.pick(1001))
-    let ay = part(t.pick(1001))
-    let bx = part(t.pick(1001))
-    let by = part(t.pick(1001))
+    let ax = near(mut t, 0.3)
+    let ay = 1.0 - near(mut t, 0.2)
+    let bx = if t.bool() { near(mut t, 0.3) } else { std.num.min(ax + 0.1, 1.0) }
+    let by = if t.bool() { 1.0 - near(mut t, 0.2) } else { ay }
     // Up to one whole trackpad in each direction.
     let dx = part(t.pick(2001)) - 1.0
     let dy = part(t.pick(2001)) - 1.0
@@ -311,9 +389,9 @@ fn like_a_hand(mut t: std.Tape) -> bool {
     let steps = p.moved() + 1
     p.lift()
     let expected = length * (1.0 + slower) / 2.0 / p.options.step
-    // The first finger's way before the second one landed counts too.
+    // Only the way that they went together counts, so it is a little less.
     let off = steps.to_f32() - expected
-    p.said[..2] == [GestureEvent.Ready, .Start] && p.said[p.said.len() - 1] == .Switch && off > -1.3 && off < 0.3
+    p.said[..2] == [GestureEvent.Ready, .Start] && p.said[p.said.len() - 1] == .Switch && off > -1.8 && off < 0.1
 }
 
 test "a slide like a hand's starts it every time and goes as far as the fingers did" {

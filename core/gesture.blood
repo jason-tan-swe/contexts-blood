@@ -40,8 +40,6 @@ priv struct Finger {
     start_y: f32
     x: f32
     y: f32
-    /// When it last moved.
-    heard: u64
 }
 
 @derive(Copy, Eq)
@@ -61,40 +59,37 @@ pub struct Gesture {
     priv steps: i64 = 0
 }
 
-/// A finger that wasn't heard of for this long has gone, even if nobody said so.
-priv const FINGER_LOST_AFTER: u64 = 5_000_000_000
 /// How much of a step the fingers have to go back before the selection does, so that it doesn't flicker
 /// between two items under a finger that trembles.
 priv const SLACK: f32 = 0.3
+/// How much of a step each finger has to go down before the gesture starts.
+priv const ALL_MOVE: f32 = 0.3
 
 /// Takes in one finger.
 pub fn Gesture.touch(mut g: Gesture, options: GestureOptions, t: bridge.Touch) -> Option<GestureEvent> {
     let known = g.down.find_index { f => f.id == t.finger }
     match t.phase {
         .Began => {
-            g.down.retain { f => f.id != t.finger && t.time_ns - std.num.min(f.heard, t.time_ns) < FINGER_LOST_AFTER }
-            let before = g.phase
-            if g.down.is_empty() { g.phase = .Waiting }
-            g.down.push(Finger { id: t.finger, start_x: t.x, start_y: t.y, x: t.x, y: t.y, heard: t.time_ns })
-            let late: Option<GestureEvent> = if before == .Ready || before == .Following { .Some(.Cancel) } else { .None }
-            if g.phase != .Waiting {
-                // One more than it takes.
+            g.down.retain { f => f.id != t.finger }
+            g.down.push(Finger { id: t.finger, start_x: t.x, start_y: t.y, x: t.x, y: t.y })
+            let one_too_many = g.phase == .Ready || g.phase == .Following
+            if g.phase != .Waiting || !g.in_a_corner(options) {
                 g.phase = .Over
-                return late
+                return if one_too_many { .Some(.Cancel) } else { .None }
             }
-            if !g.in_a_corner(options) {
-                g.phase = .Over
-                return late
-            }
-            if g.down.len() < options.fingers.to_u64() { return late }
+            if g.down.len() < options.fingers.to_u64() { return .None }
             g.phase = .Ready
+            // What the first ones did before the last one landed isn't part of the slide.
+            for f in mut g.down {
+                f.start_x = f.x
+                f.start_y = f.y
+            }
             .Some(.Ready)
         }
         .Moved => {
             let .Some(i) = known else { return .None }
             g.down[i].x = t.x
             g.down[i].y = t.y
-            g.down[i].heard = t.time_ns
             g.follow(options)
         }
         .Ended | .Cancelled => {
@@ -143,16 +138,19 @@ priv fn Gesture.follow(mut g: Gesture, options: GestureOptions) -> Option<Gestur
     // How far down and how far aside the fingers are on average.
     let down: f32 = 0.0
     let aside: f32 = 0.0
+    let least = g.down[0].start_y - g.down[0].y
     for f in g.down {
         down += f.start_y - f.y
         aside += f.x - f.start_x
+        least = std.num.min(least, f.start_y - f.y)
     }
     let count = g.down.len().to_f32()
     let position = down / count / options.step
     let sideways = (if aside < 0.0 { 0.0 - aside } else { aside }) / count / options.step
     if g.phase == .Ready {
-        // Whichever comes first decides: a step down, or a step to the side or up.
-        if position >= 1.0 && position > sideways {
+        // Whichever comes first decides: a step down, or a step to the side or up. A finger that rests while the
+        // others move is no slide.
+        if position >= 1.0 && position > sideways && least > ALL_MOVE * options.step {
             g.phase = .Following
             g.steps = 1
             return .Some(.Start)
@@ -164,7 +162,7 @@ priv fn Gesture.follow(mut g: Gesture, options: GestureOptions) -> Option<Gestur
         return .None
     }
     let now = g.steps
-    if position >= (g.steps + 1).to_f32() { now = position.to_i64() }
+    if position >= (g.steps + 1).to_f32() { now = floor(position) }
     if position < g.steps.to_f32() - SLACK { now = floor(position + SLACK) }
     let by = now - g.steps
     if by == 0 { return .None }
