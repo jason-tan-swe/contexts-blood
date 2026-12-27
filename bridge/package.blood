@@ -1,0 +1,5 @@
+/// `bridge`: what the Blood core and the Mac layer say to each other, and a fake Mac for tests.
+Package {
+    name: "bridge"
+    caps: []
+}

@@ -1,0 +1,36 @@
+/// Everything the core can ask macOS to do.
+namespace bridge
+
+@derive(Eq, Show)
+pub enum Command {
+    /// Send everything known again, ending with `Ready`.
+    Rescan
+
+    /// Bring this exact window to the front and give it the keyboard.
+    RaiseWindow { window: WindowId }
+    CloseWindow { window: WindowId }
+    MinimizeWindow { window: WindowId, on: bool }
+
+    /// What a click on the app's Dock icon does.
+    ActivateApp { app: AppId }
+    HideApp { app: AppId, on: bool }
+    QuitApp { app: AppId }
+
+    /// Switch a macOS shortcut on or off. The Mac layer puts back what it found when the app ends.
+    SetSystemShortcut { shortcut: SystemShortcut, enabled: bool }
+    SetWatch { watch: Watch, on: bool }
+    SetBadges { on: bool }
+    /// Keep scrolling away from other apps while a gesture is being followed.
+    HoldScroll { on: bool }
+    /// Drop key presses for this long, so that letters typed after a jump don't reach the app.
+    /// The Mac layer caps it at `MAX_HOLD_KEYS_MS`.
+    HoldKeys { ms: u32 }
+
+    /// Type with this input source. An empty `id` goes back to the one before.
+    UseInputSource { id: str }
+    SetLoginItem { on: bool }
+    OpenPermissionSettings
+}
+
+/// The longest that `HoldKeys` can block the keyboard.
+pub const MAX_HOLD_KEYS_MS: u32 = 1000

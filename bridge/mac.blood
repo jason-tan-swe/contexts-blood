@@ -1,0 +1,16 @@
+/// The Mac, as the core sees it.
+namespace bridge
+
+/// Neither call waits, so both are safe on the thread that draws.
+pub service Mac {
+    /// Readable while an event waits. The app's main loop sleeps on it.
+    fn wake_fd() -> i32
+    /// The oldest event that the core hasn't seen.
+    fn next() -> Option<Event>
+    /// Starts a command. Its result comes back as a `Done` event with this ticket.
+    fn send(command: Command) -> Ticket
+}
+
+/// The Mac layer couldn't start.
+@derive(Copy, Eq, Show)
+pub struct Unavailable { pub errno: i32 }

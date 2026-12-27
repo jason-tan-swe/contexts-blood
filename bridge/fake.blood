@@ -1,0 +1,181 @@
+/// A Mac made of plain data, for tests on any computer.
+///
+/// `Mac.FakeControl` plays the user and the other apps: it opens windows, switches between them and
+/// quits apps. Commands sent through `Mac` act on the same windows and answer with the same events
+/// that the real Mac layer sends.
+namespace bridge
+
+priv struct FakeState {
+    apps: Vec<App> = []
+    windows: Vec<Window> = []
+    events: Vec<Event> = []
+    /// Index in `events` of the next one to hand out.
+    next: u64 = 0
+    sent: Vec<Command> = []
+    refusals: Vec<Outcome> = []
+    last_pid: i32 = 100
+    last_window: u32 = 0
+}
+
+/// The test's side of `Mac.Fake`.
+pub service Mac.FakeControl {
+    fn open_app(name: str) -> AppId
+    fn open_window(app: AppId, title: str) -> WindowId
+    fn close_window(window: WindowId)
+    fn focus_window(window: WindowId)
+    fn quit_app(app: AppId)
+    /// Sends any event as it is. For what the fake doesn't act out, such as keys and touches.
+    fn emit(event: Event)
+    /// The next command changes nothing and ends with `outcome`.
+    fn fail_next(outcome: Outcome)
+    /// Every command so far, oldest first.
+    fn sent() -> Vec<Command>
+}
+
+priv fn app_index(s: FakeState, app: AppId) -> Option<u64> { s.apps.find_index { a => a.id == app } }
+priv fn window_index(s: FakeState, window: WindowId) -> Option<u64> { s.windows.find_index { w => w.id == window } }
+
+priv fn focus(mut s: FakeState, window: WindowId) -> Outcome {
+    let .Some(at) = window_index(s, window) else { return .Gone }
+    if s.windows[at].minimized {
+        s.windows[at].minimized = false
+        s.events.push(.WindowUpdated { window: s.windows[at].clone() })
+    }
+    let app = s.windows[at].app
+    let _ = hide(mut s, app, false)
+    s.events.push(.AppFocused { app })
+    s.events.push(.WindowFocused { window })
+    .Ok
+}
+
+priv fn close(mut s: FakeState, window: WindowId) -> Outcome {
+    if window_index(s, window) is .None { return .Gone }
+    s.windows.retain { w => w.id != window }
+    s.events.push(.WindowClosed { window })
+    .Ok
+}
+
+priv fn minimize(mut s: FakeState, window: WindowId, on: bool) -> Outcome {
+    let .Some(at) = window_index(s, window) else { return .Gone }
+    s.windows[at].minimized = on
+    s.events.push(.WindowUpdated { window: s.windows[at].clone() })
+    .Ok
+}
+
+priv fn hide(mut s: FakeState, app: AppId, on: bool) -> Outcome {
+    let .Some(at) = app_index(s, app) else { return .Gone }
+    if s.apps[at].hidden != on {
+        s.apps[at].hidden = on
+        s.events.push(.AppUpdated { app: s.apps[at].clone() })
+    }
+    .Ok
+}
+
+priv fn quit(mut s: FakeState, app: AppId) -> Outcome {
+    if app_index(s, app) is .None { return .Gone }
+    let i: u64 = 0
+    while i < s.windows.len() {
+        if s.windows[i].app == app { let _ = close(mut s, s.windows[i].id) } else { i += 1 }
+    }
+    s.apps.retain { a => a.id != app }
+    s.events.push(.AppClosed { app })
+    .Ok
+}
+
+priv fn activate(mut s: FakeState, app: AppId) -> Outcome {
+    if app_index(s, app) is .None { return .Gone }
+    let _ = hide(mut s, app, false)
+    s.events.push(.AppFocused { app })
+    .Ok
+}
+
+priv fn rescan(mut s: FakeState) -> Outcome {
+    for a in s.apps { s.events.push(.AppUpdated { app: a.clone() }) }
+    for w in s.windows { s.events.push(.WindowUpdated { window: w.clone() }) }
+    s.events.push(.Ready)
+    .Ok
+}
+
+priv fn perform(mut s: FakeState, command: Command) -> Outcome {
+    match command {
+        .Rescan => rescan(mut s)
+        .RaiseWindow { window } => focus(mut s, window)
+        .CloseWindow { window } => close(mut s, window)
+        .MinimizeWindow { window, on } => minimize(mut s, window, on)
+        .ActivateApp { app } => activate(mut s, app)
+        .HideApp { app, on } => hide(mut s, app, on)
+        .QuitApp { app } => quit(mut s, app)
+        .SetSystemShortcut { shortcut, enabled } => {
+            s.events.push(.SystemShortcutChanged { shortcut, enabled })
+            .Ok
+        }
+        .SetWatch { watch, on } => {
+            s.events.push(.WatchChanged { watch, running: on })
+            .Ok
+        }
+        .SetLoginItem { on } => {
+            s.events.push(.LoginItemChanged { on })
+            .Ok
+        }
+        .SetBadges { .. } | .HoldScroll { .. } | .HoldKeys { .. } | .UseInputSource { .. } | .OpenPermissionSettings => .Ok
+    }
+}
+
+/// Starts like a Mac with no apps: `Started`, then `Ready`.
+pub layer Mac.Fake(): Mac, Mac.FakeControl {
+    let state: std.sync.Mutex<FakeState> = std.sync.Mutex.new(FakeState {
+        events: [.Started { os: OsVersion { major: 26, minor: 0, patch: 0 } }, .Ready]
+    })
+
+    /// There is nothing to sleep on: a test calls `next` when it wants the next event.
+    fn wake_fd() -> i32 { -1 }
+
+    fn next() -> Option<Event> {
+        state.with { mut s =>
+            if s.next == s.events.len() { return .None }
+            s.next += 1
+            .Some(s.events[s.next - 1].clone())
+        }
+    }
+
+    fn send(command: Command) -> Ticket {
+        state.with { mut s =>
+            s.sent.push(command.clone())
+            let ticket = Ticket { number: s.sent.len() }
+            let refusal = try s.refusals.pop()
+            let outcome = match refusal { .Ok(o) => o, .Err(_) => perform(mut s, command) }
+            s.events.push(.Done { ticket, outcome })
+            ticket
+        }
+    }
+
+    fn open_app(name: str) -> AppId {
+        state.with { mut s =>
+            s.last_pid += 1
+            let id = AppId { pid: s.last_pid }
+            let app = App { id, name: name.clone(), bundle_id: "test.$name", path: "/Applications/$name.app" }
+            s.events.push(.AppUpdated { app: app.clone() })
+            s.apps.push(move app)
+            id
+        }
+    }
+
+    fn open_window(app: AppId, title: str) -> WindowId {
+        state.with { mut s =>
+            s.last_window += 1
+            let id = WindowId { number: s.last_window }
+            let window = Window { id, app, title: title.clone() }
+            s.events.push(.WindowUpdated { window: window.clone() })
+            s.windows.push(move window)
+            let _ = focus(mut s, id)
+            id
+        }
+    }
+
+    fn close_window(window: WindowId) { state.with { mut s => let _ = close(mut s, window) } }
+    fn focus_window(window: WindowId) { state.with { mut s => let _ = focus(mut s, window) } }
+    fn quit_app(app: AppId) { state.with { mut s => let _ = quit(mut s, app) } }
+    fn emit(event: Event) { state.with { mut s => s.events.push(event.clone()) } }
+    fn fail_next(outcome: Outcome) { state.with { mut s => s.refusals = [outcome] } }
+    fn sent() -> Vec<Command> { state.with { mut s => s.sent.clone() } }
+}

@@ -1,0 +1,34 @@
+namespace probe
+
+test "each ending of a check's process has its own result" {
+    assert row("a", .Some(.Code { code: 0 }), "d") == Row { name: "a", verdict: .Works, detail: "d" }
+    assert row("a", .Some(.Code { code: 1 }), "").verdict == .Fails
+    assert row("a", .Some(.Code { code: 2 }), "").verdict == .NeedsPermission
+    assert row("a", .Some(.Signal { number: 11 }), "").verdict == .Crashed
+    assert row("a", .Some(.Code { code: 64 }), "").verdict == .Crashed
+    assert row("a", .None, "").verdict == .TimedOut
+}
+
+test "the report counts what works and keeps every row on its line" {
+    let rows: Vec<Row> = [
+        Row { name: "List Spaces", verdict: .Works, detail: "1 display|2 Spaces\n" }
+        Row { name: "Raise", verdict: .Fails, detail: "wrong\nwindow" }
+    ]
+    let expected = """
+## macOS 26
+
+1 of 2 checks work.
+
+| Check | Result | Detail |
+|---|---|---|
+| List Spaces | works | 1 display\\|2 Spaces |
+| Raise | **fails** | wrong window |
+"""
+    assert report("macOS 26", rows).trim() == expected.trim()
+}
+
+test "text from C ends at the first NUL" {
+    assert c_text([104, 105, 0, 104]) == "hi"
+    assert c_text([104, 105]) == "hi"
+    assert c_text([0]) == ""
+}

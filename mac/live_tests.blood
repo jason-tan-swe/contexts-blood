@@ -1,0 +1,108 @@
+/// These run the real C queue. On Linux the platform behind it is `shim_none.c`, on macOS `shim_mac.m`.
+namespace mac
+
+/// `shim_post` as the platform file calls it, from any thread.
+priv extern service Platform {
+    fn post(move event: mac.wire.RawEvent, text0: Option<std.ffi.CStr>, text1: Option<std.ffi.CStr>, text2: Option<std.ffi.CStr>) = "shim_post"
+}
+
+/// How long to sleep on the wake descriptor before giving up.
+const PATIENCE_NS: u64 = 5000000000
+
+/// Whether the descriptor becomes readable in time.
+fn wakes(timeout_ns: u64) -> bool needs { bridge.Mac, std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    std.sys.Poll.register(mut poller, bridge.Mac.wake_fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    let count = std.sys.Poll.wait(mut poller, mut ready, .Some(timeout_ns))?
+    std.sys.Poll.close(mut poller)?
+    count > 0
+}
+
+fn next_event() -> bridge.Event needs { bridge.Mac, std.sys.Poll } fails { std.sys.IoError } {
+    assert wakes(PATIENCE_NS)?
+    let .Some(event) = bridge.Mac.next() else { return .Lost }
+    move event
+}
+
+test "an event posted on another thread wakes Blood" {
+    provide { std.sys.Poll.Live, Shim, Live() } {
+        assert next_event()? is .Started { .. }
+        assert next_event()? is .Ready
+        assert bridge.Mac.next() is .None
+        assert !wakes(0)?
+    }
+}
+
+test "each command ends once, with its own ticket" {
+    provide { std.sys.Poll.Live, Shim, Live() } {
+        assert next_event()? is .Started { .. }
+        assert next_event()? is .Ready
+        let first = bridge.Mac.send(.Rescan)
+        let second = bridge.Mac.send(.UseInputSource { id: "vi" })
+        assert first != second
+        assert next_event()? is .Done { ticket, .. } && ticket == first
+        assert next_event()? is .Done { ticket, .. } && ticket == second
+        assert bridge.Mac.next() is .None
+    }
+}
+
+test "the Mac layer can start again after it stops, but not twice at once" {
+    provide { std.sys.Poll.Live, Shim } {
+        provide { Live() } {
+            assert next_event()? is .Started { .. }
+            assert Shim.start() < 0
+        }
+        provide { Live() } {
+            assert next_event()? is .Started { .. }
+            assert next_event()? is .Ready
+        }
+    }
+}
+
+test "text arrives whole, and long text is cut between characters" {
+    provide { std.sys.Poll.Live, Shim, Platform, Live() } {
+        assert next_event()? is .Started { .. }
+        assert next_event()? is .Ready
+        provide { std.mem.Arena } {
+            // 1023 bytes, then a 3-byte character that would cross the limit of 1024.
+            let long = std.ffi.CStr.from_str("${"a".repeat(1023)}ư")?
+            Platform.post(mac.wire.RawEvent { kind: 3, id: 5 }, .Some(long), .Some(c"com.a.b"), .Some(c"/M.app"))
+        }
+        let .AppUpdated { app } = next_event()? else { assert false; return }
+        assert app.name == "a".repeat(1023)
+        assert app.bundle_id == "com.a.b"
+        assert app.path == "/M.app"
+    }
+}
+
+test "when Blood falls behind, it gets one Lost, and no command result goes missing" {
+    provide { std.sys.Poll.Live, Shim, Platform, Live() } {
+        assert next_event()? is .Started { .. }
+        assert next_event()? is .Ready
+        for i in 0..5000u64 { Platform.post(mac.wire.RawEvent { kind: 10, id: i }, .None, .None, .None) }
+        let ticket = bridge.Mac.send(.Rescan)
+        let focused: u64 = 0
+        let lost: u64 = 0
+        let done: u64 = 0
+        while bridge.Mac.next() is .Some(event) {
+            match event {
+                .WindowFocused { window } => {
+                    assert window.number.to_u64() == focused
+                    focused += 1
+                }
+                .Lost => lost += 1
+                .Done { ticket: t, .. } => {
+                    assert t == ticket && lost == 1
+                    done += 1
+                }
+                _ => { assert false }
+            }
+        }
+        assert focused == 4096 && lost == 1 && done == 1
+        assert !wakes(0)?
+
+        Platform.post(mac.wire.RawEvent { kind: 10, id: 1 }, .None, .None, .None)
+        assert next_event()? is .WindowFocused { .. }
+    }
+}

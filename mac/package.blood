@@ -1,0 +1,20 @@
+/// `mac`: the only code that touches macOS. Off macOS it links a stand-in that has no apps or windows.
+Package {
+    name: "mac"
+    caps: []
+    test_caps: [.Net, .Scheduler]
+    deps: [
+        Dep { name: "mac.wire" }
+        Dep { name: "bridge" }
+    ]
+    ffi: Ffi {
+        symbols: ["shim_*"]
+        common: Link { include_dirs: ["."], c_sources: ["queue.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+        macos: Link {
+            c_sources: ["shim_mac.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "ApplicationServices"]
+        }
+        linux: Link { c_sources: ["shim_none.c"] }
+    }
+}

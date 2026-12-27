@@ -1,0 +1,6 @@
+Package {
+    name: "mac.header"
+    entry: "mac.header.main"
+    caps: [.Fs]
+    deps: [Dep { name: "mac.wire" }]
+}

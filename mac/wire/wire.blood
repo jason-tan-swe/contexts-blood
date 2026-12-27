@@ -1,0 +1,292 @@
+/// The flat records that cross between Blood and C, and their translation to `bridge` types.
+/// `mac/shim_types.h` is generated from this file, and a test fails when the two differ.
+namespace mac.wire
+
+/// Which fields of `RawEvent` each kind uses. Text follows in the buffer, one piece after another.
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum EventCode {
+    /// `x`, `y`, `width`: macOS version
+    Started
+    Ready
+    Lost
+    /// `id`: pid. `flags`: `FLAG_HIDDEN`. Text: name, bundle ID, bundle path
+    AppUpdated
+    /// `id`: pid
+    AppClosed
+    /// `id`: pid
+    AppFocused
+    /// `id`: pid. `flags`: `FLAG_ON` when stalled
+    AppStalled
+    /// `id`: pid. Text: badge
+    AppBadge
+    /// `id`: window. `owner`: pid. `space`, `display`, `tabs`: 0 when unknown.
+    /// `flags`: `FLAG_MINIMIZED`, `FLAG_FULLSCREEN`, `FLAG_EVERY_SPACE`. Text: title
+    WindowUpdated
+    /// `id`: window
+    WindowClosed
+    /// `id`: window
+    WindowFocused
+    /// `id`: space. `display`. `code`: index. `flags`: `FLAG_ON` when visible, `FLAG_FULLSCREEN`
+    SpaceUpdated
+    /// `id`: space
+    SpaceClosed
+    /// `id`: display. `x`, `y`, `width`, `height`. `flags`: `FLAG_ON` for the main one
+    DisplayUpdated
+    /// `id`: display
+    DisplayClosed
+    /// `code`: `bridge.Modifiers` bits. `time_ns`
+    ModifiersChanged
+    /// `id`: finger. `code`: `TouchCode`. `x`, `y`, `time_ns`
+    Touched
+    /// `code`: `WatchCode`. `flags`: `FLAG_ON` when running
+    WatchChanged
+    /// `flags`: `FLAG_ON` when granted
+    PermissionChanged
+    /// `flags`: `FLAG_ON`. `id`: pid, or 0 when unknown
+    SecureInputChanged
+    /// `code`: `ShortcutCode`. `flags`: `FLAG_ON` when enabled
+    SystemShortcutChanged
+    /// `flags`: `FLAG_ON`
+    LoginItemChanged
+    Slept
+    Woke
+    /// `id`: ticket. `code`: `OutcomeCode`
+    Done
+}
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum CommandCode {
+    Rescan
+    /// `id`: window
+    RaiseWindow
+    /// `id`: window
+    CloseWindow
+    /// `id`: window. `on`
+    MinimizeWindow
+    /// `id`: pid
+    ActivateApp
+    /// `id`: pid. `on`
+    HideApp
+    /// `id`: pid
+    QuitApp
+    /// `code`: `ShortcutCode`. `on`: enabled
+    SetSystemShortcut
+    /// `code`: `WatchCode`. `on`
+    SetWatch
+    /// `on`
+    SetBadges
+    /// `on`
+    HoldScroll
+    /// `code`: milliseconds
+    HoldKeys
+    /// Text: input source ID
+    UseInputSource
+    /// `on`
+    SetLoginItem
+    OpenPermissionSettings
+}
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum ShortcutCode { NextApp, PreviousApp, NextWindow, Spotlight }
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum WatchCode { Modifiers, Touches }
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum TouchCode { Began, Moved, Ended, Cancelled }
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum OutcomeCode { Ok, Gone, TimedOut, Refused, Unsupported }
+
+pub const FLAG_ON: u32 = 1
+pub const FLAG_HIDDEN: u32 = 2
+pub const FLAG_MINIMIZED: u32 = 4
+pub const FLAG_FULLSCREEN: u32 = 8
+pub const FLAG_EVERY_SPACE: u32 = 16
+
+/// The most text one event carries. The Mac layer cuts longer text at a character boundary.
+pub const TEXT_MAX: u64 = 4096
+
+/// One event from the Mac layer.
+@repr(C, nopad) @derive(abi.C, Eq, Show)
+pub struct RawEvent {
+    pub kind: u32
+    pub flags: u32 = 0
+    pub id: u64 = 0
+    pub space: u64 = 0
+    pub time_ns: u64 = 0
+    pub owner: i32 = 0
+    pub display: u32 = 0
+    pub tabs: u32 = 0
+    pub code: u32 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+    /// Length in bytes of each piece of text.
+    pub text0: u32 = 0
+    pub text1: u32 = 0
+    pub text2: u32 = 0
+    pub pad: u32 = 0
+}
+
+/// One command to the Mac layer.
+@repr(C, nopad) @derive(abi.C, Copy, Eq, Show)
+pub struct RawCommand {
+    pub kind: CommandCode
+    pub code: u32 = 0
+    pub id: u64 = 0
+    pub on: u32 = 0
+    pub pad: u32 = 0
+}
+
+/// The contents of `mac/shim_types.h`.
+pub fn types_header() -> str {
+    let flags = "enum { FLAG_ON = $FLAG_ON, FLAG_HIDDEN = $FLAG_HIDDEN, FLAG_MINIMIZED = $FLAG_MINIMIZED, FLAG_FULLSCREEN = $FLAG_FULLSCREEN, FLAG_EVERY_SPACE = $FLAG_EVERY_SPACE };\n"
+    let limits = "enum { TEXT_MAX = $TEXT_MAX, MAX_HOLD_KEYS_MS = ${bridge.MAX_HOLD_KEYS_MS} };\n"
+    let held = "enum { LEFT_COMMAND = ${bridge.LEFT_COMMAND}, RIGHT_COMMAND = ${bridge.RIGHT_COMMAND}, LEFT_OPTION = ${bridge.LEFT_OPTION}, RIGHT_OPTION = ${bridge.RIGHT_OPTION}, LEFT_CONTROL = ${bridge.LEFT_CONTROL}, RIGHT_CONTROL = ${bridge.RIGHT_CONTROL}, LEFT_SHIFT = ${bridge.LEFT_SHIFT}, RIGHT_SHIFT = ${bridge.RIGHT_SHIFT}, FN_KEY = ${bridge.FN} };\n"
+    let decls: Vec<str> = [
+        abi.C.c_decl(Option<EventCode>.None), abi.C.c_decl(Option<CommandCode>.None),
+        abi.C.c_decl(Option<ShortcutCode>.None), abi.C.c_decl(Option<WatchCode>.None),
+        abi.C.c_decl(Option<TouchCode>.None), abi.C.c_decl(Option<OutcomeCode>.None),
+        flags, limits, held,
+        abi.C.c_decl(Option<RawEvent>.None), abi.C.c_decl(Option<RawCommand>.None),
+    ]
+    "// Generated from mac/wire/wire.blood. To change it, edit that file and run: blood run mac.header.main\n${abi.c_header("SHIM_TYPES_H", decls)}"
+}
+
+priv const EVENTS: [EventCode; 25] = [
+    .Started, .Ready, .Lost, .AppUpdated, .AppClosed, .AppFocused, .AppStalled, .AppBadge, .WindowUpdated,
+    .WindowClosed, .WindowFocused, .SpaceUpdated, .SpaceClosed, .DisplayUpdated, .DisplayClosed,
+    .ModifiersChanged, .Touched, .WatchChanged, .PermissionChanged, .SecureInputChanged,
+    .SystemShortcutChanged, .LoginItemChanged, .Slept, .Woke, .Done,
+]
+priv const SHORTCUTS: [bridge.SystemShortcut; 4] = [.NextApp, .PreviousApp, .NextWindow, .Spotlight]
+priv const WATCHES: [bridge.Watch; 2] = [.Modifiers, .Touches]
+priv const PHASES: [bridge.TouchPhase; 4] = [.Began, .Moved, .Ended, .Cancelled]
+priv const OUTCOMES: [bridge.Outcome; 5] = [.Ok, .Gone, .TimedOut, .Refused, .Unsupported]
+
+priv fn at<T: std.Copy>(table: [T], code: u32) -> Option<T> {
+    if code.to_u64() < table.len() { .Some(table[code.to_u64()]) } else { .None }
+}
+
+priv fn some_u32(n: u32) -> Option<u32> { if n == 0 { .None } else { .Some(n) } }
+
+priv fn text_at(text: [u8], from: u64, len: u32) -> str {
+    let end = std.num.min(from + len.to_u64(), text.len())
+    if from >= end { return "" }
+    std.text.from_utf8_lossy(text[from..end])
+}
+
+/// Translates one record. A record this build doesn't know reads as `Lost`, so the core scans again
+/// instead of missing a change.
+pub fn decode(raw: RawEvent, text: [u8]) -> bridge.Event {
+    let on = raw.flags & FLAG_ON != 0
+    let app = bridge.AppId { pid: raw.id.to_i32() }
+    let window = bridge.WindowId { number: raw.id.to_u32() }
+    let display = bridge.DisplayId { number: raw.id.to_u32() }
+    let space = bridge.SpaceId { number: raw.id }
+    let first = text_at(text, 0, raw.text0)
+    let .Some(kind) = at(EVENTS, raw.kind) else { return .Lost }
+    match kind {
+        .Started => .Started { os: bridge.OsVersion { major: raw.x.to_u32(), minor: raw.y.to_u32(), patch: raw.width.to_u32() } }
+        .Ready => .Ready
+        .Lost => .Lost
+        .AppUpdated => {
+            let at1 = raw.text0.to_u64()
+            let at2 = at1 + raw.text1.to_u64()
+            .AppUpdated { app: bridge.App {
+                id: app
+                name: first
+                bundle_id: text_at(text, at1, raw.text1)
+                path: text_at(text, at2, raw.text2)
+                hidden: raw.flags & FLAG_HIDDEN != 0
+            } }
+        }
+        .AppClosed => .AppClosed { app }
+        .AppFocused => .AppFocused { app }
+        .AppStalled => .AppStalled { app, stalled: on }
+        .AppBadge => .AppBadge { app, text: first }
+        .WindowUpdated => .WindowUpdated { window: bridge.Window {
+            id: window
+            app: bridge.AppId { pid: raw.owner }
+            title: first
+            minimized: raw.flags & FLAG_MINIMIZED != 0
+            fullscreen: raw.flags & FLAG_FULLSCREEN != 0
+            space: if raw.space == 0 { .None } else { .Some(bridge.SpaceId { number: raw.space }) }
+            on_every_space: raw.flags & FLAG_EVERY_SPACE != 0
+            display: if raw.display == 0 { .None } else { .Some(bridge.DisplayId { number: raw.display }) }
+            tabs: if raw.tabs == 0 { .None } else { .Some(bridge.WindowId { number: raw.tabs }) }
+        } }
+        .WindowClosed => .WindowClosed { window }
+        .WindowFocused => .WindowFocused { window }
+        .SpaceUpdated => .SpaceUpdated { space: bridge.Space {
+            id: space
+            display: bridge.DisplayId { number: raw.display }
+            index: raw.code
+            visible: on
+            fullscreen: raw.flags & FLAG_FULLSCREEN != 0
+        } }
+        .SpaceClosed => .SpaceClosed { space }
+        .DisplayUpdated => .DisplayUpdated { display: bridge.Display {
+            id: display, x: raw.x, y: raw.y, width: raw.width, height: raw.height, main: on
+        } }
+        .DisplayClosed => .DisplayClosed { display }
+        .ModifiersChanged => .ModifiersChanged { held: bridge.Modifiers { bits: raw.code }, time_ns: raw.time_ns }
+        .Touched => match at(PHASES, raw.code) {
+            .Some(phase) => .Touched { touch: bridge.Touch { finger: raw.id.to_u32(), phase, x: raw.x, y: raw.y, time_ns: raw.time_ns } }
+            .None => .Lost
+        }
+        .WatchChanged => match at(WATCHES, raw.code) {
+            .Some(watch) => .WatchChanged { watch, running: on }
+            .None => .Lost
+        }
+        .PermissionChanged => .PermissionChanged { granted: on }
+        .SecureInputChanged => .SecureInputChanged { on, app: if app.pid == 0 { .None } else { .Some(app) } }
+        .SystemShortcutChanged => match at(SHORTCUTS, raw.code) {
+            .Some(shortcut) => .SystemShortcutChanged { shortcut, enabled: on }
+            .None => .Lost
+        }
+        .LoginItemChanged => .LoginItemChanged { on }
+        .Slept => .Slept
+        .Woke => .Woke
+        .Done => match at(OUTCOMES, raw.code) {
+            .Some(outcome) => .Done { ticket: bridge.Ticket { number: raw.id }, outcome }
+            .None => .Lost
+        }
+    }
+}
+
+priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
+
+priv fn shortcut_code(s: bridge.SystemShortcut) -> u32 {
+    match s { .NextApp => 0, .PreviousApp => 1, .NextWindow => 2, .Spotlight => 3 }
+}
+
+priv fn watch_code(w: bridge.Watch) -> u32 { match w { .Modifiers => 0, .Touches => 1 } }
+
+/// Translates one command. `UseInputSource` also carries text, which `text_of` returns.
+pub fn encode(command: bridge.Command) -> RawCommand {
+    match command {
+        .Rescan => RawCommand { kind: .Rescan }
+        .RaiseWindow { window } => RawCommand { kind: .RaiseWindow, id: window.number.to_u64() }
+        .CloseWindow { window } => RawCommand { kind: .CloseWindow, id: window.number.to_u64() }
+        .MinimizeWindow { window, on } => RawCommand { kind: .MinimizeWindow, id: window.number.to_u64(), on: flag(on) }
+        .ActivateApp { app } => RawCommand { kind: .ActivateApp, id: app.pid.to_u64() }
+        .HideApp { app, on } => RawCommand { kind: .HideApp, id: app.pid.to_u64(), on: flag(on) }
+        .QuitApp { app } => RawCommand { kind: .QuitApp, id: app.pid.to_u64() }
+        .SetSystemShortcut { shortcut, enabled } => RawCommand { kind: .SetSystemShortcut, code: shortcut_code(shortcut), on: flag(enabled) }
+        .SetWatch { watch, on } => RawCommand { kind: .SetWatch, code: watch_code(watch), on: flag(on) }
+        .SetBadges { on } => RawCommand { kind: .SetBadges, on: flag(on) }
+        .HoldScroll { on } => RawCommand { kind: .HoldScroll, on: flag(on) }
+        .HoldKeys { ms } => RawCommand { kind: .HoldKeys, code: ms }
+        .UseInputSource { .. } => RawCommand { kind: .UseInputSource }
+        .SetLoginItem { on } => RawCommand { kind: .SetLoginItem, on: flag(on) }
+        .OpenPermissionSettings => RawCommand { kind: .OpenPermissionSettings }
+    }
+}
+
+/// The text a command carries, or an empty string.
+pub fn text_of(command: bridge.Command) -> str {
+    match command { .UseInputSource { id } => id.clone(), _ => "" }
+}

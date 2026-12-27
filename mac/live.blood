@@ -1,0 +1,38 @@
+/// The real `bridge.Mac`.
+namespace mac
+
+/// The C functions of `shim.h`.
+pub extern service Shim {
+    fn start() -> i32 = "shim_start"
+    fn next(mut event: mac.wire.RawEvent, mut text: [u8]) -> i32 = "shim_next"
+    fn send(command: mac.wire.RawCommand, text: [u8]) -> u64 = "shim_send"
+    fn stop() = "shim_stop"
+}
+
+priv fn start() -> i32 needs { Shim } fails { bridge.Unavailable } {
+    let fd = Shim.start()
+    if fd < 0 { fail bridge.Unavailable { errno: -fd } }
+    fd
+}
+
+priv fn stop(_fd: i32) needs { Shim } { Shim.stop() }
+
+/// Starts the Mac layer, and stops it when the `provide` ends. Only one can run at a time.
+pub layer Live(): bridge.Mac needs { Shim } fails { bridge.Unavailable } {
+    let fd: i32 = start()?
+    defer stop(fd)
+
+    fn wake_fd() -> i32 { fd }
+
+    fn next() -> Option<bridge.Event> {
+        let event = mac.wire.RawEvent { kind: 0 }
+        let text: [u8; 4096] = [0; 4096]
+        if Shim.next(mut event, mut text) == 0 { return .None }
+        .Some(mac.wire.decode(event, text))
+    }
+
+    fn send(command: bridge.Command) -> bridge.Ticket {
+        let text = std.bytes.of_str(mac.wire.text_of(command))
+        bridge.Ticket { number: Shim.send(mac.wire.encode(command), text) }
+    }
+}

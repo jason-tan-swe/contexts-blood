@@ -1,0 +1,182 @@
+/// Everything macOS can tell the core.
+///
+/// Events state what is now true, not what the user did, so a repeated event is harmless. An event
+/// about an app, window, Space or display that the core has already forgotten can still arrive, and
+/// the core ignores it.
+namespace bridge
+
+/// A running app, by process ID.
+@derive(Copy, Eq, Hash, Show)
+pub struct AppId { pub pid: i32 }
+
+/// A window, by its window-server number. macOS never gives two open windows the same one.
+@derive(Copy, Eq, Hash, Show)
+pub struct WindowId { pub number: u32 }
+
+/// A Space, by its window-server number. A full-screen app has a Space of its own.
+@derive(Copy, Eq, Hash, Show)
+pub struct SpaceId { pub number: u64 }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct DisplayId { pub number: u32 }
+
+/// Matches one command to its `Done` event. The first is 1.
+@derive(Copy, Eq, Hash, Show)
+pub struct Ticket { pub number: u64 }
+
+@derive(Eq, Show)
+pub struct App {
+    pub id: AppId
+    pub name: str
+    /// Empty when the app has none.
+    pub bundle_id: str = ""
+    /// Path of the app bundle, which the UI package draws the icon from.
+    pub path: str = ""
+    pub hidden: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Window {
+    pub id: WindowId
+    pub app: AppId
+    pub title: str
+    pub minimized: bool = false
+    pub fullscreen: bool = false
+    /// `.None` while macOS hasn't said, and for a window on every Space.
+    pub space: Option<SpaceId> = .None
+    pub on_every_space: bool = false
+    pub display: Option<DisplayId> = .None
+    /// Windows with the same `tabs` are Mac tabs of one window, which the list shows as one item.
+    pub tabs: Option<WindowId> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub struct Space {
+    pub id: SpaceId
+    pub display: DisplayId
+    /// Position on its display, from 0, in Mission Control's order.
+    pub index: u32
+    pub visible: bool
+    pub fullscreen: bool
+}
+
+/// Position and size in points. The origin is the top left of the main display.
+@derive(Copy, Eq, Show)
+pub struct Display {
+    pub id: DisplayId
+    pub x: f32
+    pub y: f32
+    pub width: f32
+    pub height: f32
+    pub main: bool
+}
+
+/// Which modifier keys are held. Left and right are separate.
+@derive(Copy, Eq, Hash, Show, std.Default)
+pub struct Modifiers { pub bits: u32 }
+
+pub const LEFT_COMMAND: u32 = 1
+pub const RIGHT_COMMAND: u32 = 2
+pub const LEFT_OPTION: u32 = 4
+pub const RIGHT_OPTION: u32 = 8
+pub const LEFT_CONTROL: u32 = 16
+pub const RIGHT_CONTROL: u32 = 32
+pub const LEFT_SHIFT: u32 = 64
+pub const RIGHT_SHIFT: u32 = 128
+pub const FN: u32 = 256
+
+@derive(Copy, Eq, Show)
+pub enum TouchPhase { Began, Moved, Ended, Cancelled }
+
+/// One finger on the trackpad. `x` and `y` run from 0 to 1, from the bottom left. Fingers that macOS
+/// reported together have the same `time_ns`.
+@derive(Copy, Eq, Show)
+pub struct Touch {
+    pub finger: u32
+    pub phase: TouchPhase
+    pub x: f32
+    pub y: f32
+    pub time_ns: u64
+}
+
+/// The macOS shortcuts this app can switch off so that it can use the keys itself.
+@derive(Copy, Eq, Hash, Show)
+pub enum SystemShortcut {
+    /// Command-Tab
+    NextApp
+    /// Command-Shift-Tab
+    PreviousApp
+    /// Command-Backquote
+    NextWindow
+    /// Command-Space
+    Spotlight
+}
+
+/// The input watches that macOS can cut off.
+@derive(Copy, Eq, Show)
+pub enum Watch { Modifiers, Touches }
+
+@derive(Copy, Eq, Show)
+pub struct OsVersion { pub major: u32, pub minor: u32, pub patch: u32 }
+
+/// How a command ended.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    Ok
+    /// The app or window is gone.
+    Gone
+    /// The app didn't answer in time.
+    TimedOut
+    /// macOS refused, usually because the permission is missing.
+    Refused
+    /// This macOS version, or this build, can't do it.
+    Unsupported
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    /// The first event of a run.
+    Started { os: OsVersion }
+    /// The first scan is complete. Before this, windows arrive front to back.
+    Ready
+    /// Events were dropped because the core fell behind. It sends `Rescan` to catch up.
+    Lost
+
+    /// A new app, or a known one that changed.
+    AppUpdated { app: App }
+    AppClosed { app: AppId }
+    /// This app is now in front.
+    AppFocused { app: AppId }
+    /// The app stopped answering, so what is known about its windows may be old.
+    AppStalled { app: AppId, stalled: bool }
+    /// The text on the app's Dock badge. Empty when there is none.
+    AppBadge { app: AppId, text: str }
+
+    /// A new window, or a known one that changed.
+    WindowUpdated { window: Window }
+    WindowClosed { window: WindowId }
+    WindowFocused { window: WindowId }
+
+    SpaceUpdated { space: Space }
+    SpaceClosed { space: SpaceId }
+    DisplayUpdated { display: Display }
+    DisplayClosed { display: DisplayId }
+
+    ModifiersChanged { held: Modifiers, time_ns: u64 }
+    Touched { touch: Touch }
+    /// A watch started or stopped, whether or not the core asked. After a stop, the core treats every
+    /// key and finger as released.
+    WatchChanged { watch: Watch, running: bool }
+
+    /// Whether the Accessibility permission is granted.
+    PermissionChanged { granted: bool }
+    /// A password field is blocking the keyboard, and which app owns it when macOS says.
+    SecureInputChanged { on: bool, app: Option<AppId> }
+    SystemShortcutChanged { shortcut: SystemShortcut, enabled: bool }
+    LoginItemChanged { on: bool }
+    Slept
+    Woke
+
+    /// How a command ended. Every ticket gets exactly one.
+    Done { ticket: Ticket, outcome: Outcome }
+}

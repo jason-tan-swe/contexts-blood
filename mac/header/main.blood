@@ -1,0 +1,7 @@
+/// `blood run mac.header.main` rewrites `mac/shim_types.h` from the types in `mac/wire/wire.blood`.
+/// Run it from the top of the repository.
+namespace mac.header
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("mac/shim_types.h", mac.wire.types_header())?
+}

@@ -1,0 +1,40 @@
+namespace app
+
+/// The text of every line that a panel of this size paints, laid out and drawn without a window.
+fn painted(s: Status) -> Vec<str> fails { std.Malformed } {
+    let scene = ui.Scene.open<Msg>(64, 320.0, 44.0)
+    let window = ui.Window.headless(.Dark)
+    let _ = scene.step_outline_with(s, mut window, ui.OutlineText {}, draw)
+    let bytes = scene.slab.v.decl.bytes.view_of()
+    let lines: Vec<str> = []
+    for run in window.core.fb.runs {
+        let from = run.byte_off.to_u64()
+        lines.push(std.bytes.to_str(bytes[from..from + run.byte_len.to_u64()])?)
+    }
+    lines
+}
+
+test "the panel waits until macOS has answered, then names its version" {
+    provide { bridge.Mac.Fake() } {
+        let s = Status {}
+        assert painted(s)? == ["Waiting for macOS"]
+        update(mut s)
+        assert s == Status { os: .Some(bridge.OsVersion { major: 26, minor: 0, patch: 0 }), ready: true }
+        assert painted(s)? == ["Connected to macOS 26.0.0"]
+    }
+}
+
+test "the version alone is not an answer: the first scan has to be complete" {
+    let s = Status { os: .Some(bridge.OsVersion { major: 27, minor: 3, patch: 0 }) }
+    assert status_line(s) == "Waiting for macOS"
+}
+
+test "the line fits inside the panel" {
+    let scene = ui.Scene.open<Msg>(64, 320.0, 44.0)
+    let window = ui.Window.headless(.Dark)
+    let s = Status { os: .Some(bridge.OsVersion { major: 27, minor: 10, patch: 10 }), ready: true }
+    let _ = scene.step_outline_with(s, mut window, ui.OutlineText {}, draw)
+    let .Some(line) = scene.rect_of(ui.key("status").child("line")) else { assert false; return }
+    assert line.x >= 12.0 && line.y >= 12.0
+    assert line.x + line.w <= 308.0 && line.y + line.h <= 44.0
+}

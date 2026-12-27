@@ -1,0 +1,87 @@
+/// One small panel that says whether macOS answered. It proves that Blood's UI, the event queue and
+/// the Objective-C side work together, until the switcher takes its place.
+namespace app
+
+@derive(Copy, Eq)
+pub enum Msg {
+    /// The Mac layer has events waiting.
+    MacEvents
+    TimedOut
+}
+
+@derive(Copy, Eq, Show)
+pub struct Status {
+    pub os: Option<bridge.OsVersion> = .None
+    pub ready: bool = false
+}
+
+/// How long `--check` waits for macOS.
+priv const CHECK_SECONDS: i64 = 20
+
+/// Takes every event that waits.
+fn update(mut s: Status) needs { bridge.Mac } {
+    while bridge.Mac.next() is .Some(event) {
+        match event {
+            .Started { os } => s.os = .Some(os)
+            .Ready => s.ready = true
+            _ => {}
+        }
+    }
+}
+
+fn status_line(s: Status) -> str {
+    match s.os {
+        .Some(os) if s.ready => "Connected to macOS ${os.major}.${os.minor}.${os.patch}"
+        _ => "Waiting for macOS"
+    }
+}
+
+fn draw(s: Status, mut v: ui.View<Msg>) {
+    let panel = v.style(ui.Style { bg: .Some(ui.Theme.dark().bg), pad: ui.Insets.all(12.0) })
+    v.col("status", ui.Box { h: .Fill, style: panel }) { mut v =>
+        v.text("line", status_line(s), ui.StyleId.none())
+    }
+}
+
+/// Shows the panel until it is closed. With `check`, ends by itself: 0 once macOS has answered, 1 if
+/// it didn't in time. 2 when the panel can't open.
+fn run(check: bool) -> u8 needs { bridge.Mac, ui.WindowHost } {
+    let runner = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer runner.close()
+    let status = Status {}
+    let timed_out = false
+    let spec = ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size.new(320.0, 44.0), close: .Close } }
+    let alive = true
+    while alive {
+        alive = runner.next(mut status,
+            { _s, mut shell =>
+                shell.window_with(ui.app.MAIN, "contexts-blood", spec)
+                shell.fd(bridge.Mac.wake_fd(), .MacEvents)
+                if check { shell.every("give up", std.time.seconds(CHECK_SECONDS), .TimedOut) }
+            },
+            { _id, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut cmds =>
+                match msg {
+                    .MacEvents => update(mut s)
+                    .TimedOut => timed_out = true
+                }
+                if check && (s.ready || timed_out) { cmds.quit() }
+            })
+        if runner.has_open_error(ui.app.MAIN) { return 2 }
+    }
+    if check && !status.ready { 1 } else { 0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let check = std.os.args().contains("--check")
+    try {
+        let code = provide { ui.WindowHost, mac.Shim, mac.Live() } { run(check) }
+        if check { std.sys.Stdio.eprintln(if code == 0 { "connected" } else { "not connected ($code)" }) }
+        code
+    } catch {
+        bridge.Unavailable { errno } => {
+            std.sys.Stdio.eprintln("The Mac layer couldn't start (error $errno).")
+            3
+        }
+    }
+}

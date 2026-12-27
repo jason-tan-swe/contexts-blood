@@ -1,0 +1,16 @@
+/// `probe`: a program that reports which Mac calls work on the Mac it runs on.
+Package {
+    name: "probe"
+    entry: "probe.main"
+    caps: [.Env, .Process, .Stdio]
+    ffi: Ffi {
+        symbols: ["probe_*"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["probe_mac.m"]
+            c_flags: ["-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "ApplicationServices", "Carbon"]
+        }
+        linux: Link { c_sources: ["probe_none.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+    }
+}

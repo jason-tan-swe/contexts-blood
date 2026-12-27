@@ -1,0 +1,129 @@
+/// Reports which of the Mac calls this app needs work on this Mac, as a Markdown table.
+///
+/// Each check runs in a process of its own, so a private call that crashes or hangs costs one row and
+/// not the report. The checks look at the windows of a helper, which is this same program again.
+///
+///     probe                    the whole report
+///     probe --check N PID      one check, against the helper with that process ID
+///     probe --helper           the helper
+namespace probe
+
+/// The C functions of `probe.h`.
+priv extern service Checks {
+    fn program(mut text: [u8]) = "probe_program"
+    fn system(mut text: [u8]) = "probe_system"
+    fn count() -> i32 = "probe_count"
+    fn name(check: i32, mut text: [u8]) = "probe_name"
+    fn check(check: i32, helper: i32, mut detail: [u8]) -> i32 = "probe_check"
+    fn helper() = "probe_helper"
+}
+
+@derive(Copy, Eq, Show)
+enum Verdict { Works, Fails, NeedsPermission, Crashed, TimedOut }
+
+@derive(Eq, Show)
+struct Row { name: str, verdict: Verdict, detail: str = "" }
+
+priv const CHECK_NS: u64 = 20000000000
+priv const HELPER_NS: u64 = 20000000000
+
+/// No input, output kept for the parent, and errors shown as they come.
+fn quiet() -> std.sys.SpawnOptions {
+    std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true }
+}
+
+fn words(v: Verdict) -> str {
+    match v {
+        .Works => "works"
+        .Fails => "**fails**"
+        .NeedsPermission => "needs the permission"
+        .Crashed => "**crashes**"
+        .TimedOut => "**hangs**"
+    }
+}
+
+/// Text up to the first NUL.
+fn c_text(buffer: [u8]) -> str {
+    let end: u64 = 0
+    while end < buffer.len() && buffer[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(buffer[0..end])
+}
+
+fn cell(text: str) -> str { text.trim().replace("|", "\\|").replace("\n", " ") }
+
+fn report(system: str, rows: Vec<Row>) -> str {
+    let works = rows.filter({ r => r.verdict == .Works }).len()
+    let out = "## $system\n\n$works of ${rows.len()} checks work.\n\n| Check | Result | Detail |\n|---|---|---|\n"
+    for r in rows { out.push("| ${cell(r.name)} | ${words(r.verdict)} | ${cell(r.detail)} |\n") }
+    out
+}
+
+/// Reads what a check's process left behind: its exit status and the detail that it printed.
+fn row(name: str, exit: Option<std.sys.Exit>, detail: str) -> Row {
+    let verdict: Verdict = match exit {
+        .Some(.Code { code: 0 }) => .Works
+        .Some(.Code { code: 1 }) => .Fails
+        .Some(.Code { code: 2 }) => .NeedsPermission
+        .Some(_) => .Crashed
+        .None => .TimedOut
+    }
+    Row { name: name.clone(), verdict, detail: detail.clone() }
+}
+
+fn run_check(program: str, check: i32, helper: u32) -> Row needs { Checks, std.sys.Process } fails { std.sys.IoError } {
+    let buffer: [u8; 128] = [0; 128]
+    Checks.name(check, mut buffer)
+    let name = c_text(buffer)
+    let command = std.sys.command(program)
+    for arg in ["--check", "$check", "$helper"] { std.sys.arg(mut command, arg) }
+    let child = std.sys.spawn_io(command, quiet())?
+    let exit: Option<std.sys.Exit> = child.wait_within(CHECK_NS) ?? .None
+    if exit is .None {
+        child.abort()
+        return row(name, exit, "")
+    }
+    let output = child.close()?
+    row(name, exit, std.text.from_utf8_lossy(output.stdout))
+}
+
+fn whole_report(program: str) -> str needs { Checks, std.sys.Process } fails { std.sys.IoError } {
+    let buffer: [u8; 128] = [0; 128]
+    Checks.system(mut buffer)
+    let command = std.sys.command(program)
+    std.sys.arg(mut command, "--helper")
+    let helper = std.sys.spawn_io(command, quiet())?
+    defer std.sys.IoChild.abort(move helper)
+    let ready = std.bytes.Bytes.new()
+    let _ = helper.read_stdout_within(mut ready, HELPER_NS)?
+    let rows: Vec<Row> = []
+    for i in 0..Checks.count() { rows.push(run_check(program, i, helper.pid())?) }
+    report(c_text(buffer), rows)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    provide { Checks } {
+        if args.len() == 0 {
+            let program: [u8; 1024] = [0; 1024]
+            Checks.program(mut program)
+            std.sys.Stdio.write_out(whole_report(c_text(program))?)?
+            return 0
+        }
+        if args[0] == "--helper" {
+            Checks.helper()
+            return 0
+        }
+        if args[0] == "--check" && args.len() == 3 {
+            let check = std.num.parse_u64(args[1]) ?? std.u64.MAX
+            let helper = std.num.parse_u64(args[2]) ?? 0
+            if check < Checks.count().to_u64() {
+                let buffer: [u8; 512] = [0; 512]
+                let verdict = Checks.check(check.to_i32(), helper.to_i32(), mut buffer)
+                std.sys.Stdio.write_out(c_text(buffer))?
+                return verdict.to_u8()
+            }
+        }
+        std.sys.Stdio.eprintln("usage: probe [--helper | --check N PID]")
+        64
+    }
+}

@@ -1,0 +1,127 @@
+namespace mac.wire
+
+fn on(flag: u32) -> RawEvent { RawEvent { kind: 0, flags: flag } }
+
+fn read(kind: EventCode, raw: RawEvent, text: str = "") -> bridge.Event {
+    let bytes = std.bytes.of_str(text)
+    let code: u32 = 0
+    while EVENTS[code.to_u64()] != kind { code += 1 }
+    decode(RawEvent { kind: code, ..raw }, bytes)
+}
+
+test "mac/shim_types.h is what wire.blood generates (blood run mac.header.main)" {
+    provide { std.sys.Host } {
+        assert std.sys.Fs.read_text("mac/shim_types.h")? == types_header()
+    }
+}
+
+fn count(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+/// `Ready` from `EventCode.Ready`.
+fn variant(shown: str) -> str fails { std.NotFound } { shown[shown.find(".")? + 1..].clone() }
+
+/// The generated header numbers each code by its place in the enum, and these tables turn the number
+/// back, so a table in another order would read one event as another.
+test "the tables list every code in the order that C numbers them" {
+    let header = types_header()
+    let numbered = count(header, " EventCode_") + count(header, " ShortcutCode_") + count(header, " WatchCode_")
+        + count(header, " TouchCode_") + count(header, " OutcomeCode_")
+    assert numbered == EVENTS.len() + SHORTCUTS.len() + WATCHES.len() + PHASES.len() + OUTCOMES.len()
+    for i in 0..EVENTS.len() { assert header.contains(" EventCode_${variant("${EVENTS[i]}")?} = $i") }
+    for i in 0..SHORTCUTS.len() { assert header.contains(" ShortcutCode_${variant("${SHORTCUTS[i]}")?} = $i") }
+    for i in 0..WATCHES.len() { assert header.contains(" WatchCode_${variant("${WATCHES[i]}")?} = $i") }
+    for i in 0..PHASES.len() { assert header.contains(" TouchCode_${variant("${PHASES[i]}")?} = $i") }
+    for i in 0..OUTCOMES.len() { assert header.contains(" OutcomeCode_${variant("${OUTCOMES[i]}")?} = $i") }
+    for s in SHORTCUTS { assert SHORTCUTS[shortcut_code(s).to_u64()] == s }
+    for w in WATCHES { assert WATCHES[watch_code(w).to_u64()] == w }
+}
+
+test "an app record carries its three texts" {
+    let raw = RawEvent { kind: 0, id: 412, flags: FLAG_HIDDEN, text0: 4, text1: 7, text2: 6 }
+    let text = "Thưcom.a.b/M.app"
+    let app = bridge.App { id: bridge.AppId { pid: 412 }, name: "Thư", bundle_id: "com.a.b", path: "/M.app", hidden: true }
+    assert read(.AppUpdated, raw, text) == bridge.Event.AppUpdated { app }
+}
+
+test "a window record keeps unknown places apart from known ones" {
+    let bare = bridge.Window { id: bridge.WindowId { number: 9 }, app: bridge.AppId { pid: 412 }, title: "" }
+    assert read(.WindowUpdated, RawEvent { kind: 0, id: 9, owner: 412 }) == bridge.Event.WindowUpdated { window: bare }
+
+    let raw = RawEvent {
+        kind: 0, id: 9, owner: 412, space: 3, display: 2, tabs: 8, text0: 5
+        flags: FLAG_MINIMIZED | FLAG_FULLSCREEN | FLAG_EVERY_SPACE
+    }
+    let full = bridge.Window {
+        id: bridge.WindowId { number: 9 }
+        app: bridge.AppId { pid: 412 }
+        title: "Inbox"
+        minimized: true
+        fullscreen: true
+        space: .Some(bridge.SpaceId { number: 3 })
+        on_every_space: true
+        display: .Some(bridge.DisplayId { number: 2 })
+        tabs: .Some(bridge.WindowId { number: 8 })
+    }
+    assert read(.WindowUpdated, raw, "Inbox") == bridge.Event.WindowUpdated { window: full }
+}
+
+test "each other event reads its own fields" {
+    let app = bridge.AppId { pid: 7 }
+    let window = bridge.WindowId { number: 7 }
+    let id = RawEvent { kind: 0, id: 7 }
+    let id_on = RawEvent { kind: 0, id: 7, flags: FLAG_ON }
+    assert read(.Started, RawEvent { kind: 0, x: 26.0, y: 1.0, width: 2.0 }) == bridge.Event.Started { os: bridge.OsVersion { major: 26, minor: 1, patch: 2 } }
+    assert read(.Ready, id) == bridge.Event.Ready
+    assert read(.Lost, id) == bridge.Event.Lost
+    assert read(.AppClosed, id) == bridge.Event.AppClosed { app }
+    assert read(.AppFocused, id) == bridge.Event.AppFocused { app }
+    assert read(.AppStalled, id_on) == bridge.Event.AppStalled { app, stalled: true }
+    assert read(.AppBadge, RawEvent { kind: 0, id: 7, text0: 2 }, "12") == bridge.Event.AppBadge { app, text: "12" }
+    assert read(.WindowClosed, id) == bridge.Event.WindowClosed { window }
+    assert read(.WindowFocused, id) == bridge.Event.WindowFocused { window }
+    let space = bridge.Space { id: bridge.SpaceId { number: 7 }, display: bridge.DisplayId { number: 2 }, index: 4, visible: true, fullscreen: false }
+    assert read(.SpaceUpdated, RawEvent { kind: 0, id: 7, display: 2, code: 4, flags: FLAG_ON }) == bridge.Event.SpaceUpdated { space }
+    assert read(.SpaceClosed, id) == bridge.Event.SpaceClosed { space: bridge.SpaceId { number: 7 } }
+    let display = bridge.Display { id: bridge.DisplayId { number: 7 }, x: -10.0, y: 1.0, width: 20.0, height: 30.0, main: true }
+    assert read(.DisplayUpdated, RawEvent { kind: 0, id: 7, x: -10.0, y: 1.0, width: 20.0, height: 30.0, flags: FLAG_ON }) == bridge.Event.DisplayUpdated { display }
+    assert read(.DisplayClosed, id) == bridge.Event.DisplayClosed { display: bridge.DisplayId { number: 7 } }
+    assert read(.ModifiersChanged, RawEvent { kind: 0, code: 65, time_ns: 9 }) == bridge.Event.ModifiersChanged { held: bridge.Modifiers { bits: 65 }, time_ns: 9 }
+    let touch = bridge.Touch { finger: 7, phase: .Ended, x: 0.25, y: 0.75, time_ns: 9 }
+    assert read(.Touched, RawEvent { kind: 0, id: 7, code: 2, x: 0.25, y: 0.75, time_ns: 9 }) == bridge.Event.Touched { touch }
+    assert read(.WatchChanged, RawEvent { kind: 0, code: 1 }) == bridge.Event.WatchChanged { watch: .Touches, running: false }
+    assert read(.PermissionChanged, on(FLAG_ON)) == bridge.Event.PermissionChanged { granted: true }
+    assert read(.SecureInputChanged, on(FLAG_ON)) == bridge.Event.SecureInputChanged { on: true, app: .None }
+    assert read(.SecureInputChanged, id_on) == bridge.Event.SecureInputChanged { on: true, app: .Some(app) }
+    assert read(.SystemShortcutChanged, RawEvent { kind: 0, code: 3 }) == bridge.Event.SystemShortcutChanged { shortcut: .Spotlight, enabled: false }
+    assert read(.LoginItemChanged, on(FLAG_ON)) == bridge.Event.LoginItemChanged { on: true }
+    assert read(.Slept, id) == bridge.Event.Slept
+    assert read(.Woke, id) == bridge.Event.Woke
+    assert read(.Done, RawEvent { kind: 0, id: 7, code: 2 }) == bridge.Event.Done { ticket: bridge.Ticket { number: 7 }, outcome: .TimedOut }
+}
+
+test "a record that this build doesn't know reads as Lost" {
+    assert decode(RawEvent { kind: 25 }, []) == bridge.Event.Lost
+    assert read(.Touched, RawEvent { kind: 0, code: 4 }) == bridge.Event.Lost
+    assert read(.Done, RawEvent { kind: 0, code: 99 }) == bridge.Event.Lost
+}
+
+test "each command writes its own fields" {
+    let app = bridge.AppId { pid: 7 }
+    let window = bridge.WindowId { number: 7 }
+    assert encode(.Rescan) == RawCommand { kind: .Rescan }
+    assert encode(.RaiseWindow { window }) == RawCommand { kind: .RaiseWindow, id: 7 }
+    assert encode(.CloseWindow { window }) == RawCommand { kind: .CloseWindow, id: 7 }
+    assert encode(.MinimizeWindow { window, on: true }) == RawCommand { kind: .MinimizeWindow, id: 7, on: 1 }
+    assert encode(.ActivateApp { app }) == RawCommand { kind: .ActivateApp, id: 7 }
+    assert encode(.HideApp { app, on: true }) == RawCommand { kind: .HideApp, id: 7, on: 1 }
+    assert encode(.QuitApp { app }) == RawCommand { kind: .QuitApp, id: 7 }
+    assert encode(.SetSystemShortcut { shortcut: .Spotlight, enabled: false }) == RawCommand { kind: .SetSystemShortcut, code: 3 }
+    assert encode(.SetWatch { watch: .Touches, on: true }) == RawCommand { kind: .SetWatch, code: 1, on: 1 }
+    assert encode(.SetBadges { on: true }) == RawCommand { kind: .SetBadges, on: 1 }
+    assert encode(.HoldScroll { on: true }) == RawCommand { kind: .HoldScroll, on: 1 }
+    assert encode(.HoldKeys { ms: 250 }) == RawCommand { kind: .HoldKeys, code: 250 }
+    assert encode(.UseInputSource { id: "vi" }) == RawCommand { kind: .UseInputSource }
+    assert text_of(.UseInputSource { id: "vi" }) == "vi"
+    assert encode(.SetLoginItem { on: true }) == RawCommand { kind: .SetLoginItem, on: 1 }
+    assert encode(.OpenPermissionSettings) == RawCommand { kind: .OpenPermissionSettings }
+}

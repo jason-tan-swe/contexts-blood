@@ -1,0 +1,129 @@
+namespace bridge
+
+/// Every event that waits, in order.
+fn drain() -> Vec<Event> needs { Mac } {
+    let out: Vec<Event> = []
+    loop {
+        match Mac.next() {
+            .Some(e) => out.push(move e)
+            .None => return out
+        }
+    }
+}
+
+test "the fake Mac starts with its version and then says the first scan is complete" {
+    provide { Mac.Fake() } {
+        let events = drain()
+        assert events.len() == 2
+        assert events[0] is .Started { .. }
+        assert events[1] is .Ready
+        assert Mac.next() is .None
+    }
+}
+
+test "opening, focusing and closing windows reaches the core as events" {
+    provide { Mac.Fake() } {
+        let _ = drain()
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let draft = Mac.FakeControl.open_window(mail, "Draft")
+        let opened: Vec<Event> = [
+            .AppUpdated { app: App { id: mail, name: "Mail", bundle_id: "test.Mail", path: "/Applications/Mail.app" } },
+            .WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } },
+            .AppFocused { app: mail }, .WindowFocused { window: inbox },
+            .WindowUpdated { window: Window { id: draft, app: mail, title: "Draft" } },
+            .AppFocused { app: mail }, .WindowFocused { window: draft },
+        ]
+        assert drain() == opened
+
+        Mac.FakeControl.focus_window(inbox)
+        assert drain() == [Event.AppFocused { app: mail }, .WindowFocused { window: inbox }]
+
+        Mac.FakeControl.close_window(inbox)
+        assert drain() == [Event.WindowClosed { window: inbox }]
+    }
+}
+
+test "a command changes the fake Mac, and its result carries its ticket" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let notes = Mac.FakeControl.open_app("Notes")
+        let list = Mac.FakeControl.open_window(notes, "List")
+        let _ = drain()
+
+        let raise = Mac.send(.RaiseWindow { window: inbox })
+        assert drain() == [Event.AppFocused { app: mail }, .WindowFocused { window: inbox }, .Done { ticket: raise, outcome: .Ok }]
+
+        let quit = Mac.send(.QuitApp { app: notes })
+        assert quit != raise
+        assert drain() == [Event.WindowClosed { window: list }, .AppClosed { app: notes }, .Done { ticket: quit, outcome: .Ok }]
+        assert Mac.FakeControl.sent() == [Command.RaiseWindow { window: inbox }, .QuitApp { app: notes }]
+    }
+}
+
+test "raising a minimized window of a hidden app shows both first" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let _ = Mac.send(.MinimizeWindow { window: inbox, on: true })
+        let _ = Mac.send(.HideApp { app: mail, on: true })
+        let _ = drain()
+
+        let _ = Mac.send(.RaiseWindow { window: inbox })
+        let events = drain()
+        assert events.len() == 5
+        assert events[0] == Event.WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } }
+        assert events[1] is .AppUpdated { .. }
+        assert events[2] == Event.AppFocused { app: mail }
+        assert events[3] == Event.WindowFocused { window: inbox }
+    }
+}
+
+test "a command for a closed window ends with Gone and changes nothing" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        Mac.FakeControl.close_window(inbox)
+        let _ = drain()
+        let raise = Mac.send(.RaiseWindow { window: inbox })
+        assert drain() == [Event.Done { ticket: raise, outcome: .Gone }]
+    }
+}
+
+test "a refused command changes nothing, and the next one works" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let _ = drain()
+        Mac.FakeControl.fail_next(.Refused)
+        let first = Mac.send(.CloseWindow { window: inbox })
+        assert drain() == [Event.Done { ticket: first, outcome: .Refused }]
+        let second = Mac.send(.CloseWindow { window: inbox })
+        assert drain() == [Event.WindowClosed { window: inbox }, .Done { ticket: second, outcome: .Ok }]
+    }
+}
+
+test "Rescan sends everything known again and ends with Ready" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let _ = Mac.FakeControl.open_window(mail, "Inbox")
+        let _ = drain()
+        let rescan = Mac.send(.Rescan)
+        let events = drain()
+        assert events.len() == 4
+        assert events[0] is .AppUpdated { .. }
+        assert events[1] is .WindowUpdated { .. }
+        assert events[2] is .Ready
+        assert events[3] == Event.Done { ticket: rescan, outcome: .Ok }
+    }
+}
+
+test "a test can send any other event as it is" {
+    provide { Mac.Fake() } {
+        let _ = drain()
+        let held = Event.ModifiersChanged { held: Modifiers { bits: LEFT_COMMAND | RIGHT_SHIFT }, time_ns: 5 }
+        Mac.FakeControl.emit(held)
+        assert drain() == [held]
+    }
+}

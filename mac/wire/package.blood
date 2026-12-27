@@ -1,0 +1,10 @@
+/// `mac.wire`: the records shared by Blood and C. It has no C of its own, so it can generate the header.
+Package {
+    name: "mac.wire"
+    caps: []
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "abi" }
+        Dep { name: "bridge" }
+    ]
+}
