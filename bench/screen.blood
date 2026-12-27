@@ -8,13 +8,15 @@ const SCREEN_LIMIT_NS: u64 = 1_000_000
 fn screen() -> bool needs { ui.WindowHost, std.sys.Stdio } {
     provide { bridge.Mac.Fake(), stage.Desk.New() } {
         for e in scan("") { bridge.Mac.FakeControl.emit(e) }
+        bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, time_ns: 0 })
         let s = stage.Stage.open(core.Settings.default())
         let wrong = false
-        let good = check("the panel is drawn", Limit { ns: SCREEN_LIMIT_NS, allocations: 600 }, mut s, { mut s => s.hotkey(core.Key { code: 48 }, core.COMMAND) }, { mut s =>
-            if s.shown(.Panel) is .None { wrong = true }
+        let good = check("the panel is drawn", Limit { ns: SCREEN_LIMIT_NS, allocations: 200 }, mut s, { mut s => s.hotkey(core.Key { code: 48 }, core.COMMAND) }, { mut s =>
+            if s.shown(.Panel) is .None || s.model.engine.panel.list.items.len() != WINDOWS { wrong = true }
             s.send(.Panel, .Step { input: .Dismiss })
             s.turn()
         })
+        if wrong { std.sys.Stdio.eprintln("WRONG the panel didn't show all windows") }
         good && !wrong
     }
 }
