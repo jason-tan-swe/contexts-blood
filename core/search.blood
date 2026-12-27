@@ -248,6 +248,8 @@ pub fn Search.jump(s: Search, how: Jump) -> Option<Target> {
 }
 
 /// What the user typed, as picks remember it.
+pub fn Search.size(s: Search) -> u64 { s.items.len() }
+
 pub fn Search.asked(s: Search) -> view str { s.query }
 
 /// Writes the results to `list`, the best first.

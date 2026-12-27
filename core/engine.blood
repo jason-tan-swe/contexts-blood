@@ -775,6 +775,28 @@ priv fn Engine.key_means(mut e: Engine, key: Key, mods: Mods, repeat: bool) -> b
     true
 }
 
+/// Whether the text field of the search gets this key. All others are for `Input.Press`.
+pub fn Engine.field_takes(e: Engine, key: Key, mods: Mods) -> bool {
+    if !e.panel.searching || e.panel.fast || !key.edits_text() { return false }
+    let all = mods.either_side()
+    if all.bits & (COMMAND.bits | CONTROL.bits) == 0 { return true }
+    // The V of a quick query mustn't paste something.
+    if e.panel.too_early { return false }
+    // Such as Command-A and Command-V, unless the list has a use for them.
+    let without = all.without(e.panel.opened_with)
+    let k = e.settings.list_keys
+    for m in [all, without, all.without(SHIFT), without.without(SHIFT)] {
+        if bound(k.next, key, m) || bound(k.previous, key, m) || bound(k.choose, key, m) || bound(k.cancel, key, m)
+            || bound(k.close, key, m) || bound(k.quit, key, m) || bound(k.minimize, key, m) || bound(k.hide, key, m) { return false }
+        // As in `press`.
+        if key.moves_cursor() { return true }
+    }
+    true
+}
+
+/// How many items the open search looks through.
+pub fn Engine.findable(e: Engine) -> u64 { e.search.size() }
+
 priv fn bound(shortcuts: Vec<Shortcut>, key: Key, mods: Mods) -> bool {
     for s in shortcuts { if s.key == key && s.mods == mods { return true } }
     false
