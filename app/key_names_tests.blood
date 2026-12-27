@@ -22,11 +22,33 @@ test "a shortcut goes by its name, and by its side when macOS says which" {
         k.hold(held(bridge.FN))
         k.press(K, core.Mods {})
     }) == ["fn+k"]
+    assert names({ mut k =>
+        k.hold(held(bridge.FN | bridge.LEFT_SHIFT))
+        k.press(K, core.SHIFT)
+    }) == ["fn+shift+k, or fn+left-shift+k for only that side"]
+    assert names({ mut k =>
+        k.hold(held(bridge.LEFT_COMMAND | bridge.RIGHT_COMMAND))
+        k.press(K, core.COMMAND)
+    }) == ["command+k"]
     // Old news says nothing about the sides.
     assert names({ mut k =>
         k.hold(held(bridge.LEFT_OPTION))
         k.press(K, core.COMMAND)
     }) == ["command+k"]
+}
+
+test "a modifier that was held for a key gets no line of its own, and the next one does" {
+    assert names({ mut k =>
+        k.press(K, core.Mods {})
+        k.hold(held(bridge.FN))
+        k.hold(held(0))
+        k.hold(held(bridge.LEFT_SHIFT))
+        k.press(K, core.SHIFT)
+        k.hold(held(bridge.LEFT_SHIFT | bridge.FN))
+        k.hold(held(0))
+        k.hold(held(bridge.RIGHT_OPTION))
+        k.hold(held(0))
+    }) == ["k", "fn", "shift+k, or left-shift+k for only that side", "right-option"]
 }
 
 test "modifiers alone get their name once they are let go" {

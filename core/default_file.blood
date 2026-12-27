@@ -36,9 +36,11 @@ paused-in = []
 [look]
 # "dark" or "light".
 theme = "dark"
-# In points, as are the next two.
+# Of the text, in points.
 font-size = 13
+# Of the app icons, in points.
 icon-size = 20
+# Of the panel, in points.
 width = 520
 
 
@@ -50,7 +52,7 @@ width = 520
 name = "windows"
 # Each opens the list, and goes to the next item while it is open.
 shortcuts = ["command+tab"]
-# Go to the item before. When empty, these are the shortcuts above with Shift.
+# Go to the item before. When empty, these are the shortcuts above with Shift, unless something else has those.
 back = []
 # Letting go of Command switches. When false, the list stays until you choose.
 hold = true
@@ -61,10 +63,11 @@ scope = "all-apps"
 spaces = "all"
 # Only the windows on the display where the list shows.
 this-display = false
-# Where minimized windows go, windows of hidden apps, and apps without a window: "in-order" among the others,
-# "last" or "left-out".
+# Where minimized windows go: "in-order" among the others, "last" or "left-out".
 minimized = "last"
+# The same for windows of hidden apps.
 hidden = "last"
+# The same for apps without a window.
 windowless = "last"
 # "recent" for last used first, or "name" for the alphabet.
 sort = "recent"
@@ -83,11 +86,17 @@ scope = "current-app"
 # Command-W. Fn and the difference between left and right don't exist here. The shortcuts above come first: in a
 # list that Command holds, a backquote is Command-Backquote.
 [list-keys]
+# Go to the next item.
 next = ["tab", "down", "right"]
+# Go to the item before.
 previous = ["shift+tab", "up", "left"]
+# Switch to the selected item.
 choose = ["enter", "keypad-enter"]
+# Close the list and stay where you are.
 cancel = ["escape"]
+# Closes the selected window.
 close = ["w"]
+# Quits the selected app.
 quit = ["q"]
 # Minimizes a window, or brings a minimized one back.
 minimize = ["m"]
@@ -98,6 +107,7 @@ search = ["s"]
 
 
 [search]
+# Each opens the search, and closes it again.
 shortcuts = ["command+space"]
 # Fast Search: hold one of these, type a letter or two, let go to switch. For example fast = ["fn"]. While it is
 # held, letters and digits don't reach other apps, so macOS's own shortcuts with it stop working.
@@ -128,13 +138,16 @@ ignore = []
 
 # Fingers that slide down from a top corner of the trackpad open a list, and lifting them switches.
 [gesture]
+# Without it, the app doesn't watch the trackpad at all.
 on = true
+# How many fingers, from 2 to 5.
 fingers = 2
-# How far from the top edge, and from the left or the right one, the fingers may start, as shares of the trackpad.
+# How far from the top edge the fingers may start, as a share of the trackpad's height.
 zone-height = 0.2
+# How far from the left or the right edge, as a share of its width.
 zone-width = 0.3
 # How far to slide for each item, as a share of the trackpad's height.
 step = 0.06
-# Which list it opens.
+# Which list it opens. Without this line, that is the first one.
 switcher = "windows"
 "#

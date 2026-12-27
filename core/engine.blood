@@ -84,10 +84,8 @@ pub struct Panel {
     priv revision: u64 = 0
 }
 
-/// Whether it stays open until the user chooses or turns to something else, whatever keys are held.
-pub fn Panel.stays(p: Panel, settings: Settings) -> bool {
-    if p.searching { p.hold.is_empty() } else { !settings.switchers[p.switcher].hold }
-}
+/// Whether it stays open until the user chooses or turns to something else, because there is nothing to let go of.
+pub fn Panel.stays(p: Panel) -> bool { p.hold.is_empty() && !p.by_touch }
 
 @derive(Copy)
 priv struct MacosShortcut {

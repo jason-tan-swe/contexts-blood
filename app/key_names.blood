@@ -27,38 +27,43 @@ pub fn KeyNames.hold(mut k: KeyNames, held: bridge.Modifiers) {
 
 pub fn KeyNames.press(mut k: KeyNames, key: core.Key, mods: core.Mods) {
     k.alone = 0
-    k.with_key = true
+    // A key alone is over when it is pressed, and no news follows.
+    k.with_key = k.held != 0
     let name = core.Shortcut { mods, key }.text()
     let exact = core.Mods { bits: k.held }
     // What macOS said is old when the two don't fit.
     if k.held != 0 && exact.either_side().without(core.FN) == mods && exact != mods {
-        let sided = core.Shortcut { mods: exact, key }.text()
-        name = if exact.bits & core.FN.bits != 0 { sided } else { "$name, or $sided for only that side" }
+        name = core.Shortcut { mods: exact.either_side(), key }.text()
+        if exact.is_sided() { name.push(", or ${core.Shortcut { mods: exact, key }.text()} for only that side") }
     }
     k.all.push(name)
 }
 
 @derive(Copy, Eq, Hash, Show)
-priv enum NamesWin { Names }
+pub enum NamesWin { Names }
 
 @derive(Copy, Eq)
-priv enum NamesMsg {
+pub enum NamesMsg {
     Wake
     Press { key: core.Key, mods: core.Mods }
+    /// The window has the keyboard now, or lost it.
+    Keyboard
     Close
 }
 
-priv struct Names {
-    names: KeyNames = KeyNames {}
+pub struct Names {
+    pub names: KeyNames = KeyNames {}
     printed: u64 = 0
     closed: bool = false
 }
 
 priv const LINES: u64 = 12
 
-priv fn Names.on(mut n: Names, msg: NamesMsg) needs { bridge.Mac } {
+pub fn Names.on(mut n: Names, msg: NamesMsg, mut cmds: ui.Cmds<NamesMsg>) needs { bridge.Mac } {
     match msg {
         .Wake => {}
+        // Keys go to the part of the window that has the focus.
+        .Keyboard => cmds.focus(ui.key("names"))
         .Press { key, mods } => {
             // Asks which modifiers are held, for a press that comes before the news.
             n.hear()
@@ -73,7 +78,7 @@ priv fn Names.hear(mut n: Names) needs { bridge.Mac } {
     while bridge.Mac.next() is .Some(event) { if event is .ModifiersChanged { held, .. } { n.names.hold(held) } }
 }
 
-priv fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
+pub fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
     v.col("names", ui.Box.fill()) { mut v =>
         v.label("Press a key, a shortcut or a modifier. Quit the switcher first, or it takes its own.")
         let all = n.names.all
@@ -86,6 +91,13 @@ priv fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
     }
 }
 
+pub fn Names.shell(_n: Names, mut sh: ui.app.Shell<NamesWin, NamesMsg>) needs { bridge.Mac } {
+    sh.window_with(.Names, "Names of keys", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(560.0, 340.0) } })
+    sh.on_close(.Close)
+    sh.on_change { _ => .Keyboard }
+    sh.fd(bridge.Mac.wake_fd(), .Wake)
+}
+
 fn run_key_names() -> u8 needs { bridge.Mac, ui.WindowHost, std.sys.Stdio } {
     let runner = ui.app.Runner.open<NamesWin, NamesMsg>()
     defer runner.close()
@@ -94,13 +106,9 @@ fn run_key_names() -> u8 needs { bridge.Mac, ui.WindowHost, std.sys.Stdio } {
     let alive = true
     while alive && !model.closed {
         alive = runner.next(mut model,
-            { _, mut sh =>
-                sh.window_with(.Names, "Names of keys", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(560.0, 340.0) } })
-                sh.on_close(.Close)
-                sh.fd(bridge.Mac.wake_fd(), .Wake)
-            },
+            { m, mut sh => m.shell(mut sh) },
             { _, m, mut v => m.draw(mut v) },
-            { mut m, move msg, mut _ => m.on(msg) })
+            { mut m, move msg, mut cmds => m.on(msg, mut cmds) })
         if runner.has_open_error(.Names) { return 2 }
         while model.printed < model.names.all.len() {
             say(model.names.all[model.printed])

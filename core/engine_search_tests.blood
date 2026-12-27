@@ -663,7 +663,7 @@ test "Fast Search with Fn: the arrows arrive as Page Up and Page Down, and Backs
         assert d.selected() == window(LIST)
         d.claimed("x", "я", bridge.FN)
         assert d.engine.panel.query == "nя" && d.engine.panel.list.items.is_empty()
-        assert !d.engine.panel.stays(d.engine.settings)
+        assert !d.engine.panel.stays()
         d.press("forward-delete")
         assert d.engine.panel.query == "n" && d.selected() == window(LIST)
         d.press("backspace")

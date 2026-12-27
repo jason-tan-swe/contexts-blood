@@ -10,7 +10,7 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
     let runner = ui.app.Runner.open<Win, Msg>()
     defer runner.close()
     let model = Model.new(files.look() ?? core.Settings.default())
-    tell(files)
+    files.tell()
     model.engine.picks = files.picks()
     let look_at = Desk.now() + LOOK_EVERY
     let started = false
@@ -34,24 +34,18 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
         }
         if Desk.now() >= look_at || model.quitting {
             look_at = Desk.now() + LOOK_EVERY
-            files.save(model.engine.picks)
-            let mistakes = files.mistakes.clone()
-            if files.look() is .Some(settings) {
-                model.engine.use_settings(settings)
+            let hotkeys = model.engine.hotkeys_revision
+            files.follow(mut model)
+            // For the shortcuts and the panel of the new settings.
+            if model.engine.hotkeys_revision != hotkeys {
                 let _ = runner.send(mut model, .Keeper, .Step { input: .Wake }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
             }
-            if files.mistakes != mistakes { tell(files) }
         }
         if model.quitting { return 0 }
         if check && (model.engine.ready || Desk.now() >= until) { return if model.engine.ready { 0 } else { 1 } }
     }
     files.save(model.engine.picks)
     0
-}
-
-/// Says what is wrong with the settings, in the form that editors can jump to.
-priv fn tell(files: Files) needs { std.sys.Stdio } {
-    for m in files.mistakes { std.sys.Stdio.eprintln("${files.settings}:${m.line}: ${m.reason}") }
 }
 
 priv const HELP: str = r#"contexts-blood                          the window switcher
@@ -73,13 +67,18 @@ fn command(args: Vec<str>, home: str) -> Option<u8> needs { std.sys.Fs, std.sys.
         return .Some(0)
     }
     if args[0] == "--check-settings" && args.len() <= 2 {
-        if args.len() == 2 { files.settings = args[1].clone() }
+        if args.len() == 2 {
+            files.settings = args[1].clone()
+        } else if !(std.sys.Fs.exists(files.settings) ?? true) {
+            say("There is no ${files.settings}, so every option has its default.")
+            return .Some(0)
+        }
         try {
             let _ = read_settings(files.settings)?
             say("${files.settings} is fine")
             return .Some(0)
         } catch { core.Mistakes { all } => files.mistakes = all }
-        tell(files)
+        files.tell()
         return .Some(1)
     }
     std.sys.Stdio.eprintln("${HELP}\nThe settings are in ${files.settings}.")

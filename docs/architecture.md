@@ -191,15 +191,19 @@ the same as `Settings.default()`.
   cancel, rules that say nothing, fixed letters that aren't one letter, and a gesture for a switcher that isn't there.
 - **Keys inside a list and shortcuts can meet:** in a list that Command holds, a backquote is Command-Backquote. The
   shortcut wins then, macOS's own included, and that isn't a mistake.
-- `app.Files` looks at the file's size and date every two seconds, half as often as the idle target allows. It
+- `app.Files` looks at the file's size and dates every two seconds, half as often as the idle target allows. It
   follows links, so the file can live in a folder with other settings. macOS could report changes instead, but
   only for a folder or an open file, so an editor that replaces the file or a link would each need their own care.
+- A file that is gone or empty counts from the second look on, because an editor may be saving it.
+- **An option is in four places:** the struct it belongs to, `config.blood`, `default_file.blood` and the test with
+  every option. The one with the defaults fails when the default file and the code differ.
 - `Files.mistakes` is what a warning should show. Until there is one, they go to the program's error output.
 - **What was chosen for a query** is in `~/Library/Application Support/contexts-blood/state.toml`, written at most every
   two seconds and when the app quits. It holds window titles, and nothing in it is ever sent anywhere.
 
-`--key-names` opens a small window that says what the settings call each press. The UI package doesn't tell a digit on
-the keypad from the one in the top row, so that window can't either. The names are in `core/keys.blood`.
+`--key-names` opens a small window that says what the settings call each press. The UI package reports what a key types
+and not which key it is. So that window can't tell a digit on the keypad from the one in the top row, and with a
+keyboard layout other than US it can name the wrong key. The names are in `core/keys.blood`.
 
 ## Staying idle
 

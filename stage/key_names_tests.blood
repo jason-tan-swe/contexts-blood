@@ -1,0 +1,67 @@
+/// The window of `--key-names`, with keys as they come from the UI package's host.
+namespace stage
+
+priv struct NamesStage { model: app.Names, scene: ui.Scene<app.NamesMsg>, host: ui.Window }
+
+priv fn NamesStage.on(mut s: NamesStage, msg: app.NamesMsg) needs { bridge.Mac } {
+    let cmds = ui.dispatch_prepare(mut s.scene)
+    s.model.on(msg, mut cmds)
+    ui.dispatch_commit(mut s.scene, move cmds)
+}
+
+/// Brings a message, as the UI package does for a window.
+priv fn NamesStage.send(mut s: NamesStage, msg: app.NamesMsg) needs { bridge.Mac } {
+    let driver = ui.engine.InputDriver.for_dispatch(0)
+    let next: ui.engine.Pump<app.NamesMsg> = .On { msg }
+    loop {
+        match move next {
+            .Done => break
+            .Draw => {
+                s.model.draw(mut s.scene.draft)
+                next = driver.after_draw(mut s.scene)
+            }
+            .On { msg } => {
+                s.on(msg)
+                next = .Draw
+            }
+        }
+    }
+}
+
+priv fn NamesStage.key(mut s: NamesStage, kind: u32, a: i32, b: i32) needs { bridge.Mac, ui.WindowHost } {
+    let (driver, next) = ui.engine.RouteDriver.begin_route(s.host, ui.engine.HostEvent { kind, mods: 0, a, b, t_ns: 0 }, mut s.scene)
+    loop {
+        match move next {
+            .Done => break
+            .Draw => {
+                s.model.draw(mut s.scene.draft)
+                let (d, n) = ui.engine.RouteDriver.after_route_draw(move driver, s.host, mut s.scene)
+                driver = move d
+                next = move n
+            }
+            .On { msg } => {
+                s.on(msg)
+                next = .Draw
+            }
+        }
+    }
+}
+
+test "the window names what is pressed as soon as it has the keyboard" {
+    provide { bridge.Mac.Fake(), ui.WindowHost } {
+        let s = NamesStage { model: app.Names {}, scene: ui.Scene.open<app.NamesMsg>(256, 560.0, 340.0), host: ui.Window.headless(.Dark) }
+        s.send(.Wake)
+        // What `shell` attached to the window for when it gets the keyboard.
+        let sh = ui.app.Shell.new<app.NamesWin, app.NamesMsg>()
+        sh.begin_change_probe(.Names, ui.WindowInfo { focused: true })
+        s.model.shell(mut sh)
+        let .Some(first) = sh.finish_probe() else { assert false; return }
+        s.send(first)
+        s.scene.invalidate()
+        let _ = s.scene.step_with(s.model, mut s.host, Metrics {}, { m, mut v => m.draw(mut v) })
+        s.key(ui.engine.EV_KEY, ui.engine.HOST_KEY_TAB, 0)
+        s.key(ui.engine.EV_TEXT, 0, 107)
+        s.key(ui.engine.EV_KEY, ui.engine.HOST_KEY_DOWN, 0)
+        assert s.model.names.all == ["tab", "k", "down"]
+    }
+}

@@ -182,27 +182,33 @@ test "shortcuts that can't work are mistakes" {
     }
     for key in ["f1", "shift+f13", "help", "key-93", "fn+a"] { assert wrong("[search]\nshortcuts = [\"$key\"]") == [] }
     // Two for the same press, wherever they are.
-    assert wrong("[search]\nshortcuts = [\"command+tab\"]") == []
+    // With a default that stays, too.
+    assert wrong("[search]\nshortcuts = [\"command+tab\"]") == ["2: \"command+tab\" is there twice, which is a default that this file doesn't change"]
+    assert wrong("\n[[switcher]]\nshortcuts = [\"left-command+space\"]") == ["3: \"command+space\" clashes with \"left-command+space\", which is a default that this file doesn't change"]
+    assert wrong("[[switcher]]\nshortcuts = [\"command+space\"]\n[search]\nshortcuts = []") == []
     assert wrong("[[switcher]]\nshortcuts = [\"command+tab\"]\n[search]\nshortcuts = [\n  \"command+tab\"\n]") == ["5: \"command+tab\" is there twice"]
     assert wrong("[[switcher]]\nshortcuts = [\"command+tab\"]\nback = [\"left-command+tab\"]") == ["3: \"left-command+tab\" clashes with \"command+tab\""]
     assert wrong("[[switcher]]\nshortcuts = [\"left-command+tab\"]\n[[switcher]]\nshortcuts = [\"right-command+tab\"]") == []
     assert wrong("[search]\nfast = [\"tab\"]") == ["2: \"tab\" is not a modifier key"]
     assert wrong("[search]\nfast = [\"\"]").len() == 1
+    for held in ["shift", "left-shift", "command", "right-command+shift"] { assert wrong("[search]\nfast = [\"$held\"]").len() == 1 }
+    for held in ["fn", "right-option", "control+shift", "fn+command"] { assert wrong("[search]\nfast = [\"$held\"]") == [] }
 }
 
 test "keys inside a list have to be clear, and there is always a way out" {
     assert wrong("[list-keys]\nclose = [\"left-command+w\"]") == ["2: inside a list, a shortcut can't tell left from right and has no Fn"]
     assert wrong("[list-keys]\nclose = [\"fn+w\"]").len() == 1
-    assert wrong("[list-keys]\ncancel = []") == ["1: \"cancel\" needs at least one key"]
+    assert wrong("[list-keys]\ncancel = []") == ["2: \"cancel\" needs at least one key"]
     assert wrong("[list-keys]\nchoose = []").len() == 1
     assert wrong("\nlist-keys.cancel = []") == ["2: \"cancel\" needs at least one key"]
     // With a default, too.
-    assert wrong("[list-keys]\nnext = [\"w\"]") == ["1: in [list-keys], \"w\" is both \"next\" and \"close\""]
+    assert wrong("[list-keys]\nnext = [\"w\"]") == ["2: \"w\" is both \"next\" and \"close\""]
+    assert wrong("[list-keys]\nsearch = [\n  \"slash\",\n  \"tab\"\n]\nnext = [\"tab\"]") == ["6: \"tab\" is both \"next\" and \"search\""]
     assert wrong("[list-keys]\nnext = [\"j\", \"j\"]").len() == 1
 }
 
 test "rules have to say something" {
-    for rule in ["\"\"", "{}", "{ app = \"\" }", "{ title = \"\" }", "[]"] { assert wrong("[search]\nignore = [$rule]").len() == 1 }
+    for rule in ["\"\"", "{}", "{ app = \"\" }", "{ title = \"\" }", "{ title = \" \" }", "[]"] { assert wrong("[search]\nignore = [$rule]").len() == 1 }
     assert wrong("[search]\nignore = [{ app = \"Mail\", titel = \"x\" }]") == ["2: a rule has no option \"titel\""]
     assert wrong("[search]\nignore = [{ app = 1 }]").len() == 1
 }
@@ -219,11 +225,32 @@ test "fixed letters and the gesture's switcher have to exist" {
     assert wrong("[[switcher]]\nname = \"a\"\n[[switcher]]\nname = \"a\"") == ["3: there is another switcher named \"a\""]
 }
 
+test "numbers have limits" {
+    let limits: Vec<(str, str, str, str)> = [
+        ("show-after-ms", "", "0", "5000"), ("font-size", "look", "6", "72"), ("icon-size", "look", "8", "256"), ("width", "look", "100", "10000")
+        ("remember-up-to", "search", "0", "100"), ("hold-keys-ms", "search", "0", "5000"), ("fingers", "gesture", "2", "5")
+        ("zone-height", "gesture", "0.01", "1"), ("zone-width", "gesture", "0.01", "1"), ("step", "gesture", "0.005", "0.5")
+    ]
+    for (key, section, least, most) in limits {
+        let place = if section.is_empty() { "" } else { "[$section]\n" }
+        assert wrong("$place$key = $least") == [] && wrong("$place$key = $most") == []
+        assert wrong("$place$key = ${if least == "0" { "-1" } else { "0.0$least" }}").len() == 1
+        assert wrong("$place$key = ${most}1").len() == 1
+    }
+}
+
+test "a mark at the start that nobody sees does no harm" { assert parsed("\u{feff}badges = false").badges == false }
+
 test "with no switcher at all, the gesture opens nothing" {
     provide { bridge.Mac.Fake() } {
         let e = Engine.new(parsed("switcher = []"))
+        let _ = bridge.Mac.FakeControl.open_window(bridge.Mac.FakeControl.open_app("Mail"), "Inbox")
         e.step(.Wake, 0)
-        assert e.problems().is_empty()
+        for (phase, y) in [(bridge.TouchPhase.Began, 0.95f32), (bridge.TouchPhase.Moved, 0.6f32)] {
+            for finger in [1u32, 2] { bridge.Mac.FakeControl.emit(.Touched { touch: bridge.Touch { finger, phase, x: 0.1, y, time_ns: 0 } }) }
+        }
+        e.step(.Wake, 0)
+        assert !e.panel.open
     }
 }
 

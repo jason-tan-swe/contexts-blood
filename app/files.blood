@@ -5,19 +5,27 @@ namespace app
 /// How often it looks whether the settings have changed. That costs one question to the file system.
 pub const LOOK_EVERY: u64 = 2_000_000_000
 
-/// What sets one version of a file apart from the next.
+/// What sets one version of a file apart from the next. `changed` is also when its permissions changed.
 @derive(Copy, Eq)
-priv struct Version { inode: u64, len: u64, modified: std.time.Timestamp }
+priv enum Version {
+    Missing
+    /// It is there, but the app may not even look at it.
+    Closed
+    There { inode: u64, len: u64, modified: std.time.Timestamp, changed: std.time.Timestamp }
+}
 
 pub struct Files {
     pub settings: str
     pub state: str
     /// What is wrong with the settings file. Until it is empty again, the last good settings stay.
     pub mistakes: Vec<core.Mistake> = []
-    /// The version read last. The outer `.None` says that none was, the inner one that there was no file.
-    priv seen: Option<Option<Version>> = .None
+    /// The version read last.
+    priv seen: Option<Version> = .None
+    /// The file was gone or empty at the last look.
+    priv gone: bool = false
     /// The `Picks.revision` in the state file.
     priv saved: u64 = 0
+    priv cannot_save: bool = false
 }
 
 /// Where the files are for the user with this home folder.
@@ -29,10 +37,20 @@ pub fn Files.of(home: str) -> Files {
 /// the defaults.
 pub fn Files.look(mut f: Files) -> Option<core.Settings> needs { std.sys.Fs } {
     let now = version(f.settings)
-    if f.seen == .Some(now) { return .None }
+    if f.seen == .Some(now) {
+        f.gone = false
+        return .None
+    }
+    // While an editor saves a file, it can be gone or empty for a moment. So that counts once it lasts.
+    let empty = now == .Missing || now is .There { len, .. } && len == 0
+    if empty && f.seen.is_some() && !f.gone {
+        f.gone = true
+        return .None
+    }
+    f.gone = false
     f.seen = .Some(now)
     f.mistakes.clear()
-    if now is .None { return .Some(core.Settings.default()) }
+    if now == .Missing { return .Some(core.Settings.default()) }
     try { .Some(read_settings(f.settings)?) } catch {
         core.Mistakes { all } => {
             f.mistakes = all
@@ -41,16 +59,17 @@ pub fn Files.look(mut f: Files) -> Option<core.Settings> needs { std.sys.Fs } {
     }
 }
 
-priv fn version(path: str) -> Option<Version> needs { std.sys.Fs } {
+priv fn version(path: str) -> Version needs { std.sys.Fs } {
     try {
-        let s = std.sys.Fs.stat(path)?
-        .Some(Version { inode: s.inode, len: s.len, modified: s.modified })
-    } catch { std.sys.IoError { .. } => .None }
+        // Of a link, it is the file at its end that changes.
+        let s = std.sys.Fs.stat(std.path.resolve(path)?)?
+        .There { inode: s.inode, len: s.len, modified: s.modified, changed: s.changed }
+    } catch { std.sys.IoError { kind, .. } => if kind == .NotFound { .Missing } else { .Closed } }
 }
 
 pub fn read_settings(path: str) -> core.Settings needs { std.sys.Fs } fails { core.Mistakes } {
     let text = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } => fail core.Mistakes { all: [core.Mistake { line: 1, reason: "the file can't be read" }] }
+        std.sys.IoError { kind, .. } => fail core.Mistakes { all: [core.Mistake { line: 1, reason: if kind == .NotFound { "there is no such file" } else { "the file can't be read" } }] }
         std.Malformed { .. } => fail core.Mistakes { all: [core.Mistake { line: 1, reason: "the file isn't text in UTF-8" }] }
     }
     core.Settings.parse(text)?
@@ -64,12 +83,32 @@ pub fn Files.picks(f: Files) -> core.Picks needs { std.sys.Fs } {
     }
 }
 
-/// Writes the state file if something was chosen since the last time.
+/// Writes the state file if something was chosen since the last time. When that fails, the next call tries again.
 pub fn Files.save(mut f: Files, picks: core.Picks) needs { std.sys.Fs, std.sys.Stdio } {
     if picks.revision == f.saved { return }
-    f.saved = picks.revision
     try {
         std.sys.Fs.make_dir_all(std.path.parent(f.state) ?? "/")?
         std.sys.Fs.write_atomic(f.state, picks.text())?
-    } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("${f.state} can't be written, so what was chosen isn't kept") }
+        f.saved = picks.revision
+        f.cannot_save = false
+    } catch {
+        std.sys.IoError { .. } => {
+            if !f.cannot_save { std.sys.Stdio.eprintln("${f.state} can't be written, so what was chosen is only kept until the app quits.") }
+            f.cannot_save = true
+        }
+    }
+}
+
+/// Brings the files and the running app in line: saves what was chosen, and takes in new settings.
+pub fn Files.follow(mut f: Files, mut m: Model) needs { bridge.Mac, std.sys.Fs, std.sys.Stdio } {
+    f.save(m.engine.picks)
+    let before = f.mistakes.clone()
+    if f.look() is .Some(settings) { m.engine.use_settings(settings) }
+    if f.mistakes == before { return }
+    if f.mistakes.is_empty() { std.sys.Stdio.eprintln("${f.settings} is fine again") } else { f.tell() }
+}
+
+/// Says what is wrong with the settings, in the form that editors can jump to.
+pub fn Files.tell(f: Files) needs { std.sys.Stdio } {
+    for m in f.mistakes { std.sys.Stdio.eprintln("${f.settings}:${m.line}: ${m.reason}") }
 }
