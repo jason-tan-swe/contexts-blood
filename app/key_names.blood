@@ -3,8 +3,8 @@ namespace app
 
 priv const MODIFIERS: u32 = core.COMMAND.bits | core.OPTION.bits | core.CONTROL.bits | core.SHIFT.bits | core.FN.bits
 
-/// Finds the names. The UI package reports a key without the sides of its modifiers and without Fn, and macOS says
-/// which modifiers are held, but only sees what goes down with them.
+/// Finds the names. With the permission, the Mac layer reports each key by its number with exactly what is held.
+/// Without it, the UI package reports what a key types, without the sides of its modifiers and without Fn.
 pub struct KeyNames {
     /// The newest is the last.
     pub all: Vec<str> = []
@@ -47,7 +47,7 @@ pub enum NamesMsg {
     Wake
     Press { key: core.Key, mods: core.Mods }
     /// The window has the keyboard now, or lost it.
-    Keyboard
+    Keyboard { on: bool }
     Close
 }
 
@@ -55,32 +55,78 @@ pub struct Names {
     pub names: KeyNames = KeyNames {}
     printed: u64 = 0
     closed: bool = false
+    focused: bool = false
+    allowed: bool = false
+    /// What is held, as macOS said last.
+    held: bridge.Modifiers = bridge.Modifiers { bits: 0 }
+    /// Every key pressed with these held comes from the Mac layer.
+    claimed: Option<bridge.Modifiers> = .None
 }
 
 priv const LINES: u64 = 12
+/// macOS numbers its keys below this.
+priv const KEY_CODES: u32 = 128
 
 pub fn Names.on(mut n: Names, msg: NamesMsg, mut cmds: ui.Cmds<NamesMsg>) needs { bridge.Mac } {
     match msg {
         .Wake => {}
         // Keys go to the part of the window that has the focus.
-        .Keyboard => cmds.focus(ui.key("names"))
+        .Keyboard { on } => {
+            cmds.focus(ui.key("names"))
+            n.focused = on
+        }
         .Press { key, mods } => {
             // Asks which modifiers are held, for a press that comes before the news.
             n.hear()
             n.names.press(key, mods)
         }
-        .Close => n.closed = true
+        .Close => {
+            n.closed = true
+            n.focused = false
+        }
     }
     n.hear()
+    n.claim()
+}
+
+/// While the window has the keyboard, takes every key before macOS or a menu does. The Mac layer goes by exactly
+/// what is held, so that is told anew whenever it changes. It ends with the program at the latest.
+priv fn Names.claim(mut n: Names) needs { bridge.Mac } {
+    let wanted: Option<bridge.Modifiers> = if n.focused { .Some(n.held) } else { .None }
+    if n.claimed == wanted { return }
+    if n.claimed is .Some(held) { claim_all(held, false) }
+    if wanted is .Some(held) { claim_all(held, true) }
+    n.claimed = wanted
+}
+
+priv fn claim_all(held: bridge.Modifiers, on: bool) needs { bridge.Mac } {
+    for code in 0..KEY_CODES { let _ = bridge.Mac.send(.ClaimKeys { held, keys: .One { code }, on }) }
 }
 
 priv fn Names.hear(mut n: Names) needs { bridge.Mac } {
-    while bridge.Mac.next() is .Some(event) { if event is .ModifiersChanged { held, .. } { n.names.hold(held) } }
+    while bridge.Mac.next() is .Some(event) {
+        match event {
+            .ModifiersChanged { held, .. } => {
+                n.held = held
+                n.names.hold(held)
+            }
+            .KeyPressed { press } => if !press.repeat {
+                n.names.hold(press.held)
+                n.names.press(core.Key { code: press.code }, core.Mods { bits: press.held.bits }.either_side().without(core.FN))
+            }
+            .PermissionChanged { granted } => n.allowed = granted
+            _ => {}
+        }
+    }
 }
 
 pub fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
     v.col("names", ui.Box.fill()) { mut v =>
         v.label("Press a key, a shortcut or a modifier. Quit the switcher first, or it takes its own.")
+        if !n.allowed {
+            v.label("The switcher doesn't have its permission yet. Until then, some don't show here:")
+            v.label("shortcuts of macOS and of menus, and keys such as Fn and F13.")
+        }
         let all = n.names.all
         for i in 0..std.num.min(all.len(), LINES) { v.label(all[all.len() - 1 - i]) }
     }
@@ -94,7 +140,7 @@ pub fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
 pub fn Names.shell(_n: Names, mut sh: ui.app.Shell<NamesWin, NamesMsg>) needs { bridge.Mac } {
     sh.window_with(.Names, "Names of keys", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(560.0, 340.0) } })
     sh.on_close(.Close)
-    sh.on_change { _ => .Keyboard }
+    sh.on_change { info => .Keyboard { on: info.focused } }
     sh.fd(bridge.Mac.wake_fd(), .Wake)
 }
 

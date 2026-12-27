@@ -45,6 +45,22 @@ test "the settings follow the file, and a mistake keeps the last good ones" {
         write(f.settings, "")?
         assert f.look() is .None && f.look() == .Some(core.Settings.default())
         std.sys.Fs.remove(f.settings)?
+        // The same file comes back each time, and each time that it is away counts anew.
+        write(f.settings, "badges = false")?
+        assert f.look().is_some()
+        for _ in 0..3u64 {
+            std.sys.Fs.rename(f.settings, "${f.settings}~")?
+            assert f.look() is .None
+            std.sys.Fs.rename("${f.settings}~", f.settings)?
+            let again = f.look()
+            assert again is .None || !(again ?? core.Settings.default()).badges
+            assert f.look() is .None
+        }
+        // A link that leads nowhere but to itself is there, and can't be read.
+        std.sys.Fs.remove(f.settings)?
+        std.sys.Fs.symlink(f.settings, f.settings)?
+        assert f.look() is .None && f.look() is .None && f.mistakes.len() == 1
+        std.sys.Fs.remove(f.settings)?
         // A folder in its place can't be read.
         std.sys.Fs.make_dir_all(f.settings)?
         assert f.look() is .None && f.mistakes.len() == 1

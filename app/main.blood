@@ -81,8 +81,13 @@ fn command(args: Vec<str>, home: str) -> Option<u8> needs { std.sys.Fs, std.sys.
         files.tell()
         return .Some(1)
     }
-    std.sys.Stdio.eprintln("${HELP}\nThe settings are in ${files.settings}.")
-    .Some(if args[0] == "--help" { 0 } else { 2 })
+    let help = "${HELP}\nThe settings are in ${files.settings}."
+    if args[0] == "--help" {
+        say(help)
+        return .Some(0)
+    }
+    std.sys.Stdio.eprintln(help)
+    .Some(2)
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {

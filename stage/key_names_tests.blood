@@ -47,6 +47,18 @@ priv fn NamesStage.key(mut s: NamesStage, kind: u32, a: i32, b: i32) needs { bri
     }
 }
 
+priv fn NamesStage.claimed_key(mut s: NamesStage, code: u32, bits: u32) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    bridge.Mac.FakeControl.emit(.KeyPressed { press: bridge.KeyPress { code, text: "", held: bridge.Modifiers { bits }, repeat: false, time_ns: 0 } })
+    s.send(.Wake)
+}
+
+/// How many keys the app has claimed or let go with these held.
+priv fn claimed(bits: u32, on: bool) -> u64 needs { bridge.Mac.FakeControl } {
+    let n: u64 = 0
+    for c in bridge.Mac.FakeControl.sent() { if c is .ClaimKeys { held, on: now, .. } && held.bits == bits && now == on { n += 1 } }
+    n
+}
+
 test "the window names what is pressed as soon as it has the keyboard" {
     provide { bridge.Mac.Fake(), ui.WindowHost } {
         let s = NamesStage { model: app.Names {}, scene: ui.Scene.open<app.NamesMsg>(256, 560.0, 340.0), host: ui.Window.headless(.Dark) }
@@ -63,5 +75,20 @@ test "the window names what is pressed as soon as it has the keyboard" {
         s.key(ui.engine.EV_TEXT, 0, 107)
         s.key(ui.engine.EV_KEY, ui.engine.HOST_KEY_DOWN, 0)
         assert s.model.names.all == ["tab", "k", "down"]
+        // With the permission, the Mac layer has all keys: also those of menus and macOS, and by their numbers.
+        assert claimed(0, true) == 128 && claimed(0, false) == 0
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, time_ns: 0 })
+        s.send(.Wake)
+        assert claimed(0, false) == 128 && claimed(bridge.LEFT_COMMAND, true) == 128
+        s.claimed_key(48, bridge.LEFT_COMMAND)
+        s.claimed_key(105, 0)
+        s.claimed_key(87, bridge.FN | bridge.LEFT_SHIFT)
+        assert s.model.names.all.len() == 6
+        assert s.model.names.all[3] == "command+tab, or left-command+tab for only that side"
+        assert s.model.names.all[4] == "f13" && s.model.names.all[5] == "fn+shift+keypad-5, or fn+left-shift+keypad-5 for only that side"
+        // Another window gets its keys back.
+        s.send(.Keyboard { on: false })
+        assert claimed(bridge.LEFT_COMMAND, false) == 128
     }
 }

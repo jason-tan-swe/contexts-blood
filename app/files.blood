@@ -37,10 +37,7 @@ pub fn Files.of(home: str) -> Files {
 /// the defaults.
 pub fn Files.look(mut f: Files) -> Option<core.Settings> needs { std.sys.Fs } {
     let now = version(f.settings)
-    if f.seen == .Some(now) {
-        f.gone = false
-        return .None
-    }
+    if f.seen == .Some(now) { return .None }
     // While an editor saves a file, it can be gone or empty for a moment. So that counts once it lasts.
     let empty = now == .Missing || now is .There { len, .. } && len == 0
     if empty && f.seen.is_some() && !f.gone {
@@ -105,7 +102,9 @@ pub fn Files.follow(mut f: Files, mut m: Model) needs { bridge.Mac, std.sys.Fs, 
     let before = f.mistakes.clone()
     if f.look() is .Some(settings) { m.engine.use_settings(settings) }
     if f.mistakes == before { return }
-    if f.mistakes.is_empty() { std.sys.Stdio.eprintln("${f.settings} is fine again") } else { f.tell() }
+    if f.mistakes.is_empty() {
+        std.sys.Stdio.eprintln(if f.seen == .Some(.Missing) { "${f.settings} is gone, so every option has its default" } else { "${f.settings} is fine again" })
+    } else { f.tell() }
 }
 
 /// Says what is wrong with the settings, in the form that editors can jump to.

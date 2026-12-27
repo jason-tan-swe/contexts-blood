@@ -110,7 +110,8 @@ search = ["s"]
 # Each opens the search, and closes it again.
 shortcuts = ["command+space"]
 # Fast Search: hold one of these, type a letter or two, let go to switch. For example fast = ["fn"]. While it is
-# held, letters and digits don't reach other apps, so macOS's own shortcuts with it stop working.
+# held, letters and digits don't reach other apps, so macOS's own shortcuts with it stop working. The shortcuts in
+# this file come first.
 fast = []
 # When a letter that starts a word in an app's name switches at once: "when-unique" when it is the only such app,
 # "never", or "best-match" always. A space first turns this off for one search.
@@ -132,7 +133,7 @@ hidden = "last"
 windowless = "last"
 ignore = []
 
-# Letters that always mean one app, whatever else is open: s = "Slack"
+# Letters that always mean one app, whatever else is open: s = "Slack". A letter with an accent needs quotes.
 [search.fixed-letters]
 
 

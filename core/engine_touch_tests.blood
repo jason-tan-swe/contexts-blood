@@ -48,6 +48,8 @@ test "two fingers slide down from a corner: the list opens, the selection follow
         d.put(TOP.0, TOP.1)
         assert scrolling() == [true] && !d.engine.panel.open
         d.slide(TOP, at(1.0))
+        // It ends with the fingers, so it doesn't close when the keyboard goes elsewhere.
+        assert d.engine.panel.open && !d.engine.panel.stays()
         // It is slower than a tap on Tab, so there is nothing to wait for.
         assert d.engine.panel.visible && d.engine.panel.switcher == 0
         assert d.selected() == window(LIST)

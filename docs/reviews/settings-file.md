@@ -26,4 +26,18 @@ Known and left as it is:
 
 - `command+tab` and `command+shift+tab` can belong to two switchers. The first then has no way back with Shift, which
   the comment on `back` says.
-- The window of `--key-names` goes by what a key types, so a keyboard layout other than US can mislead it.
+- In a list that Command holds, `w` and `command+w` are the same press. Given to two actions, the first one in the
+  order of the default file counts.
+- A shortcut with the modifiers of Fast Search wins over the letter, which the comment on `fast` says.
+
+## Round 2
+
+Commit `273afd4`. Three approved, one asked for a change, and it was fixed:
+
+- **`--key-names` couldn't name some shortcuts that the app itself uses.** Command-W closed its window, Command-Tab went
+  to macOS, and F13 and up did nothing. Now it claims every key from the Mac layer while it has the keyboard, which also
+  tells keypad digits from others and works with any keyboard layout. Without the permission, it says what is missing.
+
+Small ones that are fixed as well: `[switcher]` with one pair of brackets is told how to write it, and brings no second
+mistake; a file that was wrong and is deleted is told as gone; `--help` is the program's ordinary output; tests for a
+file that can't be looked at, for one that is moved away and back, and for a gesture's list that loses the keyboard.

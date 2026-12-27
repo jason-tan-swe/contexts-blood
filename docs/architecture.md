@@ -201,9 +201,10 @@ the same as `Settings.default()`.
 - **What was chosen for a query** is in `~/Library/Application Support/contexts-blood/state.toml`, written at most every
   two seconds and when the app quits. It holds window titles, and nothing in it is ever sent anywhere.
 
-`--key-names` opens a small window that says what the settings call each press. The UI package reports what a key types
-and not which key it is. So that window can't tell a digit on the keypad from the one in the top row, and with a
-keyboard layout other than US it can name the wrong key. The names are in `core/keys.blood`.
+`--key-names` opens a small window that says what the settings call each press. While it has the keyboard, it claims every
+key from the Mac layer with exactly the modifiers held, so macOS's own shortcuts and those of menus show, too. That
+needs the permission. Without it, only what the UI package reports is left: what a key types and not which key it is,
+nothing for F13 and up, and nothing for what macOS or a menu takes. The names are in `core/keys.blood`.
 
 ## Staying idle
 
