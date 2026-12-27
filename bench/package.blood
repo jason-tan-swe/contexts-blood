@@ -1,0 +1,9 @@
+/// `bench`: measures what has to be quick, and fails when it isn't. `tools/check.sh` runs it.
+Package {
+    name: "bench"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "bridge" }
+        Dep { name: "core" }
+    ]
+}

@@ -1,0 +1,45 @@
+/// What the user chose for a query, so that it comes first next time.
+namespace core
+
+pub struct Pick {
+    /// As `Search` reads it: lower case, without accents.
+    pub query: str
+    /// The app's bundle ID, or its name when it has none, as `fold` gives it.
+    pub app: str
+    /// The window's title as `fold` gives it. Empty for an app without a window.
+    pub title: str
+    /// The window itself. Its number means nothing after a restart, so it isn't saved.
+    priv window: Option<bridge.WindowId> = .None
+}
+
+pub struct Picks {
+    /// The latest is the last.
+    pub all: Vec<Pick> = []
+    /// Goes up when there is something new to save.
+    pub revision: u64 = 0
+}
+
+/// More than this many queries aren't remembered. The oldest go first.
+pub const MAX_PICKS: u64 = 200
+
+/// What a pick calls this app.
+pub fn AppEntry.key(a: AppEntry) -> view str { if a.folded_id.is_empty() { a.folded } else { a.folded_id } }
+
+pub fn Picks.remember(mut p: Picks, query: str, app: AppEntry, window: Option<view WindowEntry>) {
+    p.all.retain { x => x.query != query }
+    if p.all.len() >= MAX_PICKS { let _ = p.all.try_remove(0) }
+    p.all.push(Pick {
+        query: query.clone(), app: app.key().to_owned()
+        title: match window { .Some(w) => w.folded.clone(), .None => "" }
+        window: match window { .Some(w) => .Some(w.window.id), .None => .None }
+    })
+    p.revision += 1
+}
+
+/// How well an item fits a pick: the same window is 3, the same title in the same app 2, the same app 1.
+pub fn Pick.fits(p: Pick, app: AppEntry, window: Option<view WindowEntry>) -> u32 {
+    if app.key() != p.app { return 0 }
+    let .Some(w) = window else { return if p.title.is_empty() { 2 } else { 1 } }
+    if p.window == .Some(w.window.id) { return 3 }
+    if w.folded == p.title { 2 } else { 1 }
+}

@@ -68,6 +68,8 @@ pub struct World {
     priv scan: Scan = Scan {}
 }
 
+pub fn World.new() -> World { World {} }
+
 /// Where an app is in `apps`.
 priv fn World.app_at(w: World, id: bridge.AppId) -> Option<u64> { w.apps.find_index { a => a.app.id == id } }
 

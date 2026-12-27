@@ -9,23 +9,27 @@ priv const LATIN_MORE: str = "aabbbbbbccddddddddddeeeeeeeeeeffgghhhhhhhhhhiiiikk
 /// How `s` is compared. Combining accents, which macOS uses in file names, are dropped.
 pub fn fold(s: str) -> str {
     let out = std.text.with_capacity(s.len())
-    for c in s.chars() {
-        if c < 128 {
-            out.push_scalar(std.text.ascii_lower(c.to_u8()).to_u32())
-            continue
-        }
-        if c >= 0x300 && c <= 0x36F { continue }
-        match c {
-            'æ' | 'Æ' | 'ǽ' | 'Ǽ' => out.push("ae")
-            'œ' | 'Œ' => out.push("oe")
-            'ß' | 'ẞ' => out.push("ss")
-            _ => match plain_letter(c) {
-                .Some(b) => out.push_scalar(b.to_u32())
-                .None => out.push_char(without_accent(std.text.fold_char(c)))
-            }
+    for c in s.chars() { push_folded(mut out, c, false) }
+    out
+}
+
+/// Adds how one character is compared. With `keep_case`, an unaccented capital stays one, which shows where words
+/// start in a name such as TextEdit.
+priv fn push_folded(mut out: str, c: std.text.Char, keep_case: bool) {
+    if c < 128 {
+        out.push_scalar(if keep_case { c } else { std.text.ascii_lower(c.to_u8()).to_u32() })
+        return
+    }
+    if c >= 0x300 && c <= 0x36F { return }
+    match c {
+        'æ' | 'Æ' | 'ǽ' | 'Ǽ' => out.push("ae")
+        'œ' | 'Œ' => out.push("oe")
+        'ß' | 'ẞ' => out.push("ss")
+        _ => match plain_letter(c) {
+            .Some(b) => out.push_scalar(b.to_u32())
+            .None => out.push_char(without_accent(std.text.fold_char(c)))
         }
     }
-    out
 }
 
 /// The Greek and Cyrillic letters that also come as a letter and an accent. `c` is lower case.

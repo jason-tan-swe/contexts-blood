@@ -1,0 +1,67 @@
+/// Times what the core does while the user waits, with 200 windows open.
+namespace bench
+
+const WINDOWS: u64 = 200
+const APPS: u64 = 40
+/// The most that finding a query may take, from docs/requirements.md.
+const SEARCH_LIMIT_NS: u64 = 200_000
+
+/// Names and titles as long as real ones.
+fn desk() -> core.World {
+    let names = ["Safari", "Google Chrome", "Visual Studio Code", "Mail", "Terminal", "Notes", "Slack", "Microsoft Excel"]
+    let titles = ["Inbox (3 messages) - work account", "Pull request 812: faster search by first letter", "main.rs - switcher - 3 changes", "Quarterly plan, second draft with comments", "Phở and other recipes for the weekend"]
+    let w = core.World.new()
+    w.apply(.ScanStarted)
+    for i in 0..APPS {
+        w.apply(.AppUpdated { app: bridge.App { id: bridge.AppId { pid: i.to_i32() + 1 }, name: "${names[i % names.len()]} $i", bundle_id: "test.app$i" } })
+    }
+    for i in 0..WINDOWS {
+        let id = bridge.WindowId { number: i.to_u32() + 1 }
+        w.apply(.WindowUpdated { window: bridge.Window { id, app: bridge.AppId { pid: (i % APPS).to_i32() + 1 }, title: "${titles[i % titles.len()]} $i" } })
+    }
+    w.apply(.AppFocused { app: bridge.AppId { pid: 1 } })
+    w.apply(.WindowFocused { window: bridge.WindowId { number: 1 } })
+    w.apply(.ScanEnded)
+    w
+}
+
+/// The middle and the 95th of 100 of these times.
+fn spread(mut times: Vec<u64>) -> (u64, u64) {
+    times.sort()
+    (times[times.len() / 2], times[times.len() * 95 / 100])
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let w = desk()
+    let list = w.list(core.ListOptions {}, .None)
+    let s = core.Search.new()
+    let picks = core.Picks {}
+    let out = core.List {}
+    s.fill(w, list, [])
+    let bad: u8 = 0
+    let queries = ["s", "sl", "chr", "vsc", "phở", "inbox", "pull request", "switcher main", "excel plan", "quarterly plan second draft", "slakc", "zzzzzzzz"]
+    for q in queries {
+        for one_typo in [false, true] {
+            let times: Vec<u64> = []
+            let allocated: u64 = 0
+            for round in 0..1100u64 {
+                let heap = std.perf.heap_allocs()
+                let from = std.perf.now_ns()
+                s.ask(q, one_typo)
+                s.prefer(w, picks, 3)
+                let _ = s.jump(.WhenUnique).is_some().black_box()
+                s.list_into(mut out)
+                let took = std.perf.now_ns() - from
+                // The first ones let the buffers grow.
+                if round < 100 { continue }
+                allocated += std.perf.heap_allocs() - heap
+                times.push(took)
+            }
+            let t = spread(mut times)
+            let slow = t.1 > SEARCH_LIMIT_NS || allocated > 0
+            if slow { bad = 1 }
+            std.sys.Stdio.eprintln("${if slow { "SLOW" } else { "ok  " }} search \"$q\"${if one_typo { " with a typo" } else { "" }}: ${t.0 / 1000} µs, 95 of 100 within ${t.1 / 1000} µs, $allocated allocations, ${out.items.len()} found")
+        }
+    }
+    bad
+}

@@ -17,6 +17,13 @@ const LIST: bridge.WindowId = bridge.WindowId { number: 3 }
 const DRAFT: bridge.WindowId = bridge.WindowId { number: 2 }
 const IDEAS: bridge.WindowId = bridge.WindowId { number: 1 }
 
+/// The defaults without the search, which has its own tests.
+fn switchers_only() -> Settings {
+    let s = Settings.default()
+    s.search.shortcuts = []
+    s
+}
+
 fn Desk.open(move settings: Settings) -> Desk needs { bridge.Mac, bridge.Mac.FakeControl } {
     let mail = bridge.Mac.FakeControl.open_app("Mail")
     let notes = bridge.Mac.FakeControl.open_app("Notes")
@@ -101,7 +108,7 @@ fn raised() -> Vec<u32> needs { bridge.Mac.FakeControl } {
 
 test "hold Command, press Tab, let go: the window before comes to the front" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         assert d.current() == window(INBOX)
         d.holds(CMD)
         assert d.hotkey("command+tab")
@@ -123,7 +130,7 @@ test "hold Command, press Tab, let go: the window before comes to the front" {
 
 test "Tab goes on, Shift-Tab goes back, and both go around the ends" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.hotkey("command+tab")
@@ -148,7 +155,7 @@ test "Tab goes on, Shift-Tab goes back, and both go around the ends" {
 
 test "the same-app switcher lists only the app in front, and another switcher's shortcut changes the list" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         assert d.hotkey("command+backquote")
         assert shown(d.engine.panel.list) == [4, 2]
@@ -160,7 +167,7 @@ test "the same-app switcher lists only the app in front, and another switcher's 
 
 test "holding a key down goes on through the list, but closes and quits only once" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers.push(Switcher { name: "o", shortcuts: [chord("option+tab")] })
         let d = Desk.open(move s)
         d.holds(CMD)
@@ -186,7 +193,7 @@ test "holding a key down goes on through the list, but closes and quits only onc
 
 test "keys, the wheel and the pointer move the selection, and Enter or a click switches" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.press("command+down")
@@ -220,7 +227,7 @@ test "keys, the wheel and the pointer move the selection, and Enter or a click s
 
 test "Escape and a click elsewhere cancel" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         for way in 0..2u32 {
             d.holds(CMD)
             d.hotkey("command+tab")
@@ -235,7 +242,7 @@ test "Escape and a click elsewhere cancel" {
 
 test "a key in the list can also be written with the modifiers that hold it open" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.list_keys.close = [chord("command+w")]
         let d = Desk.open(move s)
         d.holds(CMD)
@@ -247,7 +254,7 @@ test "a key in the list can also be written with the modifiers that hold it open
 
 test "Escape cancels while Shift is still held from going back, and when the release was missed" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.press("shift+command+escape")
@@ -265,7 +272,7 @@ test "Escape cancels while Shift is still held from going back, and when the rel
 
 test "the same-app list stays with its app when that hides" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+backquote")
         d.press("command+h")
@@ -278,7 +285,7 @@ test "the same-app list stays with its app when that hides" {
 
 test "the selected item can be closed, minimized, hidden or quit, and the list follows" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         // A minimized window stays in its place while the list is open, and the same key brings it back.
@@ -307,7 +314,7 @@ test "the selected item can be closed, minimized, hidden or quit, and the list f
 
 test "an app without a window is activated like a click on its Dock icon, and has nothing to close" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         let finder = bridge.Mac.FakeControl.open_app("Finder")
         d.holds(CMD | bridge.LEFT_SHIFT)
         d.hotkey("shift+command+tab")
@@ -324,7 +331,7 @@ test "an app without a window is activated like a click on its Dock icon, and ha
 
 test "nothing opens when there is nothing to list" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         bridge.Mac.FakeControl.quit_app(d.mail)
         bridge.Mac.FakeControl.quit_app(d.notes)
         d.holds(CMD)
@@ -335,7 +342,7 @@ test "nothing opens when there is nothing to list" {
 
 test "the list waits before it shows, and a quick switch never shows it" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings { show_after_ms: 80, ..Settings.default() })
+        let d = Desk.open(Settings { show_after_ms: 80, ..switchers_only() })
         d.holds(CMD)
         d.hotkey("command+tab")
         assert d.engine.panel.open && !d.engine.panel.visible
@@ -355,7 +362,7 @@ test "the list waits before it shows, and a quick switch never shows it" {
 
 test "a press that arrives after the keys were let go switches at once" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.holds(0)
         d.hotkey("command+tab")
@@ -366,7 +373,7 @@ test "a press that arrives after the keys were let go switches at once" {
 
 test "a press that arrives before the news that Command is held keeps the list open" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         Mac.LateControl.hold_back(true)
         d.holds(CMD)
         d.hotkey("command+tab")
@@ -381,7 +388,7 @@ test "a press that arrives before the news that Command is held keeps the list o
 
 test "old news that comes after the press closes nothing while the keys are held" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         // The user is quick: Shift goes down, then Command, then Tab, and all news comes after the press.
         Mac.LateControl.hold_back(true)
         d.holds(bridge.LEFT_SHIFT)
@@ -449,7 +456,7 @@ layer Mac.Late(): bridge.Mac, Mac.LateControl needs { bridge.Mac } {
 
 test "a missed release is found out within a second" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         Mac.LateControl.lose(true)
@@ -464,7 +471,7 @@ test "a missed release is found out within a second" {
 
 test "while the keys really are held, asking doesn't end anything" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.wait(60 * SECOND)
@@ -476,7 +483,7 @@ test "while the keys really are held, asking doesn't end anything" {
 
 test "a key that reaches the panel without Command shows that Command was let go" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.press("x")
@@ -486,7 +493,7 @@ test "a key that reaches the panel without Command shows that Command was let go
 
 test "one missed answer doesn't keep the release from counting" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.wait(900 * MS)
@@ -517,7 +524,7 @@ test "one missed answer doesn't keep the release from counting" {
 
 test "even without the result of a command, a release counts within a second" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         Mac.LateControl.lose_results(true)
         d.holds(CMD)
         d.hotkey("command+tab")
@@ -529,7 +536,7 @@ test "even without the result of a command, a release counts within a second" {
 
 test "after a long silence, the next press of the shortcut makes the engine ask again" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         Mac.LateControl.lose(true)
@@ -546,7 +553,7 @@ test "after a long silence, the next press of the shortcut makes the engine ask 
 
 test "without any answer the list stays, and the user can still choose or cancel" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         Mac.LateControl.lose(true)
@@ -580,7 +587,7 @@ test "without any answer the list stays, and the user can still choose or cancel
 
 test "when macOS stops the watch, the engine starts it again and finds out what is held" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false })
@@ -605,7 +612,7 @@ test "when macOS stops the watch, the engine starts it again and finds out what 
 
 test "while a password field blocks the keyboard, a release is found out at once by asking" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
         d.holds(CMD)
         d.hotkey("command+tab")
@@ -638,7 +645,7 @@ test "while a password field blocks the keyboard, a release is found out at once
 
 test "a switcher that doesn't hold stays open until something is chosen" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "stay", shortcuts: [chord("command+tab"), chord("f13")], hold: false }]
         let d = Desk.open(move s)
         d.holds(CMD)
@@ -663,7 +670,7 @@ test "a switcher that doesn't hold stays open until something is chosen" {
 
 test "a shortcut without modifiers can't be held, so its list stays" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "f", shortcuts: [chord("f13"), chord("shift+f14")] }]
         let d = Desk.open(move s)
         d.hotkey("f13")
@@ -691,7 +698,7 @@ test "a shortcut without modifiers can't be held, so its list stays" {
 
 test "every key in the list can be changed" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.list_keys.next = [chord("j"), chord("n")]
         s.list_keys.previous = [chord("k"), chord("control+p")]
         s.list_keys.cancel = [chord("period")]
@@ -713,7 +720,7 @@ test "every key in the list can be changed" {
 
 test "shortcuts with Fn or one side are claimed from the Mac layer, the others are registered" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [
             Switcher { name: "a", shortcuts: [chord("left-option+tab")], back: [chord("fn+f13")] }
             Switcher { name: "b", shortcuts: [chord("option+control+space")], back: [chord("f14")], list: ListOptions { scope: .CurrentApp } }
@@ -751,7 +758,7 @@ test "shortcuts with Fn or one side are claimed from the Mac layer, the others a
 
 test "a claimed key that comes without the modifiers shows that they were let go" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "a", shortcuts: [chord("fn+tab"), chord("fn+control+j")] }]
         let d = Desk.open(move s)
         d.holds(bridge.FN)
@@ -765,7 +772,7 @@ test "a claimed key that comes without the modifiers shows that they were let go
 
 test "holding a claimed key down goes through an open list but doesn't open one" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "a", shortcuts: [chord("fn+tab")] }]
         let d = Desk.open(move s)
         d.holds(bridge.FN)
@@ -784,7 +791,7 @@ fn letters(on: bool) -> bridge.Command { .ClaimKeys { held: held(bridge.RIGHT_OP
 
 test "while Option holds a list open, its letters come from the Mac layer" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "a", shortcuts: [chord("option+tab")] }]
         let d = Desk.open(move s)
         assert !bridge.Mac.FakeControl.sent().contains(letters(true))
@@ -801,7 +808,7 @@ test "while Option holds a list open, its letters come from the Mac layer" {
 
 test "the macOS shortcuts that the switcher needs are switched off, and no others" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         assert switched() == ["NextApp off", "PreviousApp off", "NextWindow off"]
         assert d.engine.problems() == []
         // Something switched one on again.
@@ -825,7 +832,7 @@ fn switched() -> Vec<str> needs { bridge.Mac.FakeControl } {
 
 test "a macOS shortcut that stays on is reported as a clash" {
     provide { bridge.Mac.Fake() } {
-        let kept = Desk.open(Settings { replace_macos_shortcuts: false, ..Settings.default() })
+        let kept = Desk.open(Settings { replace_macos_shortcuts: false, ..switchers_only() })
         assert switched() == []
         assert kept.engine.problems().contains(.MacosHasIt { shortcut: chord("command+tab"), by: .NextApp })
         assert kept.engine.problems().len() == 3
@@ -835,7 +842,7 @@ test "a macOS shortcut that stays on is reported as a clash" {
     }
     provide { bridge.Mac.Fake() } {
         // macOS refuses to switch the first one off. The engine doesn't insist.
-        let e = Engine.new(Settings.default())
+        let e = Engine.new(switchers_only())
         e.step(.Wake, 0)
         bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
         bridge.Mac.FakeControl.fail_next(.Unsupported)
@@ -848,7 +855,7 @@ test "a macOS shortcut that stays on is reported as a clash" {
 
 test "shortcuts that clash or are refused are reported, and the first one works" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [
             Switcher { name: "a", shortcuts: [chord("command+tab")] }
             Switcher { name: "b", shortcuts: [chord("command+tab"), chord("left-command+tab"), chord("f13")], list: ListOptions { scope: .CurrentApp } }
@@ -869,16 +876,16 @@ test "shortcuts that clash or are refused are reported, and the first one works"
         d.engine.step(.HotkeyRefused { id }, d.now)
         assert d.engine.problems()[2..] == [Problem.Refused { shortcut: chord("f13") }]
         // Three times the same is two clashes, but still only one shortcut to register.
-        let three = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts: [chord("left-command+tab"), chord("command+tab"), chord("command+tab")], back: [chord("f13")] }], ..Settings.default() }, 1)
+        let three = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts: [chord("left-command+tab"), chord("command+tab"), chord("command+tab")], back: [chord("f13")] }], ..switchers_only() }, 1)
         assert three.hotkeys.len() == 2 && three.clashes.len() == 2
     }
 }
 
 test "a key that the Mac layer won't hold back is reported" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "a", shortcuts: [chord("fn+tab")], back: [chord("f13")] }]
-        let e = Engine.new(Settings.default())
+        let e = Engine.new(switchers_only())
         e.step(.Wake, 0)
         bridge.Mac.FakeControl.fail_next(.Refused)
         e.use_settings(s.clone())
@@ -899,13 +906,13 @@ test "a key that the Mac layer won't hold back is reported" {
 
 test "a refusal that comes after the settings changed says nothing about the new ones" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "a", shortcuts: [chord("fn+tab")], back: [chord("f13")] }]
         let e = Engine.new(move s)
         bridge.Mac.FakeControl.emit(.Started { os: bridge.OsVersion { major: 15, minor: 0, patch: 0 } })
         bridge.Mac.FakeControl.fail_next(.Refused)
-        e.use_settings(Settings.default())
-        e.use_settings(Settings { switchers: [], ..Settings.default() })
+        e.use_settings(switchers_only())
+        e.use_settings(Settings { switchers: [], ..switchers_only() })
         e.step(.Wake, 0)
         assert e.problems() == []
     }
@@ -914,16 +921,16 @@ test "a refusal that comes after the settings changed says nothing about the new
 test "past the 32 shortcuts that can be registered, the rest are claimed" {
     let shortcuts: Vec<Shortcut> = []
     for code in 0..40u32 { shortcuts.push(Shortcut { mods: Mods {}, key: Key { code } }) }
-    let b = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts, back: [chord("f13")] }], ..Settings.default() }, 1)
+    let b = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts, back: [chord("f13")] }], ..switchers_only() }, 1)
     assert b.hotkeys.len() == 32 && b.claims.len() == 9
     // Two that share a press claim it once.
-    let shared = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts: [chord("fn+command+a"), chord("fn+left-command+a")], back: [chord("f13")] }], ..Settings.default() }, 1)
+    let shared = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts: [chord("fn+command+a"), chord("fn+left-command+a")], back: [chord("f13")] }], ..switchers_only() }, 1)
     assert shared.claims.len() == 3
 }
 
 test "in an app where the switcher is paused, macOS has its shortcuts back" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
         s.paused_in = [move rule]
         s.switchers.push(Switcher { name: "f", shortcuts: [chord("fn+a")] })
@@ -962,7 +969,7 @@ test "in an app where the switcher is paused, macOS has its shortcuts back" {
 
 test "when macOS doesn't take a shortcut back, the user hears of it and the engine tries again" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
         s.paused_in = [move rule]
         let d = Desk.open(move s)
@@ -972,7 +979,7 @@ test "when macOS doesn't take a shortcut back, the user hears of it and the engi
         d.wake()
         assert switched()[3..] == ["NextApp on", "PreviousApp on", "NextWindow on"]
         assert d.engine.problems() == [Problem.MacosLostIt { shortcut: .NextApp }]
-        d.engine.use_settings(Settings { switchers: [], ..Settings.default() })
+        d.engine.use_settings(Settings { switchers: [], ..switchers_only() })
         d.wake()
         assert switched()[6..] == ["NextApp on"]
         assert d.engine.problems() == []
@@ -981,14 +988,14 @@ test "when macOS doesn't take a shortcut back, the user hears of it and the engi
 
 test "settings that pause the app in front count at once, and old presses mean nothing with new settings" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         let old = d.engine.hotkeys()[0].id
-        d.engine.use_settings(Settings.default())
+        d.engine.use_settings(switchers_only())
         d.engine.step(.Hotkey { id: old }, d.now)
         assert !d.engine.panel.open
         d.holds(CMD)
         assert d.hotkey("command+tab") && d.engine.panel.open
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Mail"), .None) else { assert false; return }
         s.paused_in = [move rule]
         d.engine.use_settings(move s)
@@ -1007,10 +1014,10 @@ test "settings that pause the app in front count at once, and old presses mean n
 
 test "new settings apply at once and close an open list" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [Switcher { name: "o", shortcuts: [chord("option+tab")] }]
         d.engine.use_settings(move s)
         assert !d.engine.panel.open && raised() == []
@@ -1024,7 +1031,7 @@ test "new settings apply at once and close an open list" {
 
 test "after lost events the engine scans once, and again if more was lost meanwhile" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         bridge.Mac.FakeControl.close_window(LIST)
         bridge.Mac.FakeControl.lose_waiting()
         bridge.Mac.FakeControl.emit(.Lost)
@@ -1046,7 +1053,7 @@ test "after lost events the engine scans once, and again if more was lost meanwh
 
 test "a raise that fails leaves the user where they were" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         bridge.Mac.FakeControl.fail_next(.Gone)
@@ -1060,7 +1067,7 @@ test "a raise that fails leaves the user where they were" {
 
 test "when the permission comes, everything is asked for again" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers.push(Switcher { name: "f", shortcuts: [chord("fn+a")] })
         let d = Desk.open(move s)
         let sent = bridge.Mac.FakeControl.sent().len()
@@ -1079,7 +1086,7 @@ test "when the permission comes, everything is asked for again" {
 test "the panel goes to the display of the window that the user is in, or of the pointer" {
     provide { bridge.Mac.Fake() } {
         for number in [1u32, 2] { bridge.Mac.FakeControl.emit(.DisplayUpdated { display: a_display(number) }) }
-        let s = Settings { show_on: .Pointer, ..Settings.default() }
+        let s = Settings { show_on: .Pointer, ..switchers_only() }
         s.switchers[0].list.this_display = true
         let d = Desk.open(move s)
         let two = bridge.DisplayId { number: 2 }
@@ -1102,7 +1109,7 @@ test "the panel goes to the display of the window that the user is in, or of the
         assert d.engine.panel.display == .Some(two)
         d.press("command+escape")
         bridge.Mac.FakeControl.emit(.DisplayUpdated { display: a_display(1) })
-        d.engine.use_settings(Settings.default())
+        d.engine.use_settings(switchers_only())
         d.hotkey("command+tab")
         assert d.engine.panel.display == .Some(two)
         // A window on no known display leaves the main one.
@@ -1115,7 +1122,7 @@ test "the panel goes to the display of the window that the user is in, or of the
 
 test "a gap in a scan leads to another one, and so does waking up" {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         Mac.LateControl.gap_in_scan()
         bridge.Mac.FakeControl.emit(.Lost)
         d.wake()
@@ -1140,7 +1147,7 @@ fn scans() -> u64 needs { bridge.Mac.FakeControl } {
 
 test "without a running watch, opening a list asks what is held" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false })
         bridge.Mac.FakeControl.fail_next(.Refused)
         d.holds(CMD)
@@ -1159,7 +1166,7 @@ test "without a running watch, opening a list asks what is held" {
 
 test "a second switch right after the first starts from the window that was just asked for" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         // macOS says that it worked, but not yet what has the keyboard now.
@@ -1174,7 +1181,7 @@ test "a second switch right after the first starts from the window that was just
 
 test "an open list closes when an app comes to the front in which the switcher is paused" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
         s.paused_in = [move rule]
         let d = Desk.open(move s)
@@ -1188,7 +1195,7 @@ test "an open list closes when an app comes to the front in which the switcher i
 
 test "new settings, and the permission, give refused shortcuts another chance" {
     provide { bridge.Mac.Fake() } {
-        let e = Engine.new(Settings.default())
+        let e = Engine.new(switchers_only())
         e.step(.Wake, 0)
         bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
         bridge.Mac.FakeControl.fail_next(.Refused)
@@ -1203,7 +1210,7 @@ test "new settings, and the permission, give refused shortcuts another chance" {
         bridge.Mac.FakeControl.fail_next(.Refused)
         e.step(.HotkeyRefused { id: 1 }, 0)
         assert e.problems().len() == 2
-        e.use_settings(Settings.default())
+        e.use_settings(switchers_only())
         e.step(.Wake, 0)
         assert e.problems() == []
     }
@@ -1211,7 +1218,7 @@ test "new settings, and the permission, give refused shortcuts another chance" {
 
 test "a macOS shortcut that the engine never got to switch off is not switched on later" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
         s.paused_in = [move rule]
         s.switchers = [Switcher { name: "a", shortcuts: [chord("command+tab")], back: [chord("f13")] }]
@@ -1232,7 +1239,7 @@ test "a macOS shortcut that the engine never got to switch off is not switched o
 
 test "macOS failing at what is no longer wanted is no problem" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
         s.paused_in = [move rule]
         let d = Desk.open(move s)
@@ -1248,7 +1255,7 @@ test "macOS failing at what is no longer wanted is no problem" {
 
 test "another switcher with nothing to list leaves the open list alone, and one with something shows it at once" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         let .Some(rule) = Rule.new(.Some("*"), .None) else { assert false; return }
         s.switchers.push(Switcher { name: "none", shortcuts: [chord("command+e")], list: ListOptions { ignore: [move rule] } })
         s.show_after_ms = 100
@@ -1268,7 +1275,7 @@ test "another switcher with nothing to list leaves the open list alone, and one 
 
 test "the selection stays on its item when one before it closes" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         d.hotkey("command+tab")
@@ -1281,7 +1288,7 @@ test "the selection stays on its item when one before it closes" {
 
 test "every arrow, Enter on the keypad too, works in the list from the start" {
     provide { bridge.Mac.Fake() } {
-        let d = Desk.open(Settings.default())
+        let d = Desk.open(switchers_only())
         d.holds(CMD)
         d.hotkey("command+tab")
         for key in ["right", "down"] {
@@ -1301,7 +1308,7 @@ test "every arrow, Enter on the keypad too, works in the list from the start" {
 
 test "Shift with another modifier never holds the list, unless it is all there is" {
     provide { bridge.Mac.Fake() } {
-        let s = Settings.default()
+        let s = switchers_only()
         s.switchers = [
             Switcher { name: "a", shortcuts: [chord("shift+command+x")], back: [chord("shift+command+y")] }
             Switcher { name: "b", shortcuts: [chord("f13")], back: [chord("shift+f13")] }
@@ -1328,7 +1335,7 @@ test "Shift with another modifier never holds the list, unless it is all there i
 /// At the end the user lets go, and no list may be left open.
 fn never_stuck(mut t: std.Tape) -> bool {
     provide { bridge.Mac.Fake(), Mac.Late() } {
-        let d = Desk.open(Settings { show_after_ms: t.pick(2).to_u32() * 80, ..Settings.default() })
+        let d = Desk.open(Settings { show_after_ms: t.pick(2).to_u32() * 80, ..switchers_only() })
         let bits: u32 = 0
         for _ in 0..t.pick(40) {
             match t.pick(16) {

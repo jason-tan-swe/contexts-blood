@@ -51,7 +51,7 @@ pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Option<Rule> 
     .Some(Rule { app: app.map { move a => fold(a) }, title: title.map { move t => fold(t) } })
 }
 
-priv fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
+pub fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
     match r.app {
         .Some(p) => matches_pattern(p, app.folded) || !app.folded_id.is_empty() && matches_pattern(p, app.folded_id)
         .None => true

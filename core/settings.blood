@@ -35,6 +35,29 @@ pub struct ListKeys {
     pub minimize: Vec<Shortcut>
     /// Hides an app, or shows a hidden one again.
     pub hide: Vec<Shortcut>
+    /// Turns the list into search. While searching, keys that type something go into the query. So `w` closes a
+    /// window only as Command-W, and the arrows left and right move the cursor.
+    pub search: Vec<Shortcut>
+}
+
+pub struct SearchSettings {
+    pub shortcuts: Vec<Shortcut>
+    /// Fast Search: hold one of these, type a letter or two, let go to switch. While they are held, letters and
+    /// digits don't reach other apps, so macOS's own shortcuts with them stop working.
+    pub fast: Vec<Mods> = []
+    /// What can be found. The order is always by last use, and there are no groups.
+    pub list: ListOptions = ListOptions {}
+    pub jump: Jump = .WhenUnique
+    pub fixed_letters: Vec<FixedLetter> = []
+    /// Also find what fits with one wrong character, in words of four or more.
+    pub one_typo: bool = false
+    /// What was chosen for a query comes first next time, if the query has at most this many characters. 0 is off.
+    pub remember_up_to: u32 = 3
+    /// After a jump, letters are dropped for this long, so that the rest of a word typed quickly doesn't land in
+    /// the app. 0 is off.
+    pub hold_keys_ms: u32 = 250
+    /// Search always types with this input source. Empty leaves it as it is.
+    pub input_source: str = ""
 }
 
 pub struct Settings {
@@ -48,6 +71,7 @@ pub struct Settings {
     pub show_after_ms: u32 = 0
     pub show_on: PanelDisplay = .Active
     pub gesture: GestureOptions = GestureOptions {}
+    pub search: SearchSettings
 }
 
 priv const TAB: Key = Key { code: 48 }
@@ -58,6 +82,7 @@ priv const RIGHT: Key = Key { code: 124 }
 priv const ENTER: Key = Key { code: 36 }
 priv const KEYPAD_ENTER: Key = Key { code: 76 }
 priv const ESCAPE: Key = Key { code: 53 }
+priv const SPACE: Key = Key { code: 49 }
 priv const BACKQUOTE: Key = Key { code: 50 }
 
 priv fn plain(key: Key) -> Shortcut { Shortcut { mods: Mods {}, key } }
@@ -73,6 +98,7 @@ pub fn ListKeys.default() -> ListKeys {
         quit: [letter('q')]
         minimize: [letter('m')]
         hide: [letter('h')]
+        search: [letter('s')]
     }
 }
 
@@ -83,5 +109,6 @@ pub fn Settings.default() -> Settings {
             Switcher { name: "same-app", shortcuts: [Shortcut { mods: COMMAND, key: BACKQUOTE }], list: ListOptions { scope: .CurrentApp } }
         ]
         list_keys: ListKeys.default()
+        search: SearchSettings { shortcuts: [Shortcut { mods: COMMAND, key: SPACE }] }
     }
 }

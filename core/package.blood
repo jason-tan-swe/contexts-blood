@@ -5,6 +5,7 @@ Package {
     caps: []
     deps: [
         Dep { name: "bridge" }
+        Dep { name: "fuzzy", source: .Blood }
     ]
     test_deps: [
         Dep { name: "verify", source: .Blood }

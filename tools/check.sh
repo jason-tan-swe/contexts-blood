@@ -9,13 +9,16 @@ mkdir -p build
 blood pkg fetch
 
 blood check
-blood lint app bridge core mac probe
+blood lint app bench bridge core mac probe
 blood test
 # The event queue is shared between threads, so it also runs under the race and memory checkers.
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"
 blood test mac/live_tests.blood --release --asan 2>&1 | grep -v "ld.lld: warning"
 
 blood build app.main -o build/contexts-blood
+# Fails when something that the user waits for takes too long or allocates memory each time.
+blood build --release bench.main -o build/bench
+build/bench
 blood build probe.main -o build/probe
 # Off macOS the probe has three made-up checks. One of them crashes on purpose.
 build/probe 2> build/probe.log > build/probe.md
