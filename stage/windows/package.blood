@@ -1,0 +1,14 @@
+/// `stage.windows`: a program that opens the app's real windows on a Mac, with a made-up Mac behind them.
+Package {
+    name: "stage.windows"
+    entry: "stage.windows.main"
+    deps: [
+        Dep { name: "app", allow_ffi: true }
+        Dep { name: "bridge" }
+        Dep { name: "core" }
+        Dep { name: "stage", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: ["blood_ui_*"] }
+}

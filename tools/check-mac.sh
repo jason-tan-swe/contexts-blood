@@ -13,5 +13,7 @@ blood test app bridge mac probe
 blood build app.main -o build/contexts-blood
 blood build probe.main -o build/probe
 build/contexts-blood --check
+blood build stage.windows.main -o build/windows
+build/windows
 build/probe > build/probe.md
 cat build/probe.md

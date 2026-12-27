@@ -68,7 +68,7 @@ pub struct Model {
     priv had_keyboard: bool = false
     sides: Vec<Side> = []
     /// The sidebar under the pointer.
-    over: Option<Over> = .None
+    over: Over = Over {}
     /// What `sides` was made from, as `revision`.
     priv sides_revision: Option<(u64, u64)> = .None
 }

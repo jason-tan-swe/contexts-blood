@@ -18,6 +18,8 @@ pub enum Hand {
 /// The sidebar of one display.
 struct Side {
     display: bridge.DisplayId
+    /// Its upper edge, down from the top of the main display.
+    y: f32
     list: core.List
     rows: Vec<Row>
     /// The first row in sight, and how many are.
@@ -29,12 +31,23 @@ struct Side {
 
 /// The sidebar that the pointer is on, and what it does there.
 struct Over {
-    display: bridge.DisplayId
+    /// `.None` while it is on none of them.
+    display: Option<bridge.DisplayId> = .None
     row: Option<u64> = .None
-    pressed: Option<u64> = .None
+    pressed: Option<Pressed> = .None
     /// The part of a row that the wheel has turned.
     wheel: f32 = 0.0
     menu: Option<Menu> = .None
+}
+
+/// What the left button went down on.
+@derive(Copy, Eq)
+priv enum Pressed {
+    Item { target: core.Target }
+    /// Neither, such as a heading.
+    Beside
+    /// A line of the menu.
+    Line { at: u64 }
 }
 
 /// The menu of an item. It covers rows of the list, from `at` on. The item is in `row`.
@@ -52,14 +65,20 @@ priv const LINE: f32 = 2.0
 
 priv fn strip_width(look: core.Look) -> f32 { look.icon_size + 2.0 * SIDE_PAD }
 
-/// Where a sidebar is, with this many rows in the list and `more` below them for a menu. Only its width and its
-/// lower edge ever change under the pointer, so no row moves away from it.
-pub fn side_frame(look: core.Look, s: core.Sidebar, on: bridge.Display, rows: u64, more: u64, open: bool) -> Frame {
-    let line = row_height(look)
+/// The upper edge of a sidebar with this many rows, so that it is in the middle.
+priv fn side_top(look: core.Look, on: bridge.Display, rows: u64) -> f32 {
+    (on.y + (on.height - rows.to_f32() * row_height(look) - 2.0 * PANEL_PAD) / 2.0).round()
+}
+
+/// How many rows there is room for on the display from this upper edge on.
+priv fn rows_below(look: core.Look, on: bridge.Display, top: f32) -> u64 {
+    ((on.y + on.height - top - 2.0 * PANEL_PAD) / row_height(look)).to_u64()
+}
+
+/// Where a sidebar is, with this upper edge and this many rows.
+priv fn side_frame(look: core.Look, s: core.Sidebar, on: bridge.Display, top: f32, rows: u64, open: bool) -> Frame {
     let w = if open { std.num.min(s.width, on.width / 2.0).round() } else if s.show == .AtEdge { LINE } else { strip_width(look) }
-    let y = (on.y + (on.height - rows.to_f32() * line - 2.0 * PANEL_PAD) / 2.0).round()
-    let x = if s.edge == .Left { on.x } else { on.x + on.width - w }
-    Frame { x, y, w, h: ((rows + more).to_f32() * line + 2.0 * PANEL_PAD).round() }
+    Frame { x: if s.edge == .Left { on.x } else { on.x + on.width - w }, y: top, w, h: (rows.to_f32() * row_height(look) + 2.0 * PANEL_PAD).round() }
 }
 
 /// Brings the sidebars in line with what is open.
@@ -67,33 +86,48 @@ fn Model.follow_sides(mut m: Model) {
     let s = m.engine.settings.sidebar
     if s.show == .Off {
         m.sides.clear()
-        m.over = .None
+        m.over = Over {}
         return
     }
+    if m.over.menu is .Some(menu) && !m.engine.world.has(menu.target) { m.over.menu = .None }
+    let look = m.engine.settings.look
     let sides: Vec<Side> = []
     for d in m.engine.world.displays {
+        let full = s.hide_in_full_screen && full_screen(m.engine.world, d.id)
+        let before = m.sides.find_index { x => x.display == d.id }
+        if before is .Some(i) && m.has_menu(d.id) {
+            // Nothing may move while the user reads a menu.
+            sides.push(Side { hidden: full, ..m.sides[i].clone() })
+            continue
+        }
         let list = m.engine.world.list(s.list, .Some(d.id))
         let all = rows(list)
-        let count = std.num.min(all.len(), rows_that_fit(m.engine.settings.look, .Some(d)))
-        let before = match m.sides.find_index({ x => x.display == d.id }) { .Some(i) => m.sides[i].top, .None => 0 }
+        let count = std.num.min(all.len(), rows_that_fit(look, .Some(d)))
+        let y = side_top(look, d, count)
+        let top: u64 = 0
+        if before is .Some(i) {
+            top = m.sides[i].top
+            if m.is_over(d.id) && m.sides[i].y >= d.y && m.sides[i].y < d.y + d.height {
+                // Its upper edge stays, so that a row that comes or goes only moves those after it.
+                y = m.sides[i].y
+                count = std.num.min(count, rows_below(look, d, y))
+            }
+        }
         // Under the pointer nothing scrolls by itself. Otherwise the item that the user is in stays in sight.
-        let top = if m.is_over(d.id) { std.num.min(before, all.len() - count) } else { scrolled(all, count, before, list.current ?? 0) }
-        let hidden = count == 0 || s.hide_in_full_screen && full_screen(m.engine.world, d.id)
-        sides.push(Side { display: d.id, list, rows: all, top, count, hidden })
+        top = if m.is_over(d.id) { std.num.min(top, all.len() - count) } else { scrolled(all, count, top, list.current ?? 0) }
+        sides.push(Side { display: d.id, y, list, rows: all, top, count, hidden: count == 0 || full })
     }
     m.sides = sides
-    if m.over is .Some(o) {
-        let gone = match m.side(o.display) { .Some(x) => x.hidden, .None => true }
-        let menu_gone = match o.menu { .Some(menu) => !m.engine.world.has(menu.target), .None => false }
-        if gone { m.over = .None } else if menu_gone && std.mem.take(mut m.over) is .Some(known) { m.over = .Some(Over { menu: .None, ..known }) }
-    }
+    if m.over.display is .Some(d) && (match m.side(d) { .Some(x) => x.hidden, .None => true }) { m.over = Over {} }
 }
 
-fn Model.is_over(m: Model, d: bridge.DisplayId) -> bool { match m.over { .Some(o) => o.display == d, .None => false } }
+fn Model.has_menu(m: Model, d: bridge.DisplayId) -> bool { m.is_over(d) && m.over.menu.is_some() }
+
+fn Model.is_over(m: Model, d: bridge.DisplayId) -> bool { m.over.display == .Some(d) }
 
 /// Whether the pointer is known to be on this row of this sidebar.
 fn Model.at_row(m: Model, d: bridge.DisplayId, row: Option<u64>) -> bool {
-    match m.over { .Some(o) => o.display == d && o.row == row, .None => false }
+    m.is_over(d) && m.over.row == row
 }
 
 fn Model.side(m: Model, d: bridge.DisplayId) -> Option<view Side> {
@@ -106,45 +140,57 @@ fn Model.on_hand(mut m: Model, display: bridge.DisplayId, hand: Hand) needs { br
     if hand is .Left {
         // The pointer can be on the next display's before this one hears that it left.
         if !m.is_over(display) { return }
-        m.over = .None
+        m.over = Over {}
         m.follow_sides()
         return
     }
-    let o: Over = if m.is_over(display) && std.mem.take(mut m.over) is .Some(known) { known } else { Over { display } }
+    if !m.is_over(display) { m.over = Over { display: .Some(display) } }
+    let had_menu = m.over.menu.is_some()
     let action: Option<(core.Target, core.ItemAction)> = .None
     match hand {
-        .At { row } => o.row = row
+        .At { row } => m.over.row = row
         .Down { row } => {
-            o.row = row
-            o.pressed = row
+            m.over.row = row
+            m.over.pressed = .Some(m.under(display, row) ?? .Beside)
         }
-        .Up { row } => {
-            // Moving off the row before letting go is a change of mind.
-            if row is .Some(k) && o.pressed == row {
-                action = match o.menu {
-                    .Some(menu) => if menu.covers(k) { .Some((menu.target, menu.lines[k - menu.at].0)) } else { .None }
-                    .None => match m.item_of(display, k) { .Some(item) => .Some((item.target, .Switch)), .None => .None }
+        // Without a press that it belongs to, it is what follows Control with a click.
+        .Up { row } => if m.over.pressed is .Some(pressed) {
+            // Moving off before letting go is a change of mind.
+            if m.under(display, row) == .Some(pressed) {
+                action = match pressed {
+                    .Item { target } => .Some((target, .Switch))
+                    .Line { at } => if m.over.menu is .Some(menu) { .Some((menu.target, menu.lines[at].0)) } else { .None }
+                    .Beside => .None
                 }
-                o.menu = .None
             }
-            o.pressed = .None
+            // A click anywhere closes the menu.
+            m.over.menu = .None
+            m.over.pressed = .None
         }
         .Menu { row } => {
-            o.row = row
-            o.pressed = .None
+            m.over.row = row
+            m.over.pressed = .None
             // Rows under an open menu can't be seen.
-            let covered = match (o.menu, row) { (.Some(menu), .Some(k)) => menu.covers(k), _ => false }
-            o.menu = match row { .Some(k) if !covered => m.menu_for(display, k), _ => .None }
+            let covered = m.under(display, row) is .Some(.Line { .. })
+            m.over.menu = if !covered && row is .Some(k) { m.menu_for(display, k) } else { .None }
         }
-        .Turn { rows } => if o.menu is .None {
-            o.wheel += rows
-            let whole = o.wheel.trunc()
-            o.wheel -= whole
+        .Turn { rows } => if m.over.menu is .None {
+            m.over.wheel += rows
+            let whole = m.over.wheel.trunc()
+            m.over.wheel -= whole
             m.turn(display, whole.to_i64())
         }
         .Left => {}
     }
-    m.over = .Some(o)
+    let row = m.over.row
+    if had_menu && !m.has_menu(display) {
+        m.follow_sides()
+        // Without the menu, the sidebar can end above the pointer.
+        if row is .Some(k) && m.side(display) is .Some(x) && k >= x.count {
+            m.over = Over {}
+            m.follow_sides()
+        }
+    }
     if action is .Some(a) { m.step(.On { target: a.0, action: a.1 }) }
 }
 
@@ -153,6 +199,13 @@ priv fn Model.turn(mut m: Model, display: bridge.DisplayId, by: i64) {
     let .Some(i) = m.sides.find_index { x => x.display == display } else { return }
     let last = (m.sides[i].rows.len() - m.sides[i].count).to_i64()
     m.sides[i].top = std.num.clamp(m.sides[i].top.to_i64() + std.num.clamp(by, 0 - last, last), 0, last).to_u64()
+}
+
+/// What the button is over.
+priv fn Model.under(m: Model, display: bridge.DisplayId, row: Option<u64>) -> Option<Pressed> {
+    let k = row?
+    if m.over.menu is .Some(x) { return if x.covers(k) { .Some(.Line { at: k - x.at }) } else { .None } }
+    .Some(.Item { target: m.item_of(display, k)?.target })
 }
 
 /// The item in this row, counted from the first in sight.
@@ -173,15 +226,15 @@ priv fn Model.menu_for(m: Model, display: bridge.DisplayId, row: u64) -> Option<
     }
     lines.push((.Hide, "${if a.app.hidden { "Show" } else { "Hide" }} $name"))
     lines.push((.Quit, "Quit $name"))
-    lines.push((.Ignore, "Don't list $name"))
+    // Without any app, there would be no sidebar left to undo it in.
+    let others = m.side(display)?.list.items.find_index { x => x.app != item.app }
+    if others.is_some() { lines.push((.Ignore, "Don't list $name")) }
     if !m.engine.world.ignored.is_empty() { lines.push((.ListIgnored, "List all apps again")) }
     lines.push((.Pause, "${if m.engine.paused_in(item.app) { "Resume" } else { "Pause" }} shortcuts in $name"))
     // Below the item, or above it where the display ends too soon.
     let place = display_of(m.engine.world, display)?
     let side = m.side(display)?
-    let look = m.engine.settings.look
-    let top = side_frame(look, m.engine.settings.sidebar, place, side.count, 0, true).y
-    let room = ((place.y + place.height - top - 2.0 * PANEL_PAD) / row_height(look)).to_u64()
+    let room = rows_below(m.engine.settings.look, place, side.y)
     let count = lines.len()
     let at = if row + 1 + count <= room { row + 1 } else if row >= count { row - count } else { room - std.num.min(room, count) }
     .Some(Menu { target: item.target, row, at, lines })
@@ -193,12 +246,9 @@ fn Model.shell_sides(m: Model, mut sh: ui.app.Shell<Win, Msg>) {
     let look = m.engine.settings.look
     for side in m.sides {
         let .Some(place) = display_of(m.engine.world, side.display) else { continue }
-        let more: u64 = 0
-        if m.over is .Some(o) && o.display == side.display && o.menu is .Some(menu) {
-            let end = menu.at + menu.lines.len()
-            if end > side.count { more = end - side.count }
-        }
-        let f = side_frame(look, s, place, side.count, more, m.is_over(side.display))
+        let end = side.count
+        if m.is_over(side.display) && m.over.menu is .Some(menu) { end = std.num.max(end, menu.at + menu.lines.len()) }
+        let f = side_frame(look, s, place, side.y, end, m.is_over(side.display))
         sh.window_with(.Side { display: side.display }, "Sidebar", ui.app.WindowSpec {
             kind: .FloatingPanel { size: ui.app.Size.new(f.w, f.h), origin: .Some(mac_origin(m.engine.world, f)), focus: .NoKey, visible: !side.hidden }
             theme: ui_theme(look.theme)

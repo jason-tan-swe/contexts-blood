@@ -9,7 +9,7 @@ mkdir -p build
 blood pkg fetch
 
 blood check
-blood lint app bridge core mac probe stage
+blood lint app bridge core mac probe stage stage.windows
 blood test
 # The event queue is shared between threads, so it also runs under the race and memory checkers.
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"

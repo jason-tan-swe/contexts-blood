@@ -300,6 +300,7 @@ test "an ignored app is in no list until all are listed again" {
         s.right_click(LEFT, 10.0, row(2))
         assert s.on(LEFT)[7] == "* Don't list Safari"
         s.click(LEFT, 10.0, row(7))
+        s.point(LEFT, 10.0, row(0))
         assert s.on(LEFT) == ["Desktop 1", "* Inbox", "Desktop 2", "Shell"]
         s.command_tab()
         assert s.panel() == ["Inbox | Mail", "> Shell | Terminal"]
@@ -311,6 +312,7 @@ test "an ignored app is in no list until all are listed again" {
         s.right_click(LEFT, 10.0, row(1))
         assert s.on(LEFT)[7] == "* List all apps again"
         s.click(LEFT, 10.0, row(7))
+        s.point(LEFT, 10.0, row(0))
         assert s.on(LEFT).len() == 6 && orders() == []
     }
 }
@@ -411,5 +413,121 @@ test "a click in the sidebar closes a list that is held open" {
         assert s.panel() == [] && orders() == [bridge.Command.RaiseWindow { window: ids[0] }]
         s.let_go()
         assert orders().len() == 1
+    }
+}
+
+test "a click is for the item that the button went down on" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = two_spaces()
+        let s = Stage.open(core.Settings.default())
+        s.point(LEFT, 10.0, row(2))
+        s.button(LEFT, true, 10.0, row(2))
+        bridge.Mac.FakeControl.close_window(ids[2])
+        s.turn()
+        assert s.on(LEFT)[2] == "> Trains"
+        s.button(LEFT, false, 10.0, row(2))
+        assert orders() == []
+    }
+}
+
+test "what is above a window that closes doesn't move, and nothing does while a menu is open" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = two_spaces()
+        let s = Stage.open(core.Settings.default())
+        s.point(LEFT, 10.0, row(5))
+        s.right_click(LEFT, 10.0, row(5))
+        let before = s.on(LEFT)
+        assert before[5] == "> Shell" && before[6] == "* Close window"
+        bridge.Mac.FakeControl.quit_app(bridge.AppId { pid: 102 })
+        s.turn()
+        // The rows of what is gone are empty until then.
+        let after = s.on(LEFT)
+        assert after[after.len() - 7..] == before[5..]
+        s.point(LEFT, 10.0, row(6))
+        s.click(LEFT, 10.0, row(6))
+        assert orders() == [bridge.Command.CloseWindow { window: ids[0] }]
+        // The menu was longer than the list is now, so the pointer is outside.
+        assert s.frame(LEFT) == [0.0, 388.0, 36.0, 124.0]
+        s.point(LEFT, 10.0, row(1))
+        let top = s.frame(LEFT)[1] + s.frame(LEFT)[3]
+        let _ = open_windows([("Notes", "Shopping"), ("Notes", "Ideas")])
+        s.turn()
+        assert s.frame(LEFT)[1] + s.frame(LEFT)[3] == top && s.on(LEFT)[1] == "> Inbox"
+        s.leave(LEFT)
+        assert s.frame(LEFT)[1] + s.frame(LEFT)[3] > top
+    }
+}
+
+test "the only app that is listed can't be left out" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Notes", "Ideas"), ("Notes", "Shopping")])
+        let s = Stage.open(core.Settings.default())
+        s.right_click(LEFT, 10.0, row(1))
+        for line in s.on(LEFT) { assert !line.contains("list") }
+    }
+}
+
+test "a menu lengthens only the sidebar that it is in, and each has as many rows as its display holds" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        let _ = open_windows(numbered(3))
+        let s = Stage.open(core.Settings.default())
+        s.right_click(SECOND, 10.0, row(3))
+        assert s.on(SECOND).len() == 9 && s.frame(LEFT)[3] == 4.0 * ROW + 12.0
+        s.leave(SECOND)
+        let _ = open_windows(numbered(97))
+        s.turn()
+        assert s.icons(LEFT).len() == 27 && s.icons(SECOND).len() == 34
+    }
+}
+
+test "a long list that gets shorter under the pointer stays inside its rows" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let ids = open_windows(numbered(60))
+        let settings = core.Settings.default()
+        settings.sidebar.list.group = .None
+        settings.sidebar.list.sort = .Recent
+        let s = Stage.open(move settings)
+        s.point(LEFT, 10.0, row(3))
+        s.wheel(LEFT, 100)
+        assert s.on(LEFT)[27] == "Note 60"
+        // Under a menu the list doesn't scroll, and the right button on it closes it.
+        s.right_click(LEFT, 10.0, row(3))
+        let menu = s.on(LEFT)
+        s.wheel(LEFT, -5)
+        assert s.on(LEFT) == menu
+        s.right_click(LEFT, 10.0, row(5))
+        assert s.on(LEFT)[27] == "Note 60" && s.on(LEFT)[5] == "> Note 38"
+        for i in 0u64..40 { bridge.Mac.FakeControl.close_window(ids[i]) }
+        s.turn()
+        assert s.on(LEFT).len() == 20 && s.on(LEFT)[3] == "Note 4"
+        // Below the last row there is nothing to click.
+        s.click(LEFT, 10.0, row(19) + ROW * 0.6)
+        assert orders() == []
+    }
+}
+
+test "on a small display the sidebar is no wider than half of it, and a menu still fits" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let small = bridge.Display { width: 400.0, height: 300.0, ..MAIN_DISPLAY }
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: small })
+        let _ = open_windows([("Mail", "Inbox"), ("Notes", "Ideas"), ("Notes", "Shopping")])
+        let settings = core.Settings.default()
+        settings.sidebar.list.group = .None
+        let s = Stage.open(move settings)
+        s.right_click(LEFT, 10.0, row(2))
+        let f = s.frame(LEFT)
+        assert f[2] == 200.0 && f[1] >= 0.0
+        assert s.on(LEFT)[s.on(LEFT).len() - 1].contains("Pause shortcuts")
+        // Off while the pointer is on it.
+        let off = core.Settings.default()
+        off.sidebar.show = .Off
+        s.use_settings(move off)
+        assert s.at(LEFT) is .None
+        s.use_settings(core.Settings.default())
+        assert s.frame(LEFT)[2] == 36.0
     }
 }

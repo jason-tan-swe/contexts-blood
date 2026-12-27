@@ -78,15 +78,15 @@ fn Model.draw_side(m: Model, display: bridge.DisplayId, mut v: ui.View<Msg>) {
 
 priv fn Model.draw_side_rows(m: Model, display: bridge.DisplayId, st: SideStyles, mut v: ui.View<Msg>) {
     let .Some(side) = m.side(display) else { return }
-    let menu: Option<view Menu> = match m.over { .Some(o) if o.display == display => match o.menu { .Some(x) => .Some(x), .None => .None }, _ => .None }
-    let under: Option<u64> = match m.over { .Some(o) if o.display == display => o.row, _ => .None }
+    let menu: Option<view Menu> = match m.over.menu { .Some(x) if m.is_over(display) => .Some(x), _ => .None }
+    let under: Option<u64> = if m.is_over(display) { m.over.row } else { .None }
     let end = match menu { .Some(x) => std.num.max(side.count, x.at + x.lines.len()), .None => side.count }
     for k in 0..end {
         if menu is .Some(x) && x.covers(k) {
             draw_menu_line(k, x.lines[k - x.at].1, under == .Some(k), st, mut v)
             continue
         }
-        if k >= side.count { break }
+        if k >= side.count { continue }
         match side.rows[side.top + k] {
             .Heading { group } => draw_side_heading(k, heading(m.engine.world, side.list.groups[group].of), st, mut v)
             .Item { index } => {
