@@ -24,7 +24,7 @@ done
 rm -rf "$root/pkg"
 mkdir "$root/pkg"
 cp -R "$tmp/pkg/ui" "$tmp/pkg/abi" "$root/pkg/"
-for p in "$root"/tools/ui-patches/*.patch; do patch -d "$root" -p1 < "$p"; done
+for p in "$root"/tools/ui-patches/*.patch; do patch --no-backup-if-mismatch -d "$root" -p1 < "$p"; done
 cp "$tmp/LICENSE" "$root/pkg/LICENSE"
 cp "$tmp/THIRD-PARTY-NOTICES.md" "$root/pkg/THIRD-PARTY-NOTICES.md"
 printf 'repository https://github.com/anomalyco/blood\ntag %s\ncommit %s\n' \

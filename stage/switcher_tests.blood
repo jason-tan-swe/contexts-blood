@@ -571,3 +571,19 @@ test "with no switcher or no window there is nothing to show" {
         for w in s.windows { assert w.size().w >= 16.0 && w.size().h >= 16.0 }
     }
 }
+
+test "under a Space's heading, rows still name their app" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let here = bridge.SpaceId { number: 5 }
+        bridge.Mac.FakeControl.emit(.SpaceUpdated { space: bridge.Space { id: here, display: MAIN_DISPLAY.id, index: 1, visible: true, fullscreen: false } })
+        let ids = open_windows([("Safari", "News"), ("Mail", "Inbox")])
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { id: ids[0], app: bridge.AppId { pid: 101 }, title: "News", space: .Some(here) } })
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { id: ids[1], app: bridge.AppId { pid: 102 }, title: "Inbox", space: .Some(here) } })
+        let settings = core.Settings.default()
+        settings.switchers[0].list.group = .Space
+        let s = Stage.open(move settings)
+        s.command_tab()
+        assert s.panel() == ["Desktop 1", "Inbox | Mail", "> News | Safari"]
+    }
+}

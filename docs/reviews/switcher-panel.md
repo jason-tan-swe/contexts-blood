@@ -43,3 +43,12 @@ These minor ones were fixed:
   displays of equal size.
 - With a heading for each app, the rows no longer repeat the app's name.
 - `docs/architecture.md` says that a logout ends the app at once, so that N-04 doesn't count on more.
+
+## Round 3
+
+The same four, on commit `4456ecf`: all approved, no major finding. The hosted Macs built it and it connected. Before
+merging, a test was added that rows under a Space's heading still name their app, and the script that copies the UI
+package no longer leaves backup files behind.
+
+Left for A-02, on a real Mac: whether the panel shows as fast as planned, and whether macOS reports the frame of a
+scaled display in the same whole points as the window list.
