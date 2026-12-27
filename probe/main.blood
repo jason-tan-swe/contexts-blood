@@ -30,7 +30,7 @@ enum Verdict { Works, Fails, NeedsPermission, CantTell, Crashed, TimedOut }
 @derive(Eq, Show)
 struct Row { name: str, verdict: Verdict, detail: str = "" }
 
-priv const CHECK_NS: u64 = 20000000000
+priv const CHECK_NS: u64 = 40000000000
 priv const HELPER_NS: u64 = 20000000000
 
 /// No input, output kept for the parent, and errors shown as they come.

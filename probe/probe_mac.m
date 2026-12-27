@@ -267,7 +267,7 @@ static BOOL is_front(pid_t helper, NSNumber *window) {
 // The private way to raise one window. The private calls name the window and give it the keyboard, and
 // the Accessibility action moves it in front of the app's other windows. The detail gives what was in
 // front after each step.
-static BOOL raise(pid_t helper, id window, uint32_t number, NSMutableString *detail) {
+static BOOL bring_forward(pid_t helper, id window, uint32_t number, NSMutableString *detail) {
     CGError (*_SLPSSetFrontProcessWithOptions)(ProcessSerialNumber *, uint32_t, uint32_t) = find("_SLPSSetFrontProcessWithOptions");
     CGError (*SLPSPostEventRecordTo)(ProcessSerialNumber *, uint8_t *) = find("SLPSPostEventRecordTo");
     OSStatus (*GetProcessForPID)(pid_t, ProcessSerialNumber *) = find("GetProcessForPID");
@@ -323,7 +323,7 @@ static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
     uint32_t number = window_numbers(helper).lastObject.unsignedIntValue;
     id window = window_numbered(app_windows(helper), number);
     if (!window) return FAILS;
-    BOOL front = raise(helper, window, number, detail);
+    BOOL front = bring_forward(helper, window, number, detail);
     BOOL keyboard = wait_for(2, ^{ return (BOOL)(focused_window(helper) == number); });
     [detail appendFormat:@"Has the keyboard: %d", keyboard];
     return front && keyboard ? WORKS : FAILS;
@@ -424,7 +424,7 @@ static int32_t other_space(pid_t helper, NSMutableString *detail) {
     BOOL listed = window_numbered(app_windows(helper), b_number) != nil;
     id reached = window_numbered(windows_by_number(_AXUIElementCreateWithRemoteToken, helper), b_number);
     [detail appendFormat:@"on another Space %d, in the app's own list %d, reached by number %d. ", apart, listed, reached != nil];
-    BOOL raised = reached && raise(helper, reached, b_number, detail);
+    BOOL raised = reached && bring_forward(helper, reached, b_number, detail);
     AXUIElementSetAttributeValue((__bridge AXUIElementRef)a, CFSTR("AXFullScreen"), kCFBooleanFalse);
     BOOL back = wait_for(5, ^{ return [space_of(a_number) isEqual:space_of(b_number)]; });
     wait_for(1, ^{ return NO; });
