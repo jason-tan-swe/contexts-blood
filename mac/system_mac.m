@@ -394,8 +394,11 @@ void system_login_item(BOOL on, Finish finish) {
 // MARK: The input source
 
 // The one to go back to. macOS takes a moment to switch, and then an older switch can win over a newer one, so
-// going back is looked at again. The input source calls only work on the main thread, and so does this.
-static id input_source_before;
+// going back is looked at again before this is forgotten. The input source calls only work on the main thread, and
+// so does this.
+static id input_source_before, input_source_used;
+// Counts the switches, so that a look is only about the last one.
+static uint32_t input_source_switch;
 
 void system_input_source_back(void) {
     for (int looks = 0; looks < 8 && NSThread.isMainThread && input_source_before; looks++) {
@@ -404,6 +407,7 @@ void system_input_source_back(void) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.03, false);
     }
     input_source_before = nil;
+    input_source_switch++;
 }
 
 void system_input_source(NSString *identifier, Finish finish) {
@@ -414,17 +418,21 @@ void system_input_source(NSString *identifier, Finish finish) {
             wanted = sources.firstObject;
             if (!wanted) return finish(OutcomeCode_Unsupported);
             if (!input_source_before) input_source_before = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
+            input_source_used = wanted;
         } else {
             wanted = input_source_before;
-            input_source_before = nil;
             if (!wanted) return finish(OutcomeCode_Ok);
         }
+        uint32_t mine = ++input_source_switch;
         finish(TISSelectInputSource((__bridge TISInputSourceRef)wanted) == noErr ? OutcomeCode_Ok : OutcomeCode_Refused);
-        if (input_source_before) return;
+        if (identifier.length) return;
         on_hub_after(0.2, ^{
             on_main(^{
+                if (input_source_switch != mine) return;
+                // Anything else is a choice of the user or of macOS.
                 id now = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
-                if (!input_source_before && ![now isEqual:wanted]) TISSelectInputSource((__bridge TISInputSourceRef)wanted);
+                if ([now isEqual:input_source_used]) TISSelectInputSource((__bridge TISInputSourceRef)wanted);
+                input_source_before = nil;
             });
         });
     });

@@ -63,7 +63,8 @@ void filter_hold_scroll(ScrollFilter *filter, bool on, uint32_t fingers) {
         if (filter->hold == SCROLL_FREE) filter->app_waits = true;
         if (filter->hold != SCROLL_HELD) {
             filter->dropped_begin = filter->hold == SCROLL_RESUMING;
-            filter->over = false;
+            // Lets go to where it was, unless new fingers begin to scroll in between.
+            filter->over = filter->hold == SCROLL_ENDING;
         }
         filter->hold = SCROLL_HELD;
     } else if (!on && filter->hold == SCROLL_HELD) {

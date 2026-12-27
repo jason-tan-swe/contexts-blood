@@ -90,3 +90,16 @@ The trial now also has a window on every Space, a minimize during a raise, and a
 
 Turned down: a window that one search missed and that is minimized when its Space shows turns up only at its app's next
 report. Searching for it at every change of Spaces is what round 3 took out.
+
+## Round 5: approved
+
+Four new checkers with the same models, on commit `4d360c7`, for what had changed since round 4. None had a major finding.
+A run on macOS 27 then showed one of their minor ones for real: a raise to another Space could be called done while the old
+Space was still in front, because the window already had the keyboard. A raise now waits longer after its last push, and
+the window itself has to be on the screen. Also fixed: going back to the old input source could be lost when it was used
+again at once or when the app stopped just then, it could undo a choice made in the same moment, and momentum could reach
+an app after two holds in a row. The trial now also has a minimize of another window during a raise, and a time limit
+that tells a dialog's refusal from giving up.
+
+Not covered by the trial: Split View, because no program can set it up on a hosted Mac. It is on the list for the
+owner's Mac.

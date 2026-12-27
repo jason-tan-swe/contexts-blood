@@ -421,9 +421,12 @@ fn raising(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let asked = until(mut w, 2000, { x => x.focused == .Some(dialog) })
     if asked {
         let _ = Trial.pretend(NEVER)
+        let asked_at = Trial.now_ns()
         let stuck = send(mut w, .RaiseWindow { window: two })
+        // Sooner than a raise gives up anyway.
+        let waited = (Trial.now_ns() - asked_at) / 1000000
         let _ = Trial.pretend(NOTHING)
-        note(mut w, "a raise that can't get past the dialog says so", unless(stuck == .Some(.Refused) && w.focused == .Some(dialog), "$stuck, focus ${w.focused}, the dialog is $dialog"))
+        note(mut w, "a raise that can't get past the dialog says so", unless(stuck == .Some(.Refused) && w.focused == .Some(dialog) && waited < 1500, "$stuck after $waited ms, focus ${w.focused}, the dialog is $dialog"))
     } else {
         note(mut w, "a raise that can't get past the dialog says so", "the dialog has no keyboard: ${w.focused}, the dialog is $dialog")
     }
@@ -518,6 +521,17 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
     note(mut w, "a raise doesn't undo a minimize that comes after it", unless(given_up && down && still, "ended $given_up, minimized $down, and still $still"))
     let _ = send(mut w, .MinimizeWindow { window: one, on: false })
     let _ = is_minimized(mut w, pid, "One", false)
+    let _ = send(mut w, .MinimizeWindow { window: second, on: false })
+    let _ = is_minimized(mut w, other, "Other", false)
+    leave(mut w)
+    let _ = Trial.pretend(LATE)
+    let kept = bridge.Mac.send(.RaiseWindow { window: one }).number
+    wait(mut w, 100)
+    let _ = send(mut w, .MinimizeWindow { window: second, on: true })
+    let came = until(mut w, 4000, { x => x.done.contains(kept) })
+    let _ = Trial.pretend(NOTHING)
+    let _ = until(mut w, 1000, { x => x.focused == .Some(one) })
+    note(mut w, "minimizing another window doesn't end a raise", unless(came && is_front(w, one), "${w.done.lookup(kept)}, wanted $one, focus ${w.focused}, in front ${Trial.front_window()}"))
     leave(mut w)
     let _ = Trial.pretend(NEVER)
     let refused = send(mut w, .RaiseWindow { window: one })
@@ -881,7 +895,11 @@ fn system(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let german = send(mut w, .UseInputSource { id: "com.apple.keylayout.German" })
     let uses = Trial.types_german()
     let back = send(mut w, .UseInputSource { id: "" })
+    wait(mut w, 500)
     note(mut w, "an input source that is, and back", unless(is_ok(german) && uses && is_ok(back) && !Trial.types_german(), "$german $uses $back ${Trial.types_german()}"))
+    for id in ["com.apple.keylayout.German", "", "com.apple.keylayout.German", ""] { let _ = send(mut w, .UseInputSource { id: id.clone() }) }
+    wait(mut w, 500)
+    note(mut w, "back to the first one also after two quick uses", unless(!Trial.types_german(), "still German"))
 
     // The first page's title depends on the macOS version.
     for (page, title) in [(bridge.SettingsPage.Permission, ""), (bridge.SettingsPage.KeyboardShortcuts, "Keyboard")] {

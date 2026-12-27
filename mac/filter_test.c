@@ -157,6 +157,12 @@ static void scrolling_stays_away_until_the_gesture_is_over(void) {
     CHECK(!ends(&filter));
     filter_lifted(&filter);
     CHECK(begins(&filter) && ends(&filter));
+    // Nor does letting go of that next hold set free what is left of the last one.
+    filter_hold_scroll(&filter, true, 2);
+    filter_lifted(&filter);
+    filter_hold_scroll(&filter, true, 2);
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(!scrolls(&filter) && begins(&filter) && ends(&filter));
     // Nothing of a scroll that starts while it is held gets through.
     filter_hold_scroll(&filter, true, 2);
     CHECK(!rests(&filter) && !begins(&filter) && !scrolls(&filter) && !ends(&filter) && !scrolls(&filter));

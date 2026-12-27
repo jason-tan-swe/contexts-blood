@@ -803,7 +803,7 @@ static AXError push(App *app, id element, CGWindowID number, BOOL first, BOOL (^
     return raised;
 }
 
-// Whether the window is in front of every other window that the core knows, or only of those of other apps.
+// Whether the window shows in front of every other window that the core knows, or only of those of other apps.
 static BOOL in_front(CGWindowID number, App *app, BOOL of_others) {
     NSArray *windows = screen_windows(kCGWindowListOptionOnScreenOnly);
     __block BOOL first = NO;
@@ -812,8 +812,8 @@ static BOOL in_front(CGWindowID number, App *app, BOOL of_others) {
             CGWindowID each = [window[(id)kCGWindowNumber] unsignedIntValue];
             // Panels and the like float above, and don't count.
             App *owner = each == number ? app : [window[(id)kCGWindowLayer] intValue] == 0 ? app_with(each) : nil;
-            first = each == number || (of_others && owner == app);
-            if (owner) break;
+            first = each == number;
+            if (first || (owner && !(of_others && owner == app))) break;
         }
     });
     return first;
@@ -849,13 +849,15 @@ static OutcomeCode raise_until_front(App *app, id element, CGWindowID number, BO
             raised = push(app, element, number, pushes == 0, over);
             if (raised == kAXErrorInvalidUIElement) return OutcomeCode_Gone;
             pushes++;
+            with_keyboard = 0;
         }
         if (![copy(app->element, kAXFrontmostAttribute, NULL) boolValue]) continue;
         id focused = focused_window(app->element, NULL);
         BOOL has_keyboard = number_of(focused) == number;
         with_keyboard = has_keyboard ? with_keyboard + 1 : 0;
-        // An app may keep a window of its own in front of the one that has the keyboard. Pushing once more tells.
-        if (has_keyboard && in_front(number, app, pushes > 1 && with_keyboard >= 5)) return OutcomeCode_Ok;
+        // An app may keep a window of its own in front of the one that has the keyboard. It counts when another push
+        // hasn't changed that for longer than a change of Spaces takes.
+        if (has_keyboard && in_front(number, app, pushes > 1 && with_keyboard >= 20)) return OutcomeCode_Ok;
         // The app is in front and lets nobody past a dialog of its own.
         behind_dialog = focused && !has_keyboard && [copy(focused, kAXModalAttribute, NULL) boolValue] ? behind_dialog + 1 : 0;
         if (behind_dialog >= 5) return OutcomeCode_Refused;
