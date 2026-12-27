@@ -104,23 +104,20 @@ login keychain. macOS remembers the permission by it, so a rebuild keeps the per
 
 ## What the trial checked
 
-| | macOS 15 | macOS 26 |
-|---|---|---|
-| Checks that work | 131 of 131 | 131 of 131 |
-| Raise another window of the same app | 91 ms | 49 ms |
-| Raise a back window of another app | 90 ms | 276 ms |
-| The same without the private calls | 155 ms | 105 ms |
-| Raise a window on another Space | 466 ms | 491 ms |
-| Raise a minimized window | 587 ms | 600 ms |
-| Scan while one app hangs | 838 ms | 837 ms |
-| Command-Tab back after a request to stop | 87 ms | 72 ms |
-| after a crash | 57 ms | 53 ms |
-| after a forced stop | 55 ms | 86 ms |
+| | macOS 15 | macOS 26 | macOS 27 |
+|---|---|---|---|
+| Checks that work | 131 of 131 | 131 of 131 | 131 of 131 |
+| Raise another window of the same app | 91 ms | 49 ms | 129 ms |
+| Raise a back window of another app | 90 ms | 276 ms | 209 ms |
+| The same without the private calls | 155 ms | 105 ms | 115 ms |
+| Raise a window on another Space | 466 ms | 491 ms | 508 ms |
+| Raise a minimized window | 587 ms | 600 ms | 624 ms |
+| Scan while one app hangs | 838 ms | 837 ms | 823 ms |
+| Command-Tab back after a request to stop | 87 ms | 72 ms | 0 ms |
+| after a crash | 57 ms | 53 ms | 44 ms |
+| after a forced stop | 55 ms | 86 ms | 95 ms |
 
 The times are from GitHub's hosted Macs, which are slower than a real one, and no two runs agree.
-
-On macOS 27, all 121 checks of an earlier version worked. A later run found one fault, a raise to another Space that was
-called done too soon. It is fixed, and the run that confirms it there is still to come.
 
 ## What needs the owner's Mac
 
