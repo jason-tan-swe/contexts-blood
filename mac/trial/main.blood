@@ -411,8 +411,11 @@ fn raising(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let start = Trial.now_ns()
     let behind = send(mut w, .RaiseWindow { window: two })
     let ms = (Trial.now_ns() - start) / 1000000
-    let ask = until(mut w, 1000, { x => x.focused == .Some(number(x, pid, "Ask")) })
-    note(mut w, "raising a window behind a modal dialog brings the dialog, and says so ($ms ms)", unless(asks && behind == .Some(.Refused) && ask && ms < 2000, "listed $asks, $behind ${w.focused}"))
+    wait(mut w, 500)
+    // Which of the two macOS lets have the keyboard is up to it. The answer has to agree.
+    let dialog = number(w, pid, "Ask")
+    let right = if is_ok(behind) { is_front(w, two) } else { behind == .Some(.Refused) && w.focused == .Some(dialog) }
+    note(mut w, "raising a window behind a modal dialog says what came of it ($ms ms)", unless(asks && right && ms < 2000, "listed $asks, $behind, focus ${w.focused}, in front ${Trial.front_window()}, wanted $two, the dialog is $dialog"))
     say(pid, "unmodal Ask")
     let _ = until(mut w, 3000, { x => only(x, pid, "One, Two") })
 
