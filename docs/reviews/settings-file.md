@@ -49,3 +49,8 @@ permission came while the window of `--key-names` was open, the window stopped w
 keys again. Small ones that are fixed as well: a file whose folder goes away and comes back twice doesn't bring back
 the defaults; the keys for new modifiers are claimed before the old ones are let go; a gesture that names a switcher
 adds nothing when the switchers can't be read; the window says that the mouse closes it; tests for all of these.
+
+## Round 4
+
+Commit `4bbb548`, a short round on those fixes: all four approved, no major finding. Fixed before merging: a test for the
+order in which keys are claimed, and one more case of a gesture whose switchers can't be read.

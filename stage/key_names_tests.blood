@@ -98,6 +98,11 @@ test "the window names what is pressed as soon as it has the keyboard" {
         bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, time_ns: 0 })
         s.send(.Wake)
         assert claimed(0, false) == 128 && claimed(bridge.LEFT_COMMAND, true) == 128
+        // The new ones came first.
+        let sent = bridge.Mac.FakeControl.sent()
+        let taken = sent.find_index { c => if c is .ClaimKeys { held, .. } { held.bits == bridge.LEFT_COMMAND } else { false } }
+        let let_go = sent.find_index { c => if c is .ClaimKeys { on, .. } { !on } else { false } }
+        assert (taken ?? 9999) < (let_go ?? 0)
         s.claimed_key(48, bridge.LEFT_COMMAND)
         s.claimed_key(105, 0)
         // Held down, it comes again and is still one press.

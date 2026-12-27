@@ -75,6 +75,7 @@ priv fn Reader.settings(mut r: Reader, move root: Node, mut s: Settings) {
 priv fn Reader.switcher(mut r: Reader, move t: Node, mut all: Vec<Switcher>) {
     if t.kind != .Table {
         r.wrong(t, "a switcher starts with a line [[switcher]]")
+        r.no_switchers = true
         return
     }
     let s = Switcher { name: "", shortcuts: [] }

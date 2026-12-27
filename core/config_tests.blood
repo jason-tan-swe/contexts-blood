@@ -162,6 +162,7 @@ test "a mistake is told with its line" {
     assert wrong("[switcher]\nname = \"a\"\n[gesture]\nswitcher = \"a\"") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("[switcher]\nname = \"a\"") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("switcher = \"x\"\n[search]\nshortcuts = [\"command+tab\"]") == ["1: a switcher starts with a line [[switcher]]"]
+    assert wrong("switcher = [1]\n[gesture]\nswitcher = \"a\"") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("switcher = [1]") == ["1: a switcher starts with a line [[switcher]]"]
 }
 
