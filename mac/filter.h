@@ -84,7 +84,9 @@ typedef struct {
 // Takes in one report of the trackpad, which has every finger on it, and tells what changed.
 void filter_touches(Fingers *fingers, const Touch *touches, uint32_t count, void (*tell)(TouchCode phase, const Finger *finger, void *context), void *context);
 
-// How often macOS cut a watch off within a while.
+enum { REST_SECONDS = 10 };
+
+// How often macOS cut a watch off since a time, for REST_SECONDS after it.
 typedef struct { uint64_t since; uint32_t count; } CutOffs;
 
 // Counts one, and says whether to start the watch again. One that is cut off over and over is slow or forbidden,

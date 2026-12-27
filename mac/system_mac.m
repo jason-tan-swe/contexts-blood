@@ -67,6 +67,7 @@ static void tell_shortcuts(void) {
 }
 
 static BOOL start_guard(void);
+static void give_back(void);
 
 // If the guard is gone, its answers end too, and that ends the request.
 static void order(Request *request) { dprintf(to_guard, "%d %d\n", hotkeys[request->shortcut], request->on); }
@@ -106,6 +107,8 @@ static void take_answer(const char *line) {
     found[@(request->shortcut)] = @(was_on);
     tell_shortcut(request->shortcut, NO);
     request->finish(!is_on == !request->on ? OutcomeCode_Ok : OutcomeCode_Refused);
+    // The permission went while the guard was busy.
+    if (!permission_granted() && !is_on && was_on) give_back();
 }
 
 static void read_answers(void) {
@@ -176,7 +179,8 @@ void system_shortcut(ShortcutCode shortcut, BOOL on, Finish finish) {
     // Without a guard nothing would put it back, so it stays as it is.
     if (!start_guard()) return finish(OutcomeCode_Unsupported);
     // Without the permission the app can't switch to anything, so macOS has to.
-    if (!on && !permission_granted()) return finish(OutcomeCode_Refused);
+    BOOL was_off = found[@(shortcut)] && !found[@(shortcut)].boolValue;
+    if (!on && !was_off && !permission_granted()) return finish(OutcomeCode_Refused);
     Request *request = [Request new];
     request->shortcut = shortcut;
     request->on = on;
@@ -459,6 +463,8 @@ void system_look(void) {
     permission_check();
     secure_input_check();
     badges_look();
+    // The user may have been in System Settings.
+    if (hotkeys_work()) tell_shortcuts();
 }
 
 void system_scan(void) {

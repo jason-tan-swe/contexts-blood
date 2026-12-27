@@ -89,8 +89,12 @@ forced "$guard_pid" "$app_pid"
 expect "1 64" "both were killed"
 "$guard" --restore; expect "" "the restore command"
 
-fresh; start '1 0\n2 0\n'
+fresh; touch "$HOME/off/60"; start '1 0\n2 0\n60 1\n'
 expect "1 2" "before both are killed again"
+forced "$guard_pid" "$app_pid"
+"$guard" --restore; expect "60" "what was off is off again"
+fresh; start '1 0\n2 0\n'
+expect "1 2" "before both are killed once more"
 forced "$guard_pid" "$app_pid"
 start '27 0\n'; expect "27" "the next start"
 # While the app runs, the command works too, and a second guard changes nothing.

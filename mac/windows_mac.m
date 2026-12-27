@@ -155,6 +155,7 @@ static void search(App *app, NSMutableSet<NSNumber *> *wanted, Reading *reading)
 }
 
 static void hear(pid_t pid, CGWindowID number, NSString *what);
+static void tell_focus(void);
 
 static void heard(AXObserverRef observer, AXUIElementRef element, CFStringRef name, void *number) {
     (void)observer;
@@ -223,7 +224,7 @@ static Reading *read_app(App *app, NSDictionary<NSNumber *, id> *known, NSMutabl
     reading->closed = [NSMutableArray array];
     reading->not_found = [NSMutableArray array];
     reading->searched = [NSMutableSet set];
-    NSTimeInterval start = uptime();
+    __block NSTimeInterval start = uptime();
     Reading *(^failed)(AXError) = ^(AXError error) {
         if (error == kAXErrorAPIDisabled) reading->answer = FORBIDDEN;
         // An app that is still starting fails at once. One that hangs takes all the time there is.
@@ -251,11 +252,20 @@ static Reading *read_app(App *app, NSDictionary<NSNumber *, id> *known, NSMutabl
         if (window && window->number == number.unsignedIntValue) [reading->unlisted addObject:window];
         else [error == kAXErrorInvalidUIElement ? reading->closed : reading->changed addObject:number];
     }
-    // Before the search, which takes a while.
+    // This doesn't wait for the search, which takes a while.
     reading->focused = number_of(focused_window(app->element, &error));
     if (error == kAXErrorCannotComplete) return failed(error);
     [wanted minusSet:seen];
-    if (wanted.count) search(app, wanted, reading);
+    if (wanted.count) {
+        CGWindowID focused = reading->focused;
+        on_hub(^{
+            if (app->gone || app->again) return;
+            app->focused = focused;
+            tell_focus();
+        });
+        search(app, wanted, reading);
+        start = uptime();
+    }
 
     for (Window *window in [reading->listed copy]) {
         if (known[@(window->number)]) continue;
@@ -636,19 +646,16 @@ static NSArray<NSDictionary *> *screen_windows(CGWindowListOption which) {
 
 void apps_moved(void) {
     // Apps with a window on the screen that the core doesn't have, such as one that opened out of sight.
-    NSMutableSet<NSNumber *> *strangers = [NSMutableSet set], *on_screen = [NSMutableSet set];
+    NSMutableSet<NSNumber *> *strangers = [NSMutableSet set];
     for (NSDictionary *window in screen_windows(kCGWindowListOptionOnScreenOnly)) {
         App *app = apps[window[(id)kCGWindowOwnerPID]];
-        [on_screen addObject:window[(id)kCGWindowNumber]];
         if (app && [window[(id)kCGWindowLayer] intValue] == 0 && !app->windows[window[(id)kCGWindowNumber]]) [strangers addObject:@(app->pid)];
     }
     for (App *app in apps.allValues) {
         spaces_place(app->windows.allValues);
         for (Window *window in app->windows.allValues) tell_window(app, window);
         NSSet *hidden = spaces_hidden_windows(app->pid);
-        // The rest is closed.
-        [on_screen unionSet:hidden];
-        [app->not_found intersectSet:on_screen];
+        if (app->not_found.count) [app->not_found intersectSet:spaces_existing(app->not_found)];
         NSMutableSet *unknown = [hidden mutableCopy];
         [unknown minusSet:[NSSet setWithArray:app->windows.allKeys]];
         [unknown minusSet:app->not_found];
@@ -750,7 +757,11 @@ void window_close(CGWindowID number, Finish finish) {
     });
 }
 
+// Whatever brings windows to the front stops trying.
+static void end_raise(void) { __atomic_add_fetch(&last_raise, 1, __ATOMIC_ACQ_REL); }
+
 void window_minimize(CGWindowID number, BOOL on, Finish finish) {
+    if (on) end_raise();
     act(number, finish, ^(id element) { return outcome_of(set(element, kAXMinimizedAttribute, on)); });
 }
 
@@ -789,17 +800,17 @@ static AXError push(App *app, id element, CGWindowID number, BOOL first, BOOL (^
     return raised;
 }
 
-// Whether the window is in front of every other window that the core knows.
-static BOOL in_front(CGWindowID number) {
+// Whether the window is in front of every other window that the core knows, or only of those of other apps.
+static BOOL in_front(CGWindowID number, App *app, BOOL of_others) {
     NSArray *windows = screen_windows(kCGWindowListOptionOnScreenOnly);
     __block BOOL first = NO;
     dispatch_sync(hub, ^{
         for (NSDictionary *window in windows) {
             CGWindowID each = [window[(id)kCGWindowNumber] unsignedIntValue];
-            first = each == number;
-            if (first) break;
             // Panels and the like float above, and don't count.
-            if ([window[(id)kCGWindowLayer] intValue] == 0 && app_with(each)) break;
+            App *owner = each == number ? app : [window[(id)kCGWindowLayer] intValue] == 0 ? app_with(each) : nil;
+            first = each == number || (of_others && owner == app);
+            if (owner) break;
         }
     });
     return first;
@@ -821,7 +832,7 @@ static const NSTimeInterval OLD_NEWS_SECONDS = 0.25;
 static OutcomeCode raise_until_front(App *app, id element, CGWindowID number, BOOL minimized, NSTimeInterval start, uint32_t mine) {
     AXError raised = kAXErrorSuccess;
     BOOL had_keyboard = NO;
-    int without_keyboard = 0;
+    int with_keyboard = 0, without_keyboard = 0;
     // A newer switch wins, whether the core asked for it or the user made it.
     BOOL (^over)(void) = ^{ return (BOOL)(__atomic_load_n(&last_raise, __ATOMIC_ACQUIRE) != mine || left_since(app->pid, start + OLD_NEWS_SECONDS)); };
     for (int pushes = 0;; usleep(LOOK_SECONDS * USEC_PER_SEC)) {
@@ -839,9 +850,11 @@ static OutcomeCode raise_until_front(App *app, id element, CGWindowID number, BO
         if (![copy(app->element, kAXFrontmostAttribute, NULL) boolValue]) continue;
         id focused = focused_window(app->element, NULL);
         BOOL has_keyboard = number_of(focused) == number;
-        if (has_keyboard && in_front(number)) return OutcomeCode_Ok;
+        with_keyboard = has_keyboard ? with_keyboard + 1 : 0;
+        // An app may keep a window of its own in front of the one that has the keyboard.
+        if (has_keyboard && in_front(number, app, with_keyboard >= 5)) return OutcomeCode_Ok;
         // The app is in front and lets nobody past a dialog of its own.
-        if (pushes && !has_keyboard && [copy(focused, kAXModalAttribute, NULL) boolValue]) return OutcomeCode_Ok;
+        if (pushes && focused && !has_keyboard && [copy(focused, kAXModalAttribute, NULL) boolValue]) return OutcomeCode_Refused;
         // The user went on to another window of the same app.
         had_keyboard = had_keyboard || has_keyboard;
         without_keyboard = has_keyboard ? 0 : without_keyboard + 1;
@@ -869,7 +882,7 @@ void window_raise(CGWindowID number, Finish finish) {
 void app_activate(pid_t pid, Finish finish) {
     App *app = apps[@(pid)];
     if (!app || app->running.terminated) return finish(OutcomeCode_Gone);
-    __atomic_add_fetch(&last_raise, 1, __ATOMIC_ACQ_REL);
+    end_raise();
     NSURL *bundle = app->running.bundleURL;
     // Of two copies of an app, opening it could bring the other one.
     int copies = 0;
@@ -894,6 +907,7 @@ void app_activate(pid_t pid, Finish finish) {
 void app_hide(pid_t pid, BOOL on, Finish finish) {
     App *app = apps[@(pid)];
     if (!app) return finish(OutcomeCode_Gone);
+    if (on) end_raise();
     id element = app->element;
     dispatch_async(actions, ^{ finish(outcome_of(set(element, kAXHiddenAttribute, on))); });
 }

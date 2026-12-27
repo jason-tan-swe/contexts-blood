@@ -183,6 +183,10 @@ bool trial_types_german(void) {
     return is;
 }
 
+void trial_tell_permission(void) {
+    [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.accessibility.api" object:nil userInfo:nil deliverImmediately:YES];
+}
+
 void trial_wake(void) {
     [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceDidWakeNotification object:NSWorkspace.sharedWorkspace];
 }
@@ -275,6 +279,13 @@ void trial_wake(void) {
         sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 80) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [window beginSheet:sheet completionHandler:nil];
     } else if ([what isEqual:@"unsheet"]) [window endSheet:sheet];
+    // Not from here, because no more orders would arrive while it runs.
+    else if ([what isEqual:@"modal"]) [NSApp performSelector:@selector(runModalForWindow:) withObject:[self make:first] afterDelay:0];
+    else if ([what isEqual:@"unmodal"]) {
+        [NSApp stopModal];
+        [window close];
+        [windows removeObject:window];
+    }
     else if ([what isEqual:@"regular"]) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     else if ([what isEqual:@"accessory"]) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     else if ([what isEqual:@"badge"]) NSApp.dockTile.badgeLabel = first;

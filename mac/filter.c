@@ -126,7 +126,7 @@ void filter_touches(Fingers *fingers, const Touch *touches, uint32_t count, void
 }
 
 enum { MOST_CUT_OFFS = 5 };
-static const uint64_t CUT_OFFS_NS = 10000000000;
+static const uint64_t CUT_OFFS_NS = REST_SECONDS * 1000000000ull;
 
 bool filter_may_restart(CutOffs *cut_offs, uint64_t now) {
     if (now - cut_offs->since > CUT_OFFS_NS) *cut_offs = (CutOffs){.since = now};

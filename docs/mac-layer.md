@@ -50,7 +50,8 @@ core.
 - An app gets a whole key press or none of it: when the press was kept from it, so are its repeats and its
   release.
 - When macOS stops a watch, it starts again and says which modifiers are really held. After five times within ten
-  seconds it stays off, `WatchChanged` says so, and `SetWatch` is refused until the ten seconds are over.
+  seconds it stays off, `WatchChanged` says so, and `SetWatch` is refused until the ten seconds are over. Then the
+  layer starts it again by itself, if the core still wants it.
 - Fn counts as lifted as soon as any key arrives without it, because its lift can go unseen while a password
   field has the keyboard.
 - When a hold on scrolling ends in the middle of a gesture, the rest of the gesture still doesn't reach the apps.
@@ -74,7 +75,8 @@ back and ends.
 Without the guard or its file, the app doesn't switch anything off. It doesn't without the Accessibility permission
 either, because then it couldn't switch to anything itself, and when the permission goes, it puts everything back.
 
-An app that hangs is the one case that the guard doesn't notice. Forcing it to stop brings Command-Tab back.
+An app that hangs is the one case that the guard doesn't notice. Forcing it to stop, in Activity Monitor or with
+`killall -9 contexts-blood`, brings Command-Tab back, and so does `contexts-blood-guard --restore`.
 
 ## What macOS doesn't announce
 
@@ -82,6 +84,7 @@ An app that hangs is the one case that the guard doesn't notice. Forcing it to s
   no report for them. This is the only thing that is looked at over and over.
 - **Secure Input** is checked whenever the keyboard moves to another app or field.
 - **Start at login** is read again at every scan.
+- **macOS's own shortcuts**, which the user can change in System Settings, are read at each switch between apps.
 
 - **The permission** is read again whenever macOS sends its undocumented word that the list of allowed apps
   changed, and at each switch between apps.
@@ -97,13 +100,14 @@ login keychain. macOS remembers the permission by it, so a rebuild keeps the per
 
 ## What the trial checked
 
-The numbers are from hosted macOS 26, and the table is filled in once all three versions have run.
+TRIAL_TABLE
 
 ## What needs the owner's Mac
 
 - Touches on a trackpad, and keeping the scrolling away while a gesture runs. The watches start, but no hosted
   Mac has a trackpad.
-- Several displays, and Spaces that a person made.
+- Several displays, and Spaces that a person made. With them, windows that are on every Space, also while a full-screen
+  Space shows, and the two halves of Split View.
 - Granting the permission and taking it away, above all on macOS 27.3, where it can be limited to some apps.
   There macOS may say that the app is allowed and still refuse its questions, and the settings page that
   `OpenSettings` opens may be the wrong one, because the choice has moved.

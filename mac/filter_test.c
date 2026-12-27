@@ -25,6 +25,9 @@ static void claims_need_exactly_their_modifiers(void) {
     CHECK(press(&filter, S, RIGHT_COMMAND | LEFT_SHIFT, 1) == KEY_PASSES);
     CHECK(press(&filter, S, 0, 1) == KEY_PASSES);
     CHECK(press(&filter, K, RIGHT_COMMAND, 1) == KEY_PASSES);
+    // A press that was kept, whose lift nobody saw, says nothing about the next one.
+    CHECK(press(&filter, S, RIGHT_COMMAND, 1) == KEY_CLAIMED);
+    CHECK(press(&filter, S, 0, 2) == KEY_PASSES && lift(&filter, S, 3) == KEY_PASSES);
     // Of several claims, only the one that is let go ends.
     filter_claim(&filter, RIGHT_COMMAND, K, true);
     filter_claim(&filter, LEFT_OPTION, S, true);
@@ -119,6 +122,8 @@ static void it_needs_keys_only_for_a_reason(void) {
     CHECK(!filter_claim(&filter, FN_KEY, MAX_CLAIMS, true));
     CHECK(filter_claim(&filter, FN_KEY, 3, true));
     CHECK(press(&filter, 70000, FN_KEY, 1) == KEY_PASSES);
+    CHECK(filter_claim(&filter, FN_KEY, 4, false) && filter_claim(&filter, FN_KEY, KEY_CODES, true));
+    CHECK(press(&filter, KEY_CODES, FN_KEY, 1) == KEY_PASSES);
 }
 
 static bool scrolls(ScrollFilter *filter) { return !filter_scroll(filter, (ScrollEvent){0}); }

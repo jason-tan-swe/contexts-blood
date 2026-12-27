@@ -21,6 +21,9 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
+	<!-- Two would take the keys and the shortcuts from each other. -->
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<!-- No Dock icon and no menu bar. -->
 	<key>LSUIElement</key>
 	<true/>

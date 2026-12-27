@@ -27,6 +27,7 @@ priv extern service Trial {
     fn listen() -> i32 = "trial_listen"
     fn passed_keys() -> i32 = "trial_passed_keys"
     fn passed_scrolls() -> i32 = "trial_passed_scrolls"
+    fn tell_permission() = "trial_tell_permission"
     fn wake() = "trial_wake"
     fn hotkey_is_on(number: i32) -> bool = "trial_hotkey_is_on"
     fn allow_german(on: bool) = "trial_allow_german"
@@ -73,6 +74,8 @@ struct World {
     permission_changes: u64 = 0
     /// How often the trial took it away and gave it back.
     denials: u64 = 0
+    /// Every window that was ever said to be closed.
+    closed: Vec<bridge.WindowId> = []
     secure: Option<Option<bridge.AppId>> = .None
     shortcuts_off: Vec<bridge.SystemShortcut> = []
     login: Option<bool> = .None
@@ -116,7 +119,10 @@ fn take(mut w: World, move event: bridge.Event) {
             let known = w.windows.find_index { x => x.id == window.id }
             match known { .Some(i) => w.windows[i] = move window, .None => w.windows.push(move window) }
         }
-        .WindowClosed { window } => w.windows.retain { x => x.id != window }
+        .WindowClosed { window } => {
+            w.windows.retain { x => x.id != window }
+            w.closed.push(window)
+        }
         .WindowFocused { window } => w.focused = .Some(window)
         .SpaceUpdated { space } => {
             w.spaces.retain { s => s.id != space.id }
@@ -217,6 +223,19 @@ fn is_ok(outcome: Option<bridge.Outcome>) -> bool { outcome == .Some(.Ok) }
 /// Whether macOS shows this window in front and the Mac layer says that it has the keyboard.
 fn is_front(w: World, window: bridge.WindowId) -> bool needs { Trial } {
     w.focused == .Some(window) && Trial.front_window() == window.number
+}
+
+/// Takes the permission away, as far as the Mac layer can tell.
+fn deny(mut w: World) needs { Trial } {
+    let _ = Trial.pretend(NO_PERMISSION)
+    Trial.tell_permission()
+    w.denials += 1
+}
+
+fn allow(mut w: World) needs { Trial, bridge.Mac } {
+    let _ = Trial.pretend(NOTHING)
+    Trial.tell_permission()
+    let _ = until(mut w, 4000, { x => x.permission })
 }
 
 /// The problem with a check that waited for something, or nothing.
@@ -386,6 +405,29 @@ fn raising(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let forward = until(mut w, 3000, { x => x.focused == .Some(two) })
     note(mut w, "activating an app brings its front window", unless(is_ok(activated) && forward && is_front(w, two), "$activated ${w.focused}, in front ${Trial.front_window()}"))
 
+    say(pid, "modal Ask")
+    let asks = until(mut w, 3000, { x => titled(x, pid, "Ask").is_some() && x.focused == .Some(number(x, pid, "Ask")) })
+    leave(mut w)
+    let start = Trial.now_ns()
+    let behind = send(mut w, .RaiseWindow { window: two })
+    let ms = (Trial.now_ns() - start) / 1000000
+    let ask = until(mut w, 1000, { x => x.focused == .Some(number(x, pid, "Ask")) })
+    note(mut w, "raising a window behind a modal dialog brings the dialog, and says so ($ms ms)", unless(asks && behind == .Some(.Refused) && ask && ms < 2000, "listed $asks, $behind ${w.focused}"))
+    say(pid, "unmodal Ask")
+    let _ = until(mut w, 3000, { x => only(x, pid, "One, Two") })
+
+    deny(mut w)
+    let _ = until(mut w, 4000, { x => !x.permission })
+    let denied = send(mut w, .RaiseWindow { window: two })
+    say(pid, "open Meanwhile")
+    wait(mut w, 500)
+    let unseen = titled(w, pid, "Meanwhile").is_none()
+    allow(mut w)
+    let seen = until(mut w, 3000, { x => only(x, pid, "Meanwhile, One, Two") })
+    note(mut w, "the list is right again once the permission is back", unless(denied == .Some(.Refused) && unseen && seen, "$denied, unseen before $unseen, ${titles(w, pid)}"))
+    say(pid, "close Meanwhile")
+    let _ = until(mut w, 3000, { x => only(x, pid, "One, Two") })
+
     note(mut w, "raising a window that is gone", unless(send(mut w, .RaiseWindow { window: bridge.WindowId { number: 4000000000 } }) == .Some(.Gone), "not Gone"))
 }
 
@@ -433,7 +475,10 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
     leave(mut w)
     let activated = send(mut w, .ActivateApp { app: bridge.AppId { pid: other } })
     let right_copy = until(mut w, 3000, { x => x.front == .Some(bridge.AppId { pid: other }) })
-    note(mut w, "of two copies of an app, the right one comes to the front", unless(is_ok(activated) && right_copy, "$activated ${w.front}"))
+    leave(mut w)
+    let first_copy = send(mut w, .ActivateApp { app: bridge.AppId { pid } })
+    let right_too = until(mut w, 3000, { x => x.front == .Some(bridge.AppId { pid }) })
+    note(mut w, "of two copies of an app, the right one comes to the front", unless(is_ok(activated) && right_copy && is_ok(first_copy) && right_too, "$activated $right_copy $first_copy ${w.front}"))
     say(other, "accessory")
     let background = until(mut w, 3000, { x => if app(x, other) is .Some(a) { a.background } else { false } })
     say(other, "regular")
@@ -442,13 +487,12 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
 
     leave(mut w)
     let _ = Trial.pretend(NEVER)
-    let start = Trial.now_ns()
     let ticket = bridge.Mac.send(.RaiseWindow { window: one }).number
     wait(mut w, 500)
     say(other, "activate")
-    let ended = until(mut w, 6000, { x => x.done.contains(ticket) })
-    let ms = (Trial.now_ns() - start) / 1000000
-    note(mut w, "a raise ends when the user goes elsewhere ($ms ms)", unless(ended && ms < 2000 && is_ok(w.done.lookup(ticket)), "${w.done.lookup(ticket)}"))
+    let gone_there = until(mut w, 5000, { x => x.front == .Some(bridge.AppId { pid: other }) || x.done.contains(ticket) })
+    let ended = until(mut w, 300, { x => x.done.contains(ticket) })
+    note(mut w, "a raise ends when the user goes elsewhere", unless(gone_there && w.front == .Some(bridge.AppId { pid: other }) && ended && is_ok(w.done.lookup(ticket)), "${w.done.lookup(ticket)} ${w.front}"))
     let refused = send(mut w, .RaiseWindow { window: one })
     note(mut w, "a raise that never works says so", unless(refused == .Some(.Refused), "$refused"))
     let _ = Trial.pretend(NOTHING)
@@ -540,8 +584,7 @@ fn passed(mut w: World) -> i32 needs { Trial, bridge.Mac } {
 
 fn keys(mut w: World) needs { Trial, bridge.Mac, std.sys.Stdio } {
     // Without the watch, only macOS knows it.
-    let _ = Trial.pretend(NO_PERMISSION)
-    w.denials += 1
+    deny(mut w)
     let _ = until(mut w, 2000, { x => !x.permission })
     Trial.key(RIGHT_COMMAND_KEY, COMMAND_RIGHT, 1)
     wait(mut w, 100)
@@ -549,8 +592,7 @@ fn keys(mut w: World) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let blind = send(mut w, .SetWatch { watch: .Modifiers, on: true })
     note(mut w, "what is held is said even when the watch can't start", unless(blind == .Some(.Refused) && w.holds == [bridge.RIGHT_COMMAND], "$blind ${w.holds}, macOS says ${Trial.held()}"))
     Trial.key(RIGHT_COMMAND_KEY, 0, 0)
-    let _ = Trial.pretend(NOTHING)
-    let _ = until(mut w, 2000, { x => x.permission })
+    allow(mut w)
 
     let refused = send(mut w, .HoldKeys { ms: 100 })
     note(mut w, "holding keys needs the watch", unless(refused == .Some(.Refused), "$refused"))
@@ -616,6 +658,16 @@ fn keys(mut w: World) needs { Trial, bridge.Mac, std.sys.Stdio } {
     press(S, COMMAND_RIGHT)
     let still = passed(mut w)
     note(mut w, "the watch starts again when macOS cuts it off", unless(restarted && still == 0 && w.keys.len() == 1, "${w.watches} $still ${w.keys}"))
+    let cuts: i32 = 1
+    while w.watches.contains(.Modifiers) && cuts < 10 {
+        let before = w.watch_starts
+        let _ = Trial.pretend(CUT_OFF)
+        let _ = until(mut w, 500, { x => x.watch_starts > before })
+        cuts += 1
+    }
+    let resting = send(mut w, .SetWatch { watch: .Modifiers, on: true })
+    let rested = until(mut w, 13000, { x => x.watches.contains(.Modifiers) })
+    note(mut w, "a watch that is cut off over and over rests for ten seconds", unless(cuts == 6 && resting == .Some(.Refused) && rested, "$cuts cuts, $resting, $rested"))
     let _ = send(mut w, .ClaimKeys { held: right, keys: .LettersAndDigits, on: false })
     let _ = send(mut w, .ClaimKeys { held: right, keys: .One { code: UP.to_u32() }, on: false })
     press(S, COMMAND_RIGHT)
@@ -639,14 +691,12 @@ fn keys(mut w: World) needs { Trial, bridge.Mac, std.sys.Stdio } {
 
     let _ = send(mut w, .SetWatch { watch: .Modifiers, on: true })
     let _ = send(mut w, .ClaimKeys { held: right, keys: .LettersAndDigits, on: true })
-    let _ = Trial.pretend(NO_PERMISSION)
-    w.denials += 1
+    deny(mut w)
     let forbidden = until(mut w, 2000, { x => !x.watches.contains(.Modifiers) })
     press(S, COMMAND_RIGHT)
     let typed = passed(mut w)
     note(mut w, "without the permission the watch ends, and no key is dropped", unless(forbidden && typed == 2, "${w.watches} $typed"))
-    let _ = Trial.pretend(NOTHING)
-    let _ = until(mut w, 2000, { x => x.permission })
+    allow(mut w)
     let _ = send(mut w, .ClaimKeys { held: right, keys: .LettersAndDigits, on: false })
 }
 
@@ -695,13 +745,11 @@ fn shortcuts(mut w: World) needs { Trial, bridge.Mac, std.sys.Stdio } {
     note(mut w, "it comes back when no other guard can start", unless(by_app && Trial.hotkey_is_on(COMMAND_TAB), "${w.shortcuts_off}"))
 
     let _ = send(mut w, .SetSystemShortcut { shortcut: .NextApp, enabled: false })
-    let _ = Trial.pretend(NO_PERMISSION)
-    w.denials += 1
+    deny(mut w)
     let given_back = until(mut w, 3000, { x => !x.permission && !x.shortcuts_off.contains(.NextApp) })
     let denied = send(mut w, .SetSystemShortcut { shortcut: .NextApp, enabled: false })
     note(mut w, "it comes back when the permission goes, and stays", unless(given_back && denied == .Some(.Refused) && Trial.hotkey_is_on(COMMAND_TAB), "${w.permission} $denied ${w.shortcuts_off}"))
-    let _ = Trial.pretend(NOTHING)
-    let _ = until(mut w, 2000, { x => x.permission })
+    allow(mut w)
     // It stays off until the Mac layer stops.
     let _ = send(mut w, .SetSystemShortcut { shortcut: .NextApp, enabled: false })
 }
@@ -851,6 +899,8 @@ fn every_check() -> u8 needs { Trial, mac.Shim, std.sys.Stdio } {
             shortcuts(mut w)
             let other = two_apps(mut w, pid)
             full_screen(mut w, pid, other)
+            let stayed = !w.closed.contains(number(w, pid, "One")) && !w.closed.contains(number(w, pid, "Two"))
+            note(mut w, "windows that stay open are never said to be closed", unless(stayed, "${w.closed}, One is ${number(w, pid, "One")}, Two is ${number(w, pid, "Two")}"))
             Trial.helper_stop(other)
         }
         steady(mut w)
@@ -874,7 +924,10 @@ fn every_check() -> u8 needs { Trial, mac.Shim, std.sys.Stdio } {
             let _ = send(mut w, .SetWatch { watch: .Modifiers, on: true })
             let _ = send(mut w, .ClaimKeys { held: bridge.Modifiers { bits: 0 }, keys: .LettersAndDigits, on: true })
             let _ = send(mut w, .UseInputSource { id: "com.apple.keylayout.German" })
+            let _ = send(mut w, .SetSystemShortcut { shortcut: .NextApp, enabled: false })
+            Trial.kill(Trial.guard_of(0), 9)
         }
+        note(mut w, "Command-Tab is back after a stop that comes right after the guard was killed", unless(Trial.hotkey_is_on(COMMAND_TAB), "it's off"))
         let _ = Trial.passed_keys()
         press(S, 0)
         Trial.pump(300)

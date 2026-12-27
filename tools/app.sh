@@ -92,9 +92,15 @@ case "${1:-}" in
         quit
         if [ -d "$installed" ]; then
             "$installed/Contents/MacOS/$name-guard" --restore || true
+            # Before the app goes, because macOS looks its identifier up.
+            forgotten=yes
+            tccutil reset Accessibility "local.$name" || forgotten=no
             rm -rf "$installed"
+            if [ $forgotten = no ]; then
+                echo "macOS didn't take the permission back. Take $name off the list in System Settings, Privacy & Security." >&2
+                exit 1
+            fi
         fi
-        tccutil reset Accessibility "local.$name" || true
         echo "Removed. The certificate and ~/Library/Application Support/$name are still there."
         echo "If it still shows in System Settings, General, Login Items, take it off that list."
         ;;

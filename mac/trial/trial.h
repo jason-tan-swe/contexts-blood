@@ -45,6 +45,8 @@ bool trial_hotkey_is_on(int32_t number);
 void trial_allow_german(bool on);
 bool trial_types_german(void);
 
+// Tells this process that the list of apps with the permission changed.
+void trial_tell_permission(void);
 // Tells this process that the Mac woke up.
 void trial_wake(void);
 

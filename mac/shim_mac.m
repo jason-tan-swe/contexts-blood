@@ -38,7 +38,8 @@ void trial_count_push(BOOL privately) { __atomic_add_fetch(privately ? &private_
 uint32_t shim_trial(uint32_t what) {
     __atomic_store_n(&trial_wants, what, __ATOMIC_RELEASE);
     if (what == TRIAL_CUT_OFF) input_cut_off();
-    if (hub) on_hub(^{ permission_check(); });
+    // The rest is noticed as always.
+    if (what == TRIAL_PERMISSION) on_hub(^{ permission_check(); });
     uint32_t privately = __atomic_exchange_n(&private_pushes, 0, __ATOMIC_ACQ_REL);
     return privately << 16 | __atomic_exchange_n(&public_pushes, 0, __ATOMIC_ACQ_REL);
 }

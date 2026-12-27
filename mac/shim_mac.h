@@ -50,6 +50,10 @@ void *private_call(const char *name);
     BOOL minimized, fullscreen, everywhere;
     uint64_t space;
     CGDirectDisplayID display;
+    // None of its Spaces shows. For a window on every Space, that is while a full-screen Space shows.
+    BOOL out_of_sight;
+    // It is on a Space that macOS doesn't list yet.
+    BOOL strange;
     // It will be looked at again soon.
     BOOL due;
     // Since when the app no longer lists it although it still exists, or 0.
@@ -98,6 +102,8 @@ void spaces_scan(void);
 void spaces_place(NSArray<Window *> *windows);
 // Whether a window that its app doesn't list now is only out of sight, on a Space that isn't showing.
 BOOL spaces_hide(Window *window);
+// Those of these windows that still exist, whether or not they show.
+NSSet<NSNumber *> *spaces_existing(NSSet<NSNumber *> *numbers);
 // The numbers of an app's windows on Spaces that aren't showing.
 NSSet<NSNumber *> *spaces_hidden_windows(pid_t pid);
 // Whether a window on a Space that isn't showing is a Mac tab behind another, or one that its app closed and kept.

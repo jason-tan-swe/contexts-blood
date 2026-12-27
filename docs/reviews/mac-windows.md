@@ -55,3 +55,27 @@ Turned down:
 - Reading what is out of sight costs a little for each look at an app. The speed targets are measured in H-02.
 - An app that is only introduced because it owns Secure Input stays known to the core until the next scan. It has no
   windows, so nothing shows it.
+
+## Round 3
+
+Four new checkers with the same models, on commit `44b02ce`, where every check worked on macOS 15, 26 and 27. Two had
+the same major finding and the others had none:
+
+| Major finding | Fix |
+|---|---|
+| A window on every Space was said to be closed while a full-screen Space showed | It counts as out of sight when none of its Spaces shows |
+
+Minor findings that were fixed: the search still held up the news of the focus, Mac tabs behind another were searched for
+again at each change of Spaces, a raise behind a modal dialog said `Ok`, a dialog that an app keeps above its window
+ended a raise as refused, a raise could undo a minimize or a hide that came after it, and the halves of Split View are
+taken for their full-screen Space. The trial now also covers a modal dialog, both copies of an app, the list after the
+permission comes back, and that no open window is ever said to be closed.
+
+Turned down:
+
+- An app that answers a request for its reports with an unusual error isn't asked for them again. Trying again until it
+  works would leave such an app out of the list for good.
+- `ActivateApp` for one of two copies of an app doesn't make it open a window when it has none. macOS can't address the
+  request for that to one copy.
+- An app that is opened just before another window is raised could come forward last. It can't be withdrawn, and the
+  core learns what is in front.

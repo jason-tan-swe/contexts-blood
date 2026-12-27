@@ -53,3 +53,13 @@ Turned down:
 
 - The guard doesn't notice an app that hangs. Crashes, forced stops and frozen apps on the owner's Mac are H-03, and
   docs/mac-layer.md says what to do.
+
+## Round 3: approved
+
+Four new checkers with the same models, on commit `44b02ce`, where every check worked on macOS 15, 26 and 27. None had a
+major finding, and all four confirmed the fixes. These minor ones were fixed afterwards: `tools/app.sh remove` left the
+permission behind on macOS 15 and 26, a watch that had been cut off too often stayed off until something asked for it,
+an order that the guard was still working on when the permission went was carried out, a scan could tell a modifier that
+had just been let go, and a shortcut changed in System Settings wasn't noticed until the next scan. A second copy of the
+app can't start any more. New tests cover the rest after repeated cut-offs, a stop right after the guard was killed, the
+word that the permission changed, a shortcut that was off before, and two cases of the filter.

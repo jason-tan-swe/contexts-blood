@@ -6,6 +6,8 @@
 // What the core was last told, by number.
 static NSMutableDictionary<NSNumber *, NSValue *> *displays, *spaces;
 static NSSet<NSNumber *> *visible;
+// In Split View each half is a Space inside the full-screen one, which this gives for it.
+static NSMutableDictionary<NSNumber *, NSNumber *> *tiles;
 // The windows on Spaces that aren't showing, by the pid of their app.
 static NSDictionary<NSNumber *, NSMutableSet<NSNumber *> *> *hidden_windows;
 // Those of them that would be on the screen if their Space showed. Nil if this macOS can't say.
@@ -52,6 +54,7 @@ static CGDirectDisplayID display_named(NSString *name) {
 
 static NSMutableDictionary *read_spaces(NSMutableSet *showing) {
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
+    tiles = [NSMutableDictionary dictionary];
     PRIVATE_CALL(CFArrayRef, SLSCopyManagedDisplaySpaces, int);
     if (!SLSCopyManagedDisplaySpaces) return found;
     for (NSDictionary *display in CFBridgingRelease(SLSCopyManagedDisplaySpaces(connection()))) {
@@ -60,6 +63,8 @@ static NSMutableDictionary *read_spaces(NSMutableSet *showing) {
         for (NSDictionary *space in display[@"Spaces"]) {
             NSNumber *number = space[@"id64"];
             if (!number) continue;
+            for (NSDictionary *tile in space[@"TileLayoutManager"][@"TileSpaces"])
+                if (tile[@"id64"]) tiles[tile[@"id64"]] = number;
             BOOL shows = [number isEqual:current];
             if (shows) [showing addObject:number];
             // 4 is the type of a full-screen Space.
@@ -196,7 +201,7 @@ static CGDirectDisplayID display_under(CGRect bounds) {
 }
 
 void spaces_place(NSArray<Window *> *windows) {
-    BOOL unknown = NO;
+    BOOL strange = NO;
     PRIVATE_CALL(CFArrayRef, SLSCopySpacesForWindows, int, int, CFArrayRef);
     NSMutableDictionary<NSNumber *, Window *> *by_number = [NSMutableDictionary dictionary];
     for (Window *window in windows) by_number[@(window->number)] = window;
@@ -211,16 +216,27 @@ void spaces_place(NSArray<Window *> *windows) {
         NSArray<NSNumber *> *on = !SLSCopySpacesForWindows ? nil
             : CFBridgingRelease(SLSCopySpacesForWindows(connection(), 7, (__bridge CFArrayRef)@[@(window->number)]));
         window->everywhere = on.count > 1;
-        window->space = on.count == 1 ? on.firstObject.unsignedLongLongValue : 0;
-        unknown = unknown || (window->space && !spaces[@(window->space)]);
+        window->out_of_sight = on.count > 0;
+        window->strange = NO;
+        for (NSNumber *part in on) {
+            NSNumber *space = tiles[part] ?: part;
+            window->space = window->everywhere ? 0 : space.unsignedLongLongValue;
+            window->out_of_sight = window->out_of_sight && ![visible containsObject:space];
+            window->strange = window->strange || !spaces[space];
+        }
+        if (!on.count) window->space = 0;
+        strange = strange || window->strange;
     }
     // A Space that the user just made, which macOS announces only when it shows.
-    if (unknown && uptime() - spaces_read > 0.5) spaces_refresh();
+    if (strange && uptime() - spaces_read > 0.5) spaces_refresh();
 }
 
-BOOL spaces_hide(Window *window) {
-    if (!window->space || [visible containsObject:@(window->space)]) return NO;
-    return !spaces[@(window->space)] || !spaces_tab_behind(window, NO);
+BOOL spaces_hide(Window *window) { return window->out_of_sight && (window->strange || !spaces_tab_behind(window, NO)); }
+
+NSSet<NSNumber *> *spaces_existing(NSSet<NSNumber *> *numbers) {
+    NSMutableSet *existing = [NSMutableSet set];
+    for (NSDictionary *window in describe(numbers.allObjects)) [existing addObject:window[(id)kCGWindowNumber]];
+    return existing;
 }
 
 NSSet<NSNumber *> *spaces_hidden_windows(pid_t pid) {

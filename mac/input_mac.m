@@ -24,6 +24,8 @@ static Fingers fingers;
 // By watch, like the next one: it was cut off and starts again in a moment.
 static CutOffs cut_offs[2];
 static BOOL restarting[2];
+// The core asked for the watch.
+static BOOL wanted[2];
 static BOOL fn_down;
 // The numbers that stand for macOS's identities of touches and trackpads.
 static NSMapTable<id, NSNumber *> *touch_keys;
@@ -95,22 +97,24 @@ static uint32_t held_in(CGEventFlags flags, uint32_t before, BOOL fn) {
 
 // The keys that are down right now, whatever events were missed. macOS can say for any key whether it is down, but
 // takes the right Command for the left one there. So this goes by the flags, except for Fn, which arrow keys set too.
+// Under the lock.
 static uint32_t held_now(void) {
-    os_unfair_lock_lock(&lock);
     // Without a watch, what was held is old.
     uint32_t before = watching[WatchCode_Modifiers] ? held : 0;
-    os_unfair_lock_unlock(&lock);
     CGEventFlags flags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
     BOOL fn = CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, kVK_Function) || (before & FN_KEY && flags & kCGEventFlagMaskSecondaryFn);
     return held_in(flags, before, fn);
 }
 
-static void post_held(uint32_t bits, uint64_t time_ns, BOOL always) {
+static void post_held_locked(uint32_t bits, uint64_t time_ns, BOOL always) {
+    if (!always && held == bits) return;
+    held = bits;
+    shim_post((RawEvent){.kind = EventCode_ModifiersChanged, .code = bits, .time_ns = time_ns}, NULL, NULL, NULL);
+}
+
+static void post_held(uint32_t bits, uint64_t time_ns) {
     os_unfair_lock_lock(&lock);
-    if (always || held != bits) {
-        held = bits;
-        shim_post((RawEvent){.kind = EventCode_ModifiersChanged, .code = bits, .time_ns = time_ns}, NULL, NULL, NULL);
-    }
+    post_held_locked(bits, time_ns, NO);
     os_unfair_lock_unlock(&lock);
 }
 
@@ -122,9 +126,11 @@ static void post_watch(WatchCode watch, BOOL on) {
 }
 
 static void tell_held_now(BOOL always) {
+    os_unfair_lock_lock(&lock);
     uint32_t bits = held_now();
+    post_held_locked(bits, now_ns(), always);
+    os_unfair_lock_unlock(&lock);
     fn_down = (bits & FN_KEY) != 0;
-    post_held(bits, now_ns(), always);
 }
 
 static void read_held_again(void) {
@@ -182,6 +188,12 @@ static void cut_off(WatchCode watch) {
         restarting[watch] = NO;
         if (watch == WatchCode_Modifiers) again ? restart_modifiers() : stop_modifiers();
         else again ? restart_touches() : stop_touches();
+        // Once its rest is over it tries again by itself.
+        if (!again) on_hub_after(REST_SECONDS, ^{
+            on_input(^{
+                if (wanted[watch]) input_watch(watch, YES, ^(OutcomeCode outcome) { (void)outcome; });
+            });
+        });
     });
 }
 
@@ -200,7 +212,7 @@ static CGEventRef on_modifiers(CGEventTapProxy proxy, CGEventType type, CGEventR
         return event;
     }
     note_fn(event);
-    post_held(held_in(CGEventGetFlags(event), 0, fn_down), CGEventGetTimestamp(event), NO);
+    post_held(held_in(CGEventGetFlags(event), 0, fn_down), CGEventGetTimestamp(event));
     return event;
 }
 
@@ -214,7 +226,7 @@ static CGEventRef on_key(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
     BOOL fn_was_down = fn_down;
     note_fn(event);
     if (type == kCGEventFlagsChanged) return event;
-    if (fn_was_down != fn_down) post_held(held_in(CGEventGetFlags(event), 0, fn_down), CGEventGetTimestamp(event), NO);
+    if (fn_was_down != fn_down) post_held(held_in(CGEventGetFlags(event), 0, fn_down), CGEventGetTimestamp(event));
     KeyEvent key = {
         .code = (uint32_t)CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode),
         .held = held_in(CGEventGetFlags(event), 0, fn_down),
@@ -335,6 +347,9 @@ static void stop_modifiers(void) {
     filter_forget_keys(&filter);
     filter_hold_keys(&filter, 0);
     fn_down = NO;
+    os_unfair_lock_lock(&lock);
+    held = 0;
+    os_unfair_lock_unlock(&lock);
     post_watch(WatchCode_Modifiers, NO);
 }
 
@@ -436,6 +451,7 @@ void input_start(void) {
     fingers = (Fingers){0};
     memset(cut_offs, 0, sizeof cut_offs);
     memset(restarting, 0, sizeof restarting);
+    memset(wanted, 0, sizeof wanted);
     held = 0;
     [thread start];
     dispatch_semaphore_wait(started, DISPATCH_TIME_FOREVER);
@@ -461,10 +477,8 @@ void input_stop(void) {
 }
 
 void input_scan(void) {
-    uint32_t bits = held_now();
     os_unfair_lock_lock(&lock);
-    held = bits;
-    shim_post((RawEvent){.kind = EventCode_ModifiersChanged, .code = held, .time_ns = now_ns()}, NULL, NULL, NULL);
+    post_held_locked(held_now(), now_ns(), YES);
     for (WatchCode watch = WatchCode_Modifiers; watch <= WatchCode_Touches; watch++)
         shim_post((RawEvent){.kind = EventCode_WatchChanged, .code = watch, .flags = watching[watch] ? FLAG_ON : 0}, NULL, NULL, NULL);
     os_unfair_lock_unlock(&lock);
@@ -472,6 +486,7 @@ void input_scan(void) {
 
 void input_watch(WatchCode watch, BOOL on, Finish finish) {
     on_input(^{
+        wanted[watch] = on;
         BOOL done = YES, ran = modifiers_tap != NULL;
         if (!on) watch == WatchCode_Modifiers ? stop_modifiers() : stop_touches();
         else done = permission_now() && !filter_resting(&cut_offs[watch], now_ns()) && (watch == WatchCode_Modifiers ? start_modifiers() : start_touches());
