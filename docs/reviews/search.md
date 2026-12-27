@@ -30,5 +30,11 @@ The same four, on commit `13a282d`: all approved, no major finding. Fixed before
 - Command-S in a list that isn't shown yet shows the search at once.
 - A generated session mixes everything about search, and more tests hold what was right already.
 
+## Round 3
+
+A short round on those fixes and on the merge with the switcher panel, commit `62af6c7`: all four approved, no major
+finding. Fixed before merging: when macOS doesn't answer what is held, a letter isn't taken as Command-W, and with Fn
+held, Apple's keyboards send Forward Delete for Backspace. Two tests now fail without what they are there for.
+
 Known and left as it is: with Option as the Fast Search key, characters that Option types can't be typed into the
 search field, and an app such as 1Password answers to 1 and not to P, unless P is a fixed letter for it.

@@ -247,6 +247,16 @@ test "what is held when the search opens is asked for, because the news can come
     }
 }
 
+test "without an answer about what is held, a search takes no letter as Command-W" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.fail_next(.TimedOut)
+        d.hotkey("command+space")
+        d.press("command+w")
+        assert d.engine.world.windows.len() == 4
+    }
+}
+
 test "once the modifiers are up, only Command makes a letter a key" {
     provide { bridge.Mac.Fake() } {
         let d = Desk.open(with_search({ mut s => { s.shortcuts = [chord("control+space")]; s.jump = .Never } }))
@@ -270,8 +280,10 @@ test "in the search field, Command with the arrows left and right moves the curs
         let d = Desk.open(move s)
         d.search()
         let selected = d.engine.panel.selected
-        for key in ["command+left", "command+right", "command+backspace", "control+right"] { d.press(key) }
-        assert d.engine.panel.selected == selected
+        for key in ["command+left", "command+right", "command+backspace", "control+right"] {
+            d.press(key)
+            assert d.engine.panel.selected == selected
+        }
         // What is set for exactly that still counts.
         d.press("command+end")
         assert !d.engine.panel.open
@@ -651,7 +663,8 @@ test "Fast Search with Fn: the arrows arrive as Page Up and Page Down, and Backs
         assert d.selected() == window(LIST)
         d.claimed("x", "я", bridge.FN)
         assert d.engine.panel.query == "nя" && d.engine.panel.list.items.is_empty()
-        d.press("backspace")
+        assert !d.engine.panel.stays(d.engine.settings)
+        d.press("forward-delete")
         assert d.engine.panel.query == "n" && d.selected() == window(LIST)
         d.press("backspace")
         d.press("backspace")

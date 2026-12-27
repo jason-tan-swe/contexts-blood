@@ -455,8 +455,8 @@ priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bri
 /// What macOS last said about the keys is true now.
 priv fn Engine.settle(mut e: Engine) needs { bridge.Mac } {
     e.panel.doubt = .None
-    if e.held.bits & MODIFIERS == 0 { e.modifiers_up() }
     // Without an answer it says nothing.
+    if e.asked is .None && e.held.bits & MODIFIERS == 0 { e.modifiers_up() }
     if e.panel.open && e.asked is .None && !e.panel.hold.held_in(e.held) { e.let_go() }
 }
 
@@ -714,7 +714,8 @@ priv fn Engine.press(mut e: Engine, pressed: Key, mods: Mods, repeat: bool) need
     } else {
         if mods.bits & MODIFIERS == 0 { e.modifiers_up() }
         if e.panel.fast {
-            if key == BACKSPACE {
+            // With Fn held, Apple's keyboards send Forward Delete.
+            if key == BACKSPACE || key == FORWARD_DELETE {
                 e.look_for(without_last(e.panel.query))
                 return
             }
