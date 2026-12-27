@@ -48,7 +48,8 @@ its own windows to the front, and presses a few keys.
   later it worked. N-03 should look at what is in front afterwards, and raise again if it is wrong.
 - **Windows on other Spaces** are missing from the app's own window list. They can be reached by element
   number, and the same two steps raise them and change the Space. That works both ways: to a window on the
-  desktop, and from the Finder to a full-screen window.
+  desktop, and from the Finder to a full-screen window. On macOS 15 and 26 a window on another Space may
+  get the keyboard only after the raise action.
 - **A full-screen window brings a second one**, a bar 32 to 44 points high above it. Accessibility doesn't
   list it, so N-01 takes its windows from Accessibility and not from the list of what is on the screen.
 - **The macOS shortcut numbers** are 1 for Command-Tab, 2 for Command-Shift-Tab, 27 for Command-Backquote,
