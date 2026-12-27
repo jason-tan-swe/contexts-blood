@@ -1,0 +1,214 @@
+/// The sidebar: the same list along an edge of every display. It is a strip of icons, or only a line, until the
+/// pointer comes. Then it opens to its full width, and an item has a menu under the right button.
+namespace app
+
+/// What the pointer did in a sidebar. Rows count from the first in sight, and `.None` is no row.
+@derive(Copy, Eq)
+pub enum Hand {
+    At { row: Option<u64> }
+    Left
+    Down { row: Option<u64> }
+    Up { row: Option<u64> }
+    /// The right button.
+    Menu { row: Option<u64> }
+    /// The wheel turned by this many rows, down when positive.
+    Turn { rows: f32 }
+}
+
+/// The sidebar of one display.
+struct Side {
+    display: bridge.DisplayId
+    list: core.List
+    rows: Vec<Row>
+    /// The first row in sight, and how many are.
+    top: u64
+    count: u64
+    /// Nothing is to be shown, or an app in full screen has the display.
+    hidden: bool
+}
+
+/// The sidebar that the pointer is on, and what it does there.
+struct Over {
+    display: bridge.DisplayId
+    row: Option<u64> = .None
+    pressed: Option<u64> = .None
+    /// The part of a row that the wheel has turned.
+    wheel: f32 = 0.0
+    menu: Option<Menu> = .None
+}
+
+/// The menu of an item. It covers rows of the list, from `at` on. The item is in `row`.
+struct Menu {
+    target: core.Target
+    row: u64
+    at: u64
+    lines: Vec<(core.ItemAction, str)>
+}
+
+fn Menu.covers(menu: Menu, row: u64) -> bool { row >= menu.at && row - menu.at < menu.lines.len() }
+
+/// How thick the line at the edge is.
+priv const LINE: f32 = 2.0
+
+priv fn strip_width(look: core.Look) -> f32 { look.icon_size + 2.0 * SIDE_PAD }
+
+/// Where a sidebar is, with this many rows in the list and `more` below them for a menu. Only its width and its
+/// lower edge ever change under the pointer, so no row moves away from it.
+pub fn side_frame(look: core.Look, s: core.Sidebar, on: bridge.Display, rows: u64, more: u64, open: bool) -> Frame {
+    let line = row_height(look)
+    let w = if open { std.num.min(s.width, on.width / 2.0).round() } else if s.show == .AtEdge { LINE } else { strip_width(look) }
+    let y = (on.y + (on.height - rows.to_f32() * line - 2.0 * PANEL_PAD) / 2.0).round()
+    let x = if s.edge == .Left { on.x } else { on.x + on.width - w }
+    Frame { x, y, w, h: ((rows + more).to_f32() * line + 2.0 * PANEL_PAD).round() }
+}
+
+/// Brings the sidebars in line with what is open.
+fn Model.follow_sides(mut m: Model) {
+    let s = m.engine.settings.sidebar
+    if s.show == .Off {
+        m.sides.clear()
+        m.over = .None
+        return
+    }
+    let sides: Vec<Side> = []
+    for d in m.engine.world.displays {
+        let list = m.engine.world.list(s.list, .Some(d.id))
+        let all = rows(list)
+        let count = std.num.min(all.len(), rows_that_fit(m.engine.settings.look, .Some(d)))
+        let before = match m.sides.find_index({ x => x.display == d.id }) { .Some(i) => m.sides[i].top, .None => 0 }
+        // Under the pointer nothing scrolls by itself. Otherwise the item that the user is in stays in sight.
+        let top = if m.is_over(d.id) { std.num.min(before, all.len() - count) } else { scrolled(all, count, before, list.current ?? 0) }
+        let hidden = count == 0 || s.hide_in_full_screen && full_screen(m.engine.world, d.id)
+        sides.push(Side { display: d.id, list, rows: all, top, count, hidden })
+    }
+    m.sides = sides
+    if m.over is .Some(o) {
+        let gone = match m.side(o.display) { .Some(x) => x.hidden, .None => true }
+        let menu_gone = match o.menu { .Some(menu) => !m.engine.world.has(menu.target), .None => false }
+        if gone { m.over = .None } else if menu_gone && std.mem.take(mut m.over) is .Some(known) { m.over = .Some(Over { menu: .None, ..known }) }
+    }
+}
+
+fn Model.is_over(m: Model, d: bridge.DisplayId) -> bool { match m.over { .Some(o) => o.display == d, .None => false } }
+
+/// Whether the pointer is known to be on this row of this sidebar.
+fn Model.at_row(m: Model, d: bridge.DisplayId, row: Option<u64>) -> bool {
+    match m.over { .Some(o) => o.display == d && o.row == row, .None => false }
+}
+
+fn Model.side(m: Model, d: bridge.DisplayId) -> Option<view Side> {
+    let i = m.sides.find_index { x => x.display == d }?
+    m.sides.get_view(i)
+}
+
+/// Takes in what the pointer did.
+fn Model.on_hand(mut m: Model, display: bridge.DisplayId, hand: Hand) needs { bridge.Mac, Desk } {
+    if hand is .Left {
+        // The pointer can be on the next display's before this one hears that it left.
+        if !m.is_over(display) { return }
+        m.over = .None
+        m.follow_sides()
+        return
+    }
+    let o: Over = if m.is_over(display) && std.mem.take(mut m.over) is .Some(known) { known } else { Over { display } }
+    let action: Option<(core.Target, core.ItemAction)> = .None
+    match hand {
+        .At { row } => o.row = row
+        .Down { row } => {
+            o.row = row
+            o.pressed = row
+        }
+        .Up { row } => {
+            // Moving off the row before letting go is a change of mind.
+            if row is .Some(k) && o.pressed == row {
+                action = match o.menu {
+                    .Some(menu) => if menu.covers(k) { .Some((menu.target, menu.lines[k - menu.at].0)) } else { .None }
+                    .None => match m.item_of(display, k) { .Some(item) => .Some((item.target, .Switch)), .None => .None }
+                }
+                o.menu = .None
+            }
+            o.pressed = .None
+        }
+        .Menu { row } => {
+            o.row = row
+            o.pressed = .None
+            // Rows under an open menu can't be seen.
+            let covered = match (o.menu, row) { (.Some(menu), .Some(k)) => menu.covers(k), _ => false }
+            o.menu = match row { .Some(k) if !covered => m.menu_for(display, k), _ => .None }
+        }
+        .Turn { rows } => if o.menu is .None {
+            o.wheel += rows
+            let whole = o.wheel.trunc()
+            o.wheel -= whole
+            m.turn(display, whole.to_i64())
+        }
+        .Left => {}
+    }
+    m.over = .Some(o)
+    if action is .Some(a) { m.step(.On { target: a.0, action: a.1 }) }
+}
+
+/// Scrolls by this many rows, as far as the list goes.
+priv fn Model.turn(mut m: Model, display: bridge.DisplayId, by: i64) {
+    let .Some(i) = m.sides.find_index { x => x.display == display } else { return }
+    let last = (m.sides[i].rows.len() - m.sides[i].count).to_i64()
+    m.sides[i].top = std.num.clamp(m.sides[i].top.to_i64() + std.num.clamp(by, 0 - last, last), 0, last).to_u64()
+}
+
+/// The item in this row, counted from the first in sight.
+priv fn Model.item_of(m: Model, display: bridge.DisplayId, row: u64) -> Option<core.Item> {
+    let side = m.side(display)?
+    if row >= side.count { return .None }
+    match side.rows[side.top + row] { .Item { index } => .Some(side.list.items[index]), .Heading { .. } => .None }
+}
+
+priv fn Model.menu_for(m: Model, display: bridge.DisplayId, row: u64) -> Option<Menu> {
+    let item = m.item_of(display, row)?
+    let a = m.engine.world.app(item.app)?
+    let name = a.app.name.clone()
+    let lines: Vec<(core.ItemAction, str)> = []
+    if item.target is .Window { id } && m.engine.world.window(id) is .Some(e) {
+        lines.push((.Close, "Close window"))
+        lines.push((.Minimize, if e.window.minimized { "Bring back" } else { "Minimize" }))
+    }
+    lines.push((.Hide, "${if a.app.hidden { "Show" } else { "Hide" }} $name"))
+    lines.push((.Quit, "Quit $name"))
+    lines.push((.Ignore, "Don't list $name"))
+    if !m.engine.world.ignored.is_empty() { lines.push((.ListIgnored, "List all apps again")) }
+    lines.push((.Pause, "${if m.engine.paused_in(item.app) { "Resume" } else { "Pause" }} shortcuts in $name"))
+    // Below the item, or above it where the display ends too soon.
+    let place = display_of(m.engine.world, display)?
+    let side = m.side(display)?
+    let look = m.engine.settings.look
+    let top = side_frame(look, m.engine.settings.sidebar, place, side.count, 0, true).y
+    let room = ((place.y + place.height - top - 2.0 * PANEL_PAD) / row_height(look)).to_u64()
+    let count = lines.len()
+    let at = if row + 1 + count <= room { row + 1 } else if row >= count { row - count } else { room - std.num.min(room, count) }
+    .Some(Menu { target: item.target, row, at, lines })
+}
+
+/// The windows of the sidebars.
+fn Model.shell_sides(m: Model, mut sh: ui.app.Shell<Win, Msg>) {
+    let s = m.engine.settings.sidebar
+    let look = m.engine.settings.look
+    for side in m.sides {
+        let .Some(place) = display_of(m.engine.world, side.display) else { continue }
+        let more: u64 = 0
+        if m.over is .Some(o) && o.display == side.display && o.menu is .Some(menu) {
+            let end = menu.at + menu.lines.len()
+            if end > side.count { more = end - side.count }
+        }
+        let f = side_frame(look, s, place, side.count, more, m.is_over(side.display))
+        sh.window_with(.Side { display: side.display }, "Sidebar", ui.app.WindowSpec {
+            kind: .FloatingPanel { size: ui.app.Size.new(f.w, f.h), origin: .Some(mac_origin(m.engine.world, f)), focus: .NoKey, visible: !side.hidden }
+            theme: ui_theme(look.theme)
+            motion: .Instant
+        })
+    }
+}
+
+/// Whether an app covers all of this display.
+priv fn full_screen(w: core.World, d: bridge.DisplayId) -> bool {
+    for s in w.spaces { if s.display == d && s.visible && s.fullscreen { return true } }
+    false
+}

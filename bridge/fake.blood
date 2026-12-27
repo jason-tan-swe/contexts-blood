@@ -26,6 +26,8 @@ pub service Mac.FakeControl {
     fn open_app(name: str) -> AppId
     /// Opens in front, with the keyboard.
     fn open_window(app: AppId, title: str) -> WindowId
+    /// What macOS says about a window now.
+    fn window(id: WindowId) -> Option<Window>
     fn close_window(window: WindowId)
     fn focus_window(window: WindowId)
     fn quit_app(app: AppId)
@@ -325,6 +327,7 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         }
     }
 
+    fn window(id: WindowId) -> Option<Window> { state.with { mut s => window(s, id) } }
     fn close_window(window: WindowId) { state.with { mut s => let _ = close(mut s, window) } }
     fn focus_window(window: WindowId) { state.with { mut s => let _ = focus(mut s, window) } }
     fn quit_app(app: AppId) { state.with { mut s => let _ = quit(mut s, app) } }

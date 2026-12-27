@@ -141,6 +141,20 @@ display the pointer is on.
 - **Losing the keyboard closes a list that stays open,** because the user clicked elsewhere. A list that is held
   open ends when the keys are let go, so it only follows those.
 
+The sidebar is one window for each display. Under the pointer, only its width and its lower edge change:
+
+- **The strip and the open list have the same rows,** and the icons stay where they are, on the right edge too. So
+  what the pointer went for is still under it when the strip opens.
+- **At the edge** it is a line of 2 points that opens when the pointer touches it. No other way of watching the
+  pointer is needed.
+- **The menu of an item covers rows of the list,** so there is no window more that the pointer could leave by
+  mistake. It opens below the item, or above it where the display ends.
+- **What the pointer is on doesn't move.** The list only follows the window that the user is in while the pointer
+  is elsewhere.
+- **"Don't list" and "Pause shortcuts" are kept in the engine,** in `World.ignored` and `Engine.paused_in`, apart
+  from the settings, because the app never writes to the settings file. They last until the app ends, and from
+  C-07 on they belong into its state file.
+
 The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
 pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app
 icons are colored squares, because only macOS has the real ones.

@@ -17,6 +17,11 @@ pub fn open_windows(windows: Vec<(str, str)>) -> Vec<bridge.WindowId> needs { br
     out
 }
 
+/// Puts a window into this Space.
+pub fn place(window: bridge.WindowId, space: bridge.SpaceId) needs { bridge.Mac.FakeControl } {
+    if bridge.Mac.FakeControl.window(window) is .Some(w) { bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { space: .Some(space), ..w } }) }
+}
+
 /// What the modifier keys are, as `bridge.Modifiers`.
 pub fn hold(bits: u32) needs { bridge.Mac.FakeControl } {
     bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits }, time_ns: 0 })

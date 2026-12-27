@@ -27,7 +27,7 @@ fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
 }
 
 /// What the UI package reports for one notch of a mouse wheel.
-priv const WHEEL_NOTCH: f32 = 40.0
+const WHEEL_NOTCH: f32 = 40.0
 
 priv const BAR_WIDTH: f32 = 2.0
 

@@ -105,7 +105,6 @@ pub struct RowStyles {
 pub fn RowStyles.new(mut v: ui.View<Msg>, look: core.Look) -> RowStyles {
     let c = colors(look.theme)
     let font = ui.Font.sized(look.font_size, ui.FACE_REGULAR)
-    let small = look.font_size - 2.0
     let ink = ui.Style { font }
     let row = ui.Style { pad: ui.Insets.xy(ROW_PAD, 0.0), radius: PANEL_RADIUS - PANEL_PAD + 2.0 }
     RowStyles {
@@ -117,14 +116,26 @@ pub fn RowStyles.new(mut v: ui.View<Msg>, look: core.Look) -> RowStyles {
         quiet: v.style(ink.with_color(c.quiet))
         selected_title: v.style(ink.with_color(c.on_selected))
         selected_quiet: v.style(ink.with_color(c.quiet_on_selected))
-        heading: v.style(ui.Style { font: ui.Font.sized(small, ui.FACE_SEMIBOLD), color: .Some(c.quiet) })
-        badge: v.style(ui.Style { bg: .Some(c.badge), pad: ui.Insets.xy(5.0, 0.0), radius: line_height(small) / 2.0 })
-        badge_text: v.style(ui.Style { font: ui.Font.sized(small, ui.FACE_MEDIUM), color: .Some(c.on_badge) })
+        heading: v.style(heading_style(look))
+        badge: v.style(badge_style(look))
+        badge_text: v.style(badge_text_style(look))
     }
 }
 
+fn badge_style(look: core.Look) -> ui.Style {
+    ui.Style { bg: .Some(colors(look.theme).badge), pad: ui.Insets.xy(5.0, 0.0), radius: line_height(look.font_size - 2.0) / 2.0 }
+}
+
+fn badge_text_style(look: core.Look) -> ui.Style {
+    ui.Style { font: ui.Font.sized(look.font_size - 2.0, ui.FACE_MEDIUM), color: .Some(colors(look.theme).on_badge) }
+}
+
+fn heading_style(look: core.Look) -> ui.Style {
+    ui.Style { font: ui.Font.sized(look.font_size - 2.0, ui.FACE_SEMIBOLD), color: .Some(colors(look.theme).quiet) }
+}
+
 /// Text that stays on one line, cut off where the room ends.
-priv fn one_line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, style: ui.StyleId) {
+fn one_line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, style: ui.StyleId) {
     v.text_box(key, text, w, .Fixed { pt: line_height(size) }, style)
 }
 
@@ -170,7 +181,7 @@ priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge:
     v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, gap: GAP, align: .Center, style: if selected { st.selected_row } else { st.row } }) { mut v =>
         draw_icon(w, item.app, st.look.icon_size, mut v)
         one_line(mut v, "title", text.title, .Fill, size, if selected { st.selected_title } else if item.last { st.unused } else { st.title })
-        if !badge.is_empty() { draw_badge(badge, st, mut v) }
+        if !badge.is_empty() { draw_badge(badge, size, st.badge, st.badge_text, mut v) }
         if named && !text.app.is_empty() {
             // The title is what tells the windows apart, so a long name can't push it out.
             v.row("app", ui.Box { w: .Hug, max_w: APP_SHARE * v.vp().w }) { mut v =>
@@ -191,9 +202,9 @@ pub fn draw_icon(w: core.World, app: bridge.AppId, size: f32, mut v: ui.View<Msg
     }
 }
 
-priv fn draw_badge(text: str, st: RowStyles, mut v: ui.View<Msg>) {
-    let small = st.look.font_size - 2.0
-    v.row("badge", ui.Box { w: .Hug, h: .Fixed { pt: line_height(small) }, align: .Center, style: st.badge }) { mut v =>
-        one_line(mut v, "text", text, .Hug, small, st.badge_text)
+fn draw_badge(text: str, size: f32, box: ui.StyleId, words: ui.StyleId, mut v: ui.View<Msg>) {
+    let small = size - 2.0
+    v.row("badge", ui.Box { w: .Hug, h: .Fixed { pt: line_height(small) }, align: .Center, style: box }) { mut v =>
+        one_line(mut v, "text", text, .Hug, small, words)
     }
 }

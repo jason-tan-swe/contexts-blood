@@ -64,6 +64,37 @@ priv fn grouped(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHos
     }
 }
 
+/// The sidebar of a Mac with two Spaces: at rest, under the pointer, and with an item's menu.
+priv fn sidebar(folder: str, theme: core.Theme, edge: core.Edge) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        for i in 1u32..3 {
+            bridge.Mac.FakeControl.emit(.SpaceUpdated { space: bridge.Space { id: bridge.SpaceId { number: i.to_u64() }, display: MAIN_DISPLAY.id, index: i, visible: i == 1, fullscreen: false } })
+        }
+        let ids = open_windows([
+            ("Safari", "Weather this week"), ("Mail", "Inbox"), ("Notes", "Shopping"), ("Safari", "Train times"), ("Slack", "general")
+            ("Visual Studio Code", "index.html"), ("Terminal", "~/projects/website")
+        ])
+        for i in 0..ids.len() { place(ids[i], bridge.SpaceId { number: if i < 5 { 1 } else { 2 } }) }
+        bridge.Mac.FakeControl.focus_window(ids[1])
+        bridge.Mac.FakeControl.emit(.AppBadge { app: bridge.AppId { pid: 104 }, text: "3" })
+        let _ = bridge.Mac.send(.MinimizeWindow { window: ids[2], on: true })
+        let st = settings(theme)
+        st.sidebar.edge = edge
+        let s = Stage.open(move st)
+        let win = app.Win.Side { display: MAIN_DISPLAY.id }
+        let name: str = if edge == .Left { "sidebar" } else { "sidebar-right" }
+        if s.shown(win) is .Some(w) { save(folder, "$name-strip", theme, w)? }
+        s.send(win, .Side { display: MAIN_DISPLAY.id, hand: .At { row: .Some(4) } })
+        s.turn()
+        if s.shown(win) is .Some(w) { save(folder, "$name-open", theme, w)? }
+        if edge == .Right { return }
+        s.send(win, .Side { display: MAIN_DISPLAY.id, hand: .Menu { row: .Some(4) } })
+        s.turn()
+        if s.shown(win) is .Some(w) { save(folder, "$name-menu", theme, w)? }
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() != 1 {
@@ -75,6 +106,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             for theme in [core.Theme.Dark, core.Theme.Light] {
                 for count in [1u64, 20, 200] { switcher(args[0], theme, count)? }
                 grouped(args[0], theme)?
+                for edge in [core.Edge.Left, core.Edge.Right] { sidebar(args[0], theme, edge)? }
             }
         }
         0
