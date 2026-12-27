@@ -29,6 +29,7 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
 | `probe/` | A program that reports which Mac calls work | Yes |
 | `stage/` | Runs the whole app without a Mac, for tests of whole sessions and for the pictures in `docs/pictures` | No |
+| `stage/windows/` | A program for the hosted Macs: opens the app's real windows, with a made-up Mac behind them, and checks that macOS puts them where the app wants them | Yes |
 | `pkg/` | A pinned copy of Blood's UI package. See [toolchain.md](toolchain.md) | Yes |
 
 `core/` depends only on `bridge/` and on packages of Blood's own that touch nothing outside: `verify` for its
@@ -173,6 +174,24 @@ display the pointer is on.
   never take keys but take the pointer. They show the same rows, as many as fit on the smallest display.
 - **Losing the keyboard closes a list that stays open,** because the user clicked elsewhere. A list that is held
   open ends when the keys are let go, so it only follows those.
+
+The sidebar is one window for each display. While the pointer is on it, only its width and its lower edge
+change:
+
+- **The strip and the open list have the same rows,** and the icons stay where they are, on the right edge too. So
+  what the pointer went for is still under it when the strip opens.
+- **At the edge** it is a line of 2 points that opens when the pointer touches it. No other way of watching the
+  pointer is needed.
+- **The menu of an item covers rows of the list,** so there is no window more that the pointer could leave by
+  mistake. It opens below the item, or above it where the display ends.
+- **As little as possible moves under the pointer.** The upper edge stays where it was, so a window that opens or
+  closes only moves the rows below it. The list doesn't scroll by itself, and while a menu is open, it stays as
+  it is. A click counts only for the item that the button went down on.
+- **An always visible Dock on the same edge covers the strip,** because it is above it. The sidebar belongs on
+  the other edge then.
+- **"Don't list" and "Pause shortcuts" are kept in the engine,** in `World.ignored` and `Engine.paused_in`, apart
+  from the settings, because the app never writes to the settings file. They last until the app ends, and from
+  C-07 on they belong into its state file.
 
 The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
 pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app

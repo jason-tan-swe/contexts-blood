@@ -5,10 +5,9 @@ namespace app
 @derive(Copy, Eq, Show)
 pub struct Frame { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
-pub fn display(w: core.World, id: Option<bridge.DisplayId>) -> Option<bridge.Display> {
-    let wanted = id?
-    w.displays.get_cloned(w.displays.find_index { d => d.id == wanted }?)
-}
+pub fn display(w: core.World, id: Option<bridge.DisplayId>) -> Option<bridge.Display> { display_of(w, id?) }
+
+pub fn display_of(w: core.World, id: bridge.DisplayId) -> Option<bridge.Display> { w.displays.get_cloned(w.displays.find_index { d => d.id == id }?) }
 
 /// macOS wants the lower left corner, up from the bottom of the main display.
 pub fn mac_origin(w: core.World, f: Frame) -> ui.app.Point { ui.app.Point.new(f.x, main_height(w) - f.y - f.h) }

@@ -25,7 +25,7 @@ pub struct Picks {
 /// More than this many queries aren't remembered. The oldest go first.
 pub const MAX_PICKS: u64 = 200
 
-/// What a pick calls this app.
+/// What tells this app from others, also after a restart: its bundle ID, or its name when it has none.
 pub fn AppEntry.key(a: AppEntry) -> view str { if a.folded_id.is_empty() { a.folded } else { a.folded_id } }
 
 pub fn Picks.remember(mut p: Picks, query: str, app: AppEntry, window: Option<view WindowEntry>) {

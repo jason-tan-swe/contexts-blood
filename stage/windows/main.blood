@@ -1,0 +1,59 @@
+/// The app in real windows, but with a made-up Mac behind it. Only a Mac can run this. It checks what the tests
+/// can't see: that the UI package and macOS do with the windows what the app asked for.
+namespace stage.windows
+
+priv fn turns(mut r: ui.app.Runner<app.Win, app.Msg>, mut m: app.Model) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+    for _ in 0..12u64 {
+        let _ = r.next(mut m, { m, mut sh => m.shell(mut sh) }, { win, m, mut v => m.draw(win, mut v) }, { mut m, move msg, mut cmds => m.on(msg, mut cmds) })
+    }
+}
+
+priv fn say(mut r: ui.app.Runner<app.Win, app.Msg>, mut m: app.Model, win: app.Win, move msg: app.Msg) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+    let _ = r.send(mut m, win, move msg) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
+    turns(mut r, mut m)
+}
+
+priv fn left_edge(mut r: ui.app.Runner<app.Win, app.Msg>, win: app.Win) -> f32 needs { ui.WindowHost } {
+    let x: f32 = -1.0
+    let _ = r.with_window(win) { mut w => if w.panel_origin() is .Some(at) { x = at.0 } }
+    x
+}
+
+/// The sidebar on the right, as a line, open, and as a line again. macOS takes a window only to where all of its
+/// first 32 points are on a display. So the line can be at the edge only if the window really is that thin.
+priv fn thin_sidebar() -> Vec<str> needs { ui.WindowHost } {
+    let wrong: Vec<str> = []
+    provide { bridge.Mac.Fake(), app.Desk.Live } {
+        let settings = core.Settings.default()
+        settings.sidebar.show = .AtEdge
+        settings.sidebar.edge = .Right
+        let m = app.Model.new(move settings)
+        let r = ui.app.Runner.open<app.Win, app.Msg>()
+        defer r.close()
+        r.set_idle_wait_ms(20)
+        turns(mut r, mut m)
+        let window = r.window_handle(.Keeper)
+        let frame = match app.Desk.pointer_display(window) { .Some(f) => f, .None => return ["macOS names no display"] }
+        let display = bridge.Display { id: bridge.DisplayId { number: 1 }, x: frame.x, y: 0.0, width: frame.w, height: frame.h, main: true }
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display })
+        let _ = stage.open_windows([("Notes", "Shopping"), ("Safari", "News"), ("Mail", "Inbox")])
+        say(mut r, mut m, .Keeper, .Opened { window })
+        let win = app.Win.Side { display: display.id }
+        let right = frame.x + frame.w
+        for step in [("at rest", 2.0f32), ("open", 260.0f32), ("at rest again", 2.0f32), ("open again", 260.0f32), ("at rest at last", 2.0f32)] {
+            if step.1 > 2.0 { say(mut r, mut m, win, .Side { display: display.id, hand: .At { row: .Some(1) } }) }
+            if step.0.starts_with("at rest ") { say(mut r, mut m, win, .Side { display: display.id, hand: .Left }) }
+            let x = left_edge(mut r, win)
+            let w = match r.window(win) { .Some(w) => w.w, .None => 0.0 }
+            if w != step.1 { wrong.push("The sidebar ${step.0} is $w wide and not ${step.1}.") }
+            if x != right - step.1 { wrong.push("The sidebar ${step.0} starts at $x and not at ${right - step.1}.") }
+        }
+    }
+    wrong
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let wrong = provide { ui.WindowHost } { thin_sidebar() }
+    for w in wrong { std.sys.Stdio.eprintln(w) }
+    if wrong.is_empty() { 0 } else { 1 }
+}

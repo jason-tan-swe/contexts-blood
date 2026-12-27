@@ -1,0 +1,139 @@
+/// Draws the sidebar. Its icons stay where they are when the strip opens, so on the right edge everything is the
+/// other way around.
+namespace app
+
+/// What one frame needs, so that each style is made once and not for every row.
+@derive(Copy)
+priv struct SideStyles {
+    look: core.Look
+    /// Along the left edge.
+    left: bool
+    /// Open, and not only a strip.
+    open: bool
+    row: ui.StyleId
+    current: ui.StyleId
+    selected: ui.StyleId
+    menu: ui.StyleId
+    title: ui.StyleId
+    unused: ui.StyleId
+    selected_title: ui.StyleId
+    heading: ui.StyleId
+    line: ui.StyleId
+    badge: ui.StyleId
+    badge_text: ui.StyleId
+}
+
+priv fn SideStyles.new(mut v: ui.View<Msg>, look: core.Look, left: bool, open: bool) -> SideStyles {
+    let c = colors(look.theme)
+    let align: Option<ui.TextAlign> = .Some(if left { .Left } else { .Right })
+    // The sidebar's border takes a point of the padding.
+    let row = ui.Style { pad: ui.Insets.xy(SIDE_PAD - 1.0, 0.0) }
+    let ink = ui.Style { font: ui.Font.sized(look.font_size, ui.FACE_REGULAR), text_align: align }
+    SideStyles {
+        look, left, open
+        row: v.style(row)
+        current: v.style(row.with_bg(c.here))
+        selected: v.style(row.with_bg(c.selected))
+        menu: v.style(row.with_bg(c.here))
+        title: v.style(ink.with_color(c.text))
+        unused: v.style(ink.with_color(c.quiet))
+        selected_title: v.style(ink.with_color(c.on_selected))
+        heading: v.style(ui.Style { text_align: align, ..heading_style(look) })
+        line: v.style(ui.Style { bg: .Some(c.border) })
+        badge: v.style(badge_style(look))
+        badge_text: v.style(badge_text_style(look))
+    }
+}
+
+fn Model.draw_side(m: Model, display: bridge.DisplayId, mut v: ui.View<Msg>) {
+    let look = m.engine.settings.look
+    let s = m.engine.settings.sidebar
+    let c = colors(look.theme)
+    let open = m.is_over(display)
+    if !open && s.show == .AtEdge {
+        v.col("side", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(c.quiet) }) }) { mut _ => }
+    } else {
+        let r = PANEL_RADIUS
+        let radii = if s.edge == .Left { ui.CornerRadii.new(0.0, r, r, 0.0) } else { ui.CornerRadii.new(r, 0.0, 0.0, r) }
+        let panel = v.style(ui.Style { bg: .Some(c.panel), border: .Some(c.border), border_w: 1.0, radii: .Some(radii), pad: ui.Insets.xy(1.0, PANEL_PAD) })
+        let st = SideStyles.new(mut v, look, s.edge == .Left, open)
+        v.col("side", ui.Box { h: .Fill, style: panel }) { mut v => m.draw_side_rows(display, st, mut v) }
+    }
+    v.on_input { move e =>
+        let row: Option<u64> = if e.x < 0.0 || e.x >= e.rect.w || e.y >= e.rect.h - PANEL_PAD { .None } else { row_at(e.y - PANEL_PAD, row_height(look), std.u64.MAX) }
+        match e.kind {
+            // Only a new row changes anything.
+            .Move => if m.at_row(display, row) { .Take } else { .Send(.Side { display, hand: .At { row } }) }
+            .Leave => .Send(.Side { display, hand: .Left })
+            // Control with a click is the right button, as everywhere on a Mac.
+            .Down { button: .Left, .. } if e.mods.ctrl => .Send(.Side { display, hand: .Menu { row } })
+            .Down { button: .Left, .. } => .Send(.Side { display, hand: .Down { row } })
+            .Up { button: .Left } => .Send(.Side { display, hand: .Up { row } })
+            .Down { button: .Right, .. } => .Send(.Side { display, hand: .Menu { row } })
+            .Wheel { dy, precise, .. } => .Send(.Side { display, hand: .Turn { rows: dy / (if precise { row_height(look) } else { WHEEL_NOTCH }) } })
+            _ => .Pass
+        }
+    }
+}
+
+priv fn Model.draw_side_rows(m: Model, display: bridge.DisplayId, st: SideStyles, mut v: ui.View<Msg>) {
+    let .Some(side) = m.side(display) else { return }
+    let menu: Option<view Menu> = match m.over.menu { .Some(x) if m.is_over(display) => .Some(x), _ => .None }
+    let under: Option<u64> = if m.is_over(display) { m.over.row } else { .None }
+    let end = match menu { .Some(x) => std.num.max(side.count, x.at + x.lines.len()), .None => side.count }
+    for k in 0..end {
+        if menu is .Some(x) && x.covers(k) {
+            draw_menu_line(k, x.lines[k - x.at].1, under == .Some(k), st, mut v)
+            continue
+        }
+        if k >= side.count { continue }
+        match side.rows[side.top + k] {
+            .Heading { group } => draw_side_heading(k, heading(m.engine.world, side.list.groups[group].of), st, mut v)
+            .Item { index } => {
+                // While its menu is open, the item stays marked.
+                let marked = match menu { .Some(x) => k == x.row, .None => under == .Some(k) }
+                let item = side.list.items[index]
+                let style = if marked { st.selected } else if side.list.current == .Some(index) { st.current } else { st.row }
+                m.draw_side_item(k, item, style, if marked { st.selected_title } else if item.last { st.unused } else { st.title }, st, mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_menu_line(k: u64, text: str, marked: bool, st: SideStyles, mut v: ui.View<Msg>) {
+    v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, align: .Center, style: if marked { st.selected } else { st.menu } }) { mut v =>
+        one_line(mut v, "text", text, .Fill, st.look.font_size, if marked { st.selected_title } else { st.title })
+    }
+}
+
+/// In the strip, a line between the groups has to do. Nothing is above the first one.
+priv fn draw_side_heading(k: u64, text: str, st: SideStyles, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: SIDE_PAD - 1.0, right: SIDE_PAD - 1.0, top: 0.0, bottom: if st.open { 3.0 } else { 0.0 } }
+    v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, align: if st.open { .End } else { .Center }, pad }) { mut v =>
+        if st.open {
+            one_line(mut v, "heading", text, .Fill, st.look.font_size - 2.0, st.heading)
+        } else if k > 0 {
+            v.col("line", ui.Box { h: .Fixed { pt: 1.0 }, style: st.line }) { mut _ => }
+        }
+    }
+}
+
+/// The size of the dot that says in the strip that something is unread.
+priv const DOT: f32 = 7.0
+
+priv fn Model.draw_side_item(m: Model, k: u64, item: core.Item, style: ui.StyleId, ink: ui.StyleId, st: SideStyles, mut v: ui.View<Msg>) {
+    let badge: str = match m.engine.world.app(item.app) { .Some(a) if m.engine.settings.badges => a.badge.clone(), _ => "" }
+    v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, gap: GAP, align: .Center, style }) { mut v =>
+        if !st.open && !badge.is_empty() {
+            let x = if st.left { v.vp().w - DOT - 2.0 } else { 1.0 }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, 3.0, DOT, DOT), fill: colors(st.look.theme).badge, radius: DOT / 2.0 })
+        }
+        if st.left { draw_icon(m.engine.world, item.app, st.look.icon_size, mut v) }
+        if st.open {
+            if !st.left && !badge.is_empty() { draw_badge(badge, st.look.font_size, st.badge, st.badge_text, mut v) }
+            one_line(mut v, "title", item_text(m.engine.world, item).title, .Fill, st.look.font_size, ink)
+            if st.left && !badge.is_empty() { draw_badge(badge, st.look.font_size, st.badge, st.badge_text, mut v) }
+        }
+        if !st.left { draw_icon(m.engine.world, item.app, st.look.icon_size, mut v) }
+    }
+}

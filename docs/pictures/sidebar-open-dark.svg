@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="308" height="312" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#0b0d11"/>
+<g transform="translate(24 24)">
+<path d="M 0.5 0.5 H 249.5 A 10 10 0 0 1 259.5 10.5 V 253.5 A 10 10 0 0 1 249.5 263.5 H 0.5 A 0 0 0 0 1 0.5 263.5 V 0.5 A 0 0 0 0 1 0.5 0.5 Z" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
+<rect x="1" y="34" width="258" height="28" rx="0" fill="#2f3136"/>
+<rect x="1" y="118" width="258" height="28" rx="0" fill="#2a5db8"/>
+<rect x="235.2" y="124.5" width="16.8" height="15" rx="7.5" fill="#c93a35"/>
+<rect x="8" y="38" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="18" y="52.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="8" y="66" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="18" y="80.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="8" y="94" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="18" y="108.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="8" y="122" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="18" y="136.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="8" y="150" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="18" y="164.4" font-size="12.4" text-anchor="middle" fill="#ffffff">N</text>
+<rect x="8" y="206" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="18" y="220.4" font-size="12.4" text-anchor="middle" fill="#ffffff">T</text>
+<rect x="8" y="234" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="18" y="248.4" font-size="12.4" text-anchor="middle" fill="#ffffff">V</text>
+<text x="8" y="27.35" font-size="11" font-weight="600" fill="#9a9da5">Desktop 1</text>
+<text x="36" y="52.55" font-size="13" fill="#e8e9ec">Inbox</text>
+<text x="36" y="80.55" font-size="13" fill="#e8e9ec">Train times</text>
+<text x="36" y="108.55" font-size="13" fill="#e8e9ec">Weather this week</text>
+<text x="36" y="136.55" font-size="13" fill="#ffffff">general</text>
+<text x="240.2" y="135.85" font-size="11" font-weight="500" fill="#ffffff">3</text>
+<text x="36" y="164.55" font-size="13" fill="#9a9da5">Shopping</text>
+<text x="8" y="195.35" font-size="11" font-weight="600" fill="#9a9da5">Desktop 2</text>
+<text x="36" y="220.55" font-size="13" fill="#e8e9ec">~/projects/website</text>
+<text x="36" y="248.55" font-size="13" fill="#e8e9ec">index.html</text>
+</g>
+</svg>

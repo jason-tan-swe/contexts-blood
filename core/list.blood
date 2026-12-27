@@ -71,7 +71,7 @@ priv fn ignores_window(rules: Vec<Rule>, app: AppEntry, window: WindowEntry) -> 
 }
 
 /// Whether a rule leaves out all of the app, and not only some of its windows.
-priv fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
+fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
     for r in rules { if r.title is .None && r.covers_app(app) { return true } }
     false
 }
@@ -181,7 +181,7 @@ pub fn World.list_for(w: World, options: ListOptions, display: Option<bridge.Dis
         if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
         if !on_space(w, e.window, options.spaces) { continue }
         if options.this_display && e.window.display is .Some(d) && display is .Some(here) && d != here { continue }
-        if ignores_window(options.ignore, a, e) { continue }
+        if ignores_window(options.ignore, a, e) || w.ignored.contains(a.key()) { continue }
         let place = Placement.InOrder
         if e.window.minimized { place = place.or_later(options.minimized) }
         if a.app.hidden { place = place.or_later(options.hidden) }
@@ -218,7 +218,7 @@ priv fn World.add_windowless(w: World, options: ListOptions, app: Option<bridge.
     for a in w.apps {
         if a.app.background { continue }
         if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
-        if has_windows(w, a.app.id) || ignores_app(options.ignore, a) { continue }
+        if has_windows(w, a.app.id) || ignores_app(options.ignore, a) || w.ignored.contains(a.key()) { continue }
         let place = options.windowless
         if a.app.hidden { place = place.or_later(options.hidden) }
         if place == .LeftOut { continue }

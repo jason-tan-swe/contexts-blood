@@ -1,0 +1,92 @@
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -306,7 +306,7 @@ priv fn diff_window_props<WinId, Msg>(
+         if !(old_sz == new_sz) || min_changed {
+             let wp = clamp_logical_pt(new_sz.w, new_min.w)
+             let hp = clamp_logical_pt(new_sz.h, new_min.h)
+-            if wp >= 10u32 && hp >= 10u32 {
++            if wp > 0u32 && hp > 0u32 {
+                 let wf = wp.to_f32()
+                 let hf = hp.to_f32()
+                 if wf != prev_vw || hf != prev_vh {
+--- a/pkg/ui/app/spec.blood
++++ b/pkg/ui/app/spec.blood
+@@ -317,9 +317,8 @@ priv fn clamp_open_dim(dim: f32, min_pt: f32) -> u64 {
+     if floor_u.to_f32() < want { floor_u + 1u64 } else { floor_u }
+ }
+ 
+-/// Clamps a reactive `FloatingPanel` / `OverlayHud` dimension to `[ceil(min), 16384]` (or `0` if `< 10`).
++/// Clamps a reactive `FloatingPanel` / `OverlayHud` dimension to `[ceil(min), 16384]`.
+ @budget(max_heap_allocs: 0)
+ priv fn clamp_logical_pt(v: f32, min_pt: f32) -> u32 {
+-    let d = clamp_open_dim(v, min_pt)
+-    if d < 10u64 { 0u32 } else { d.to_u32() }
++    clamp_open_dim(v, min_pt).to_u32()
+ }
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -1543,7 +1543,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
+ - (void)setFrameSize:(NSSize)newSize {
+     [super setFrameSize:newSize];
+     BORROW_SHELL(s, self.shellHandle);
+-    if (!s || !s->metal || newSize.width < 10 || newSize.height < 10) return;
++    if (!s || !s->metal || newSize.width < 1 || newSize.height < 1) return;
++    if (!s->is_panel && (newSize.width < 10 || newSize.height < 10)) return;
+     float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
+     if (s->window) {
+         float bs = (float)s->window.backingScaleFactor;
+@@ -2937,8 +2938,9 @@ static uint64_t poll_headless_shell(
+             if (consumed > 0u && ev.kind == 2u) {
+                 float rw = (float)ev.a / 16.0f;
+                 float rh = (float)ev.b / 16.0f;
+-                if (rw < 10.0f) rw = 10.0f;
+-                if (rh < 10.0f) rh = 10.0f;
++                float least = cur->is_panel ? 1.0f : 10.0f;
++                if (rw < least) rw = least;
++                if (rh < least) rh = least;
+                 if (cur->min_w_pt > rw) rw = cur->min_w_pt;
+                 if (cur->min_h_pt > rh) rh = cur->min_h_pt;
+                 if (rw > 16384.0f) rw = 16384.0f;
+@@ -4307,8 +4309,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
+         NSRect old_f = s->window.frame;
+         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
+         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
+-        if (phys_w < 16.0) phys_w = 16.0;
+-        if (phys_h < 16.0) phys_h = 16.0;
++        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
++        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
+         CGFloat top_y = old_f.origin.y + old_f.size.height;
+         CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
+         if (s->is_panel && !s->has_origin) {
+@@ -4362,7 +4364,8 @@ float blood_ui_ui_scale(uint64_t host) {
+ 
+ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
+     BORROW_SHELL(s, host);
+-    if (!s || w_pt < 10u || h_pt < 10u) return;
++    if (!s || w_pt < 1u || h_pt < 1u) return;
++    if (!s->is_panel && (w_pt < 10u || h_pt < 10u)) return;
+     uint32_t min_w_u = s->min_w_pt > 0.0f ? (uint32_t)ceilf(s->min_w_pt) : 0u;
+     uint32_t min_h_u = s->min_h_pt > 0.0f ? (uint32_t)ceilf(s->min_h_pt) : 0u;
+     if (w_pt < min_w_u) w_pt = min_w_u;
+@@ -4386,8 +4389,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
+         NSRect old_f = s->window.frame;
+         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
+         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);
+-        if (phys_w < 16.0) phys_w = 16.0;
+-        if (phys_h < 16.0) phys_h = 16.0;
++        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
++        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
+         if (fabs(old_f.size.width - phys_w) < 0.5 && fabs(old_f.size.height - phys_h) < 0.5) {
+             return;
+         }
+--- a/pkg/ui/window/shell.blood
++++ b/pkg/ui/window/shell.blood
+@@ -205,7 +205,7 @@ pub fn Window.set_window_level(mut sh: ui.Window, level: ui.WindowLevel) -> bool
+ /// Updates logical viewport size in points.
+ @budget(max_heap_allocs: 0)
+ pub fn Window.set_logical_size(mut sh: ui.Window, w_pt: u32, h_pt: u32) needs { ui.WindowHost } {
+-    if sh.core.host_handle() != 0u64 && w_pt >= 10u32 && h_pt >= 10u32 {
++    if sh.core.host_handle() != 0u64 && w_pt > 0u32 && h_pt > 0u32 {
+         ui.WindowHost.set_logical_size(sh.core.host_handle(), w_pt, h_pt)
+     }
+ }

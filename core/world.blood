@@ -62,6 +62,8 @@ pub struct World {
     pub revision: u64 = 0
     /// Events were lost, so some of this may be wrong until a whole scan has arrived.
     pub outdated: bool = false
+    /// Apps that no list shows, whatever its options say, as `AppEntry.key`. The user chose them in the sidebar.
+    pub ignored: Vec<str> = []
     /// What the switcher is bringing to the front, until macOS says what is there.
     priv raising: Option<Target> = .None
     priv clock: u64 = 0

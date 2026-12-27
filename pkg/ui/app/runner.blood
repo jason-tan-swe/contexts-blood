@@ -306,7 +306,7 @@ priv fn diff_window_props<WinId, Msg>(
         if !(old_sz == new_sz) || min_changed {
             let wp = clamp_logical_pt(new_sz.w, new_min.w)
             let hp = clamp_logical_pt(new_sz.h, new_min.h)
-            if wp >= 10u32 && hp >= 10u32 {
+            if wp > 0u32 && hp > 0u32 {
                 let wf = wp.to_f32()
                 let hf = hp.to_f32()
                 if wf != prev_vw || hf != prev_vh {

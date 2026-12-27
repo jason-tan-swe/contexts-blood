@@ -1408,3 +1408,61 @@ fn badge_requests(on: bool) -> u64 needs { bridge.Mac.FakeControl } {
     for c in bridge.Mac.FakeControl.sent() { if c == (.SetBadges { on }) { n += 1 } }
     n
 }
+
+test "an item can be acted on without an open list, and what is gone is left alone" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        let draft = Target.Window { id: DRAFT }
+        d.engine.step(.On { target: draft, action: .Switch }, d.now)
+        assert raised() == [2] && d.current() == .Some(draft)
+        let before = bridge.Mac.FakeControl.sent().len()
+        for action in [ItemAction.Close, .Minimize] { d.engine.step(.On { target: .App { id: d.mail }, action }, d.now) }
+        for action in [ItemAction.Switch, .Close, .Minimize, .Hide, .Quit, .Ignore, .Pause] {
+            d.engine.step(.On { target: .Window { id: bridge.WindowId { number: 99 } }, action }, d.now)
+        }
+        assert bridge.Mac.FakeControl.sent().len() == before
+        assert d.engine.world.ignored == [] && !d.engine.paused
+    }
+}
+
+test "an app that is ignored by hand leaves the open list, and one that is paused by hand closes it" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.selected() == window(LIST)
+        d.engine.step(.On { target: .Window { id: IDEAS }, action: .Ignore }, d.now)
+        assert shown(d.engine.panel.list) == [4, 2]
+        d.engine.step(.On { target: .Window { id: IDEAS }, action: .ListIgnored }, d.now)
+        assert shown(d.engine.panel.list).contains(1) && d.engine.world.ignored == []
+        assert !d.engine.paused_in(d.mail)
+        // Mail is in front, so its list closes. Resuming one app leaves the other paused.
+        assert d.engine.panel.open
+        d.engine.step(.On { target: .Window { id: INBOX }, action: .Pause }, d.now)
+        assert d.engine.paused_in(d.mail) && !d.engine.paused_in(d.notes) && !d.engine.panel.open && d.engine.paused
+        d.engine.step(.On { target: .Window { id: LIST }, action: .Pause }, d.now)
+        d.engine.step(.On { target: .Window { id: INBOX }, action: .Pause }, d.now)
+        assert !d.engine.paused_in(d.mail) && d.engine.paused_in(d.notes) && !d.engine.paused
+    }
+}
+
+test "ignoring means one app and no other, and an app without a window too" {
+    provide { bridge.Mac.Fake() } {
+        // An app without a bundle ID goes by its name, in which a star means nothing.
+        for app in [("No*", 1i32), ("Notes", 2i32)] {
+            bridge.Mac.FakeControl.emit(.AppUpdated { app: bridge.App { id: bridge.AppId { pid: app.1 }, name: app.0, bundle_id: "", path: "" } })
+        }
+        let e = Engine.new(Settings.default())
+        e.step(.Wake, 0)
+        assert e.world.list(ListOptions {}, .None).items.len() == 2
+        e.step(.On { target: .App { id: bridge.AppId { pid: 1 } }, action: .Ignore }, 0)
+        let left = e.world.list(ListOptions {}, .None)
+        assert left.items.len() == 1 && left.items[0].app == bridge.AppId { pid: 2 }
+        // Two apps of one name are told apart by their bundle IDs.
+        bridge.Mac.FakeControl.emit(.AppUpdated { app: bridge.App { id: bridge.AppId { pid: 3 }, name: "Editor", bundle_id: "one.editor", path: "" } })
+        bridge.Mac.FakeControl.emit(.AppUpdated { app: bridge.App { id: bridge.AppId { pid: 4 }, name: "Editor", bundle_id: "two.editor", path: "" } })
+        e.step(.Wake, 0)
+        e.step(.On { target: .App { id: bridge.AppId { pid: 3 } }, action: .Ignore }, 0)
+        assert e.world.list(ListOptions {}, .None).items.len() == 2
+    }
+}

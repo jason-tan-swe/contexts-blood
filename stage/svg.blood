@@ -40,6 +40,18 @@ fn Window.drawn_bytes(w: Window) -> Vec<u8> {
     if w.host.core.fb.text.len() > 0 { w.host.core.fb.text.clone() } else { w.scene.slab.v.decl.bytes.clone() }
 }
 
+/// A box whose corners differ, from the top left one on.
+priv fn corners(b: [f32; 4], r: [f32; 4]) -> str {
+    let right = b[0] + b[2]
+    let bottom = b[1] + b[3]
+    let out = "<path d=\"M ${num(b[0] + r[0])} ${num(b[1])} H ${num(right - r[1])}"
+    out.push(" A ${num(r[1])} ${num(r[1])} 0 0 1 ${num(right)} ${num(b[1] + r[1])} V ${num(bottom - r[2])}")
+    out.push(" A ${num(r[2])} ${num(r[2])} 0 0 1 ${num(right - r[2])} ${num(bottom)} H ${num(b[0] + r[3])}")
+    out.push(" A ${num(r[3])} ${num(r[3])} 0 0 1 ${num(b[0])} ${num(bottom - r[3])} V ${num(b[1] + r[0])}")
+    out.push(" A ${num(r[0])} ${num(r[0])} 0 0 1 ${num(b[0] + r[0])} ${num(b[1])} Z\"")
+    out
+}
+
 /// The window on a plain background that is a little larger.
 pub fn svg(w: Window) -> str {
     let size = w.size()
@@ -50,11 +62,15 @@ pub fn svg(w: Window) -> str {
     let fb = w.host.core.fb
     for q in fb.quads {
         let at = std.simd.f32x4.to_array(q.rect)
-        let radius = std.simd.f16x4.to_array(q.radii)[0].to_f32()
+        let radii = std.simd.f16x4.to_array(q.radii)
+        let radius = radii[0].to_f32()
         let line = std.simd.f16x4.to_array(q.border)[0].to_f32()
         // The renderer draws a border inside the box, and SVG on its edge.
         let r: [f32; 4] = [at[0] + line / 2.0, at[1] + line / 2.0, at[2] - line, at[3] - line]
-        out.push("<rect${box(r)} rx=\"${num(radius)}\"${paint_linear("fill", q.fill)}")
+        let round = [radius, radii[1].to_f32(), radii[2].to_f32(), radii[3].to_f32()]
+        let same = round[0] == round[1] && round[1] == round[2] && round[2] == round[3]
+        out.push(if same { "<rect${box(r)} rx=\"${num(radius)}\"" } else { corners(r, round) })
+        out.push("${paint_linear("fill", q.fill)}")
         if line > 0.0 { out.push("${paint_linear("stroke", q.second_ink)} stroke-width=\"${num(line)}\"") }
         out.push("/>\n")
     }
@@ -97,7 +113,11 @@ priv fn text(mut out: str, r: ui.engine.TextRun, bytes: [u8]) {
         }
         return
     }
-    line(mut out, at[0], at[1] + (at[3] - one) / 2.0 + size * ASCENT, size, weight, ink, cut(bytes, size, at[2]))
+    let words = cut(bytes, size, at[2])
+    let x = at[0]
+    // Its lowest bits: 0 is left, 2 is right.
+    if r.align & 3 == 2 { x += at[2] - width(std.bytes.of_str(words), size) }
+    line(mut out, x, at[1] + (at[3] - one) / 2.0 + size * ASCENT, size, weight, ink, words)
 }
 
 priv fn line(mut out: str, x: f32, y: f32, size: f32, weight: str, ink: str, words: str) {

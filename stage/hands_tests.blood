@@ -76,7 +76,8 @@ fn Window.seen(w: Window) -> Vec<Seen> {
     out
 }
 
-/// What a window says, line by line, from left to right. The selected one starts with `> `.
+/// What a window says, line by line, from left to right. The selected one starts with `> `,
+/// and in the sidebar, the one that the user is in with `* `.
 fn Window.reads(w: Window) -> Vec<str> {
     let texts = w.seen()
     texts.retain { t => !t.icon }
@@ -88,7 +89,7 @@ fn Window.reads(w: Window) -> Vec<str> {
         if (middle - last).abs() < 3.0 {
             out[out.len() - 1] = "${out[out.len() - 1]} | ${t.text}"
         } else {
-            let mark: str = if w.marked(middle) { "> " } else { "" }
+            let mark: str = if w.marked(middle, "2a5db8") { "> " } else if w.marked(middle, "2f3136") || w.marked(middle, "e2e3e7") { "* " } else { "" }
             out.push("$mark${t.text}")
         }
         last = middle
@@ -96,11 +97,11 @@ fn Window.reads(w: Window) -> Vec<str> {
     out
 }
 
-/// Whether a bar from side to side is at this height, as behind the selected row.
-priv fn Window.marked(w: Window, y: f32) -> bool {
+/// Whether a bar of this color goes from side to side at this height.
+priv fn Window.marked(w: Window, y: f32, color: str) -> bool {
     for q in w.host.core.fb.quads {
         let at = std.simd.f32x4.to_array(q.rect)
-        if at[0] > 0.0 && at[2] > w.size().w / 2.0 && y > at[1] && y < at[1] + at[3] && std.simd.f16x4.to_array(q.fill)[3] > 0.0 { return true }
+        if at[0] > 0.0 && at[2] > w.size().w / 2.0 && y > at[1] && y < at[1] + at[3] && paint_linear("fill", q.fill).contains(color) { return true }
     }
     false
 }

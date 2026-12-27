@@ -1,0 +1,65 @@
+/// What can be done with an item, whether it is in the open list or in the sidebar.
+namespace core
+
+@derive(Copy, Eq, Show)
+pub enum ItemAction {
+    Switch
+    Close
+    /// Minimizes a window, or brings a minimized one back.
+    Minimize
+    /// Hides the item's app, or shows it again.
+    Hide
+    Quit
+    /// No list shows the item's app any more.
+    Ignore
+    /// The apps that were ignored this way are listed again.
+    ListIgnored
+    /// While the item's app is in front, the shortcuts are paused, or they aren't any more.
+    Pause
+}
+
+/// Does nothing when the item is gone, or when there is nothing to do.
+fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bridge.Mac } {
+    let window: Option<view WindowEntry> = match target { .Window { id } => e.world.window(id), .App { .. } => .None }
+    let id = match (target, window) { (.App { id }, _) => id, (_, .Some(w)) => w.window.app, _ => return }
+    let .Some(a) = e.world.app(id) else { return }
+    let command: Option<bridge.Command> = match action {
+        .Switch => {
+            e.switch_to(target)
+            return
+        }
+        .Ignore => {
+            e.world.ignored.push(a.key().to_owned())
+            e.world.revision += 1
+            e.follow()
+            return
+        }
+        .ListIgnored => {
+            e.world.ignored.clear()
+            e.world.revision += 1
+            e.follow()
+            return
+        }
+        .Pause => {
+            let key = a.key().to_owned()
+            if e.paused_apps.contains(key) { e.paused_apps.retain { k => k != key } } else { e.paused_apps.push(key) }
+            e.notice_pause()
+            return
+        }
+        .Close => match window { .Some(w) => .Some(.CloseWindow { window: w.window.id }), .None => .None }
+        .Minimize => match window { .Some(w) => .Some(.MinimizeWindow { window: w.window.id, on: !w.window.minimized }), .None => .None }
+        .Quit => .Some(.QuitApp { app: id })
+        .Hide => .Some(.HideApp { app: id, on: !a.app.hidden })
+    }
+    if command is .Some(c) { let _ = bridge.Mac.send(c) }
+}
+
+/// Whether the user paused the shortcuts in this app with `ItemAction.Pause`.
+pub fn Engine.paused_in(e: Engine, app: bridge.AppId) -> bool {
+    match e.world.app(app) { .Some(a) => e.paused_apps.contains(a.key()), .None => false }
+}
+
+/// Whether the settings say so. Then `ItemAction.Pause` changes nothing.
+pub fn Engine.always_paused_in(e: Engine, app: bridge.AppId) -> bool {
+    match e.world.app(app) { .Some(a) => ignores_app(e.settings.paused_in, a), .None => false }
+}

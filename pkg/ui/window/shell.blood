@@ -205,7 +205,7 @@ pub fn Window.set_window_level(mut sh: ui.Window, level: ui.WindowLevel) -> bool
 /// Updates logical viewport size in points.
 @budget(max_heap_allocs: 0)
 pub fn Window.set_logical_size(mut sh: ui.Window, w_pt: u32, h_pt: u32) needs { ui.WindowHost } {
-    if sh.core.host_handle() != 0u64 && w_pt >= 10u32 && h_pt >= 10u32 {
+    if sh.core.host_handle() != 0u64 && w_pt > 0u32 && h_pt > 0u32 {
         ui.WindowHost.set_logical_size(sh.core.host_handle(), w_pt, h_pt)
     }
 }

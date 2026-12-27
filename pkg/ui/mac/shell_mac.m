@@ -1543,7 +1543,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
     BORROW_SHELL(s, self.shellHandle);
-    if (!s || !s->metal || newSize.width < 10 || newSize.height < 10) return;
+    if (!s || !s->metal || newSize.width < 1 || newSize.height < 1) return;
+    if (!s->is_panel && (newSize.width < 10 || newSize.height < 10)) return;
     float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     if (s->window) {
         float bs = (float)s->window.backingScaleFactor;
@@ -2940,8 +2941,9 @@ static uint64_t poll_headless_shell(
             if (consumed > 0u && ev.kind == 2u) {
                 float rw = (float)ev.a / 16.0f;
                 float rh = (float)ev.b / 16.0f;
-                if (rw < 10.0f) rw = 10.0f;
-                if (rh < 10.0f) rh = 10.0f;
+                float least = cur->is_panel ? 1.0f : 10.0f;
+                if (rw < least) rw = least;
+                if (rh < least) rh = least;
                 if (cur->min_w_pt > rw) rw = cur->min_w_pt;
                 if (cur->min_h_pt > rh) rh = cur->min_h_pt;
                 if (rw > 16384.0f) rw = 16384.0f;
@@ -3250,6 +3252,12 @@ static uint64_t blood_ui_poll_impl(
                         }
                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
                         bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
+                        if (dst->is_panel && !over_overlay && dst->metal_view && t != NSEventTypeRightMouseDragged) {
+                            // The button is in bits 16 and 17, and 1 is the right one.
+                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+                            uint32_t kind = t == NSEventTypeRightMouseDown ? 4u : 5u;
+                            inbox_push(dst, (HostEvent){ .kind = kind, .mods = translate_mods(e.modifierFlags) | (1u << 16), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                        }
                         if (!over_overlay) {
                             end_shell_borrow(dst);
                             dst = NULL;
@@ -4017,7 +4025,8 @@ static bool mac_frame_intersects_visible_screens(NSRect want, const NSRect *visi
 
 static bool mac_frame_on_any_screen(NSRect want) {
     for (NSScreen *scr in [NSScreen screens]) {
-        NSRect vf = scr.visibleFrame;
+        // The menu bar and the Dock count too, so that a panel can be at the edge that the Dock is on.
+        NSRect vf = scr.frame;
         if (mac_frame_intersects_visible_screens(want, &vf, 1u)) {
             return true;
         }
@@ -4310,8 +4319,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
         NSRect old_f = s->window.frame;
         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
-        if (phys_w < 16.0) phys_w = 16.0;
-        if (phys_h < 16.0) phys_h = 16.0;
+        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
+        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
         CGFloat top_y = old_f.origin.y + old_f.size.height;
         CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
         if (s->is_panel && !s->has_origin) {
@@ -4365,7 +4374,8 @@ float blood_ui_ui_scale(uint64_t host) {
 
 void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
     BORROW_SHELL(s, host);
-    if (!s || w_pt < 10u || h_pt < 10u) return;
+    if (!s || w_pt < 1u || h_pt < 1u) return;
+    if (!s->is_panel && (w_pt < 10u || h_pt < 10u)) return;
     uint32_t min_w_u = s->min_w_pt > 0.0f ? (uint32_t)ceilf(s->min_w_pt) : 0u;
     uint32_t min_h_u = s->min_h_pt > 0.0f ? (uint32_t)ceilf(s->min_h_pt) : 0u;
     if (w_pt < min_w_u) w_pt = min_w_u;
@@ -4389,8 +4399,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         NSRect old_f = s->window.frame;
         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);
-        if (phys_w < 16.0) phys_w = 16.0;
-        if (phys_h < 16.0) phys_h = 16.0;
+        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
+        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
         if (fabs(old_f.size.width - phys_w) < 0.5 && fabs(old_f.size.height - phys_h) < 0.5) {
             return;
         }
