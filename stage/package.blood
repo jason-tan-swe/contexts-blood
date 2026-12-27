@@ -1,0 +1,14 @@
+/// `stage`: runs the whole app without a Mac. A test presses keys, moves the pointer and looks at the windows,
+/// and `stage.pictures` writes what they show as SVG files.
+Package {
+    name: "stage"
+    entry: "stage.main"
+    deps: [
+        Dep { name: "app", allow_ffi: true }
+        Dep { name: "bridge" }
+        Dep { name: "core" }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+}

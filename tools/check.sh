@@ -9,7 +9,7 @@ mkdir -p build
 blood pkg fetch
 
 blood check
-blood lint app bridge core mac probe
+blood lint app bridge core mac probe stage
 blood test
 # The event queue is shared between threads, so it also runs under the race and memory checkers.
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"
@@ -34,4 +34,11 @@ EXPECTED
 for pid in 0 -1 x 4294967295; do
     if build/probe --check 0 "$pid" 2>/dev/null; then echo "the probe accepted process $pid" >&2; exit 1; fi
 done
+
+# The pictures of the screens. When a change to the look is meant, put the new ones into docs/pictures.
+blood build stage.main -o build/stage
+rm -rf build/pictures
+mkdir build/pictures
+build/stage build/pictures
+diff -rq docs/pictures build/pictures || { echo "the screens look different: compare docs/pictures with build/pictures" >&2; exit 1; }
 echo "all checks passed"

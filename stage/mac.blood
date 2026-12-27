@@ -1,0 +1,23 @@
+/// A made-up Mac with something on it, for the tests and the pictures.
+namespace stage
+
+pub const MAIN_DISPLAY: bridge.Display = bridge.Display { id: bridge.DisplayId { number: 1 }, x: 0.0, y: 0.0, width: 1440.0, height: 900.0, main: true }
+pub const SECOND_DISPLAY: bridge.Display = bridge.Display { id: bridge.DisplayId { number: 2 }, x: 1440.0, y: -180.0, width: 1920.0, height: 1080.0, main: false }
+
+/// Opens these windows, each as its app and its title. The last one is in front.
+pub fn open_windows(windows: Vec<(str, str)>) -> Vec<bridge.WindowId> needs { bridge.Mac.FakeControl } {
+    let apps: Vec<(str, bridge.AppId)> = []
+    let out: Vec<bridge.WindowId> = []
+    for w in windows {
+        let known = apps.find_index { a => a.0 == w.0 }
+        let id = match known { .Some(i) => apps[i].1, .None => bridge.Mac.FakeControl.open_app(w.0) }
+        if known is .None { apps.push((w.0.clone(), id)) }
+        out.push(bridge.Mac.FakeControl.open_window(id, w.1))
+    }
+    out
+}
+
+/// What the modifier keys are, as `bridge.Modifiers`.
+pub fn hold(bits: u32) needs { bridge.Mac.FakeControl } {
+    bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits }, time_ns: 0 })
+}

@@ -1,0 +1,27 @@
+/// The few things that the app asks of Blood's UI package besides drawing. A test puts its own in their place.
+namespace app
+
+/// `window` is the host's handle of a window that stays open as long as the app runs.
+pub service Desk {
+    /// Nanoseconds, on the clock that the UI package goes by.
+    fn now() -> u64
+    /// The frame of the display that the pointer is on, as macOS counts: up from the bottom left of the main one.
+    fn pointer_display(window: u64) -> Option<ui.Rect>
+    /// Whether macOS lets the app have this shortcut.
+    fn register(window: u64, key: core.Hotkey) -> bool
+    fn unregister(window: u64, id: u32)
+}
+
+pub layer Desk.Live: Desk needs { ui.WindowHost } {
+    fn now() -> u64 { ui.WindowHost.now_ns() }
+    fn pointer_display(window: u64) -> Option<ui.Rect> {
+        let out = [ui.DisplayMetrics.zero()]
+        if ui.WindowHost.display_at_pointer(window, mut out) == 0 { return .None }
+        .Some(out[0].frame_rect())
+    }
+    fn register(window: u64, key: core.Hotkey) -> bool {
+        let mods = ui.engine.mac_mod_bits(ui.Mods { cmd: key.command, shift: key.shift, opt: key.option, ctrl: key.control })
+        ui.WindowHost.register_hotkey(window, key.id.to_u64(), key.code.to_u64(), mods.to_u64()) == 1
+    }
+    fn unregister(window: u64, id: u32) { let _ = ui.WindowHost.unregister_hotkey(window, id.to_u64()) }
+}

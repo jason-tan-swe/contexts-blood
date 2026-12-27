@@ -1,0 +1,34 @@
+/// Key presses as Blood's UI package gives them, in the core's terms.
+namespace app
+
+/// What the core should know about a key that a panel got. `.None` for one that it has no name for.
+pub fn press(e: ui.InputKind, mods: ui.Mods) -> Option<core.Input> {
+    let (key, repeat): (Option<core.Key>, bool) = match e {
+        .Key { key, repeat } => (key_of(key), repeat)
+        .Text { text } => (if text.is_empty() { .None } else { core.Key.typing(std.text.decode_char(text, 0).c) }, false)
+        _ => return .None
+    }
+    .Some(.Press { key: key?, mods: mods_of(mods), repeat })
+}
+
+priv fn key_of(k: ui.KeyIn) -> Option<core.Key> {
+    let name: str = match k {
+        .Char { ch } => return core.Key.typing(ch)
+        .Tab => "tab", .Enter => "enter", .Escape => "escape", .Backspace => "backspace", .Space => "space"
+        .Insert => "help", .Delete => "forward-delete", .Home => "home", .End => "end", .PageUp => "page-up", .PageDown => "page-down"
+        .Left => "left", .Right => "right", .Up => "up", .Down => "down"
+        .F { n } => "f$n"
+        .Hotkey { .. } => return .None
+    }
+    core.Key.named(name)
+}
+
+/// The UI package doesn't tell left from right.
+pub fn mods_of(m: ui.Mods) -> core.Mods {
+    let out = core.Mods {}
+    if m.cmd { out = out.with(core.COMMAND) }
+    if m.opt { out = out.with(core.OPTION) }
+    if m.ctrl { out = out.with(core.CONTROL) }
+    if m.shift { out = out.with(core.SHIFT) }
+    out
+}

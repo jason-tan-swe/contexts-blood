@@ -1,0 +1,46 @@
+/// Colors and sizes of everything the app draws.
+namespace app
+
+pub struct Colors {
+    pub panel: ui.Color
+    pub border: ui.Color
+    pub text: ui.Color
+    /// For what matters less: app names, headings, and windows that aren't on the screen.
+    pub quiet: ui.Color
+    pub selected: ui.Color
+    pub on_selected: ui.Color
+    pub quiet_on_selected: ui.Color
+    pub badge: ui.Color
+    pub on_badge: ui.Color
+}
+
+priv const DARK: Colors = Colors {
+    panel: ui.Color.from_rgb(0x1c1d20, 1.0), border: ui.Color.from_rgb(0x3b3d42, 1.0)
+    text: ui.Color.from_rgb(0xe8e9ec, 1.0), quiet: ui.Color.from_rgb(0x9a9da5, 1.0)
+    selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
+    badge: ui.Color.from_rgb(0xc93a35, 1.0), on_badge: ui.Color.from_rgb(0xffffff, 1.0)
+}
+
+priv const LIGHT: Colors = Colors {
+    panel: ui.Color.from_rgb(0xf7f7f8, 1.0), border: ui.Color.from_rgb(0xc9cacf, 1.0)
+    text: ui.Color.from_rgb(0x1d1e21, 1.0), quiet: ui.Color.from_rgb(0x63666e, 1.0)
+    selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
+    badge: ui.Color.from_rgb(0xc93a35, 1.0), on_badge: ui.Color.from_rgb(0xffffff, 1.0)
+}
+
+pub fn colors(theme: core.Theme) -> Colors { match theme { .Dark => DARK, .Light => LIGHT } }
+
+pub fn ui_theme(theme: core.Theme) -> ui.tokens.Theme { match theme { .Dark => .Dark, .Light => .Light } }
+
+/// Between a panel's edge and its rows.
+pub const PANEL_PAD: f32 = 6.0
+pub const PANEL_RADIUS: f32 = 10.0
+/// Between the edge of a row and what is in it.
+pub const ROW_PAD: f32 = 8.0
+pub const GAP: f32 = 8.0
+
+/// The height of one line of text.
+pub fn line_height(size: f32) -> f32 { (size * 1.3).ceil() }
+
+/// Rows are all equally high, headings too. So which row the pointer is on, and how many fit, is a division.
+pub fn row_height(look: core.Look) -> f32 { std.num.max(look.icon_size, line_height(look.font_size)).ceil() + 8.0 }

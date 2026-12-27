@@ -1,0 +1,188 @@
+/// A list as rows of equal height: the items, and a heading above each group. Only the rows that fit are drawn,
+/// so a list of 200 windows costs as much as one of 20.
+namespace app
+
+@derive(Copy, Eq, Show)
+pub enum Row {
+    /// Starts this group of the list.
+    Heading { group: u64 }
+    Item { index: u64 }
+}
+
+/// Every row of `list`, from the top.
+pub fn rows(list: core.List) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let next: u64 = 0
+    for i in 0..list.items.len() {
+        while next < list.groups.len() && list.groups[next].start == i {
+            out.push(.Heading { group: next })
+            next += 1
+        }
+        out.push(.Item { index: i })
+    }
+    out
+}
+
+/// Which row is at the top when `shown` of `all` fit, `top` was there before, and `selected` has to be in sight.
+/// It moves as little as it can. The heading of a group comes into sight with its first item.
+pub fn scrolled(all: Vec<Row>, shown: u64, top: u64, selected: u64) -> u64 {
+    if shown == 0 || all.len() <= shown { return 0 }
+    let at = all.find_index({ r => r == .Item { index: selected } }) ?? 0
+    let first = if at > 0 && shown > 1 && all[at - 1] is .Heading { .. } { at - 1 } else { at }
+    let new = if first < top { first } else if at >= top + shown { at + 1 - shown } else { top }
+    std.num.min(new, all.len() - shown)
+}
+
+/// The row at `y` points below the top of the first one, if one of `count` is there.
+pub fn row_at(y: f32, height: f32, count: u64) -> Option<u64> {
+    if y < 0.0 || !(height > 0.0) { return .None }
+    let at = (y / height).to_u64()
+    if at < count { .Some(at) } else { .None }
+}
+
+/// What a group of the list is called.
+pub fn heading(w: core.World, of: core.GroupOf) -> str {
+    match of {
+        .App { id } => match w.app(id) { .Some(a) => a.app.name.clone(), .None => "" }
+        .AnySpace => "Other"
+        .Space { id } => match w.space(id) {
+            .Some(s) if s.fullscreen => "Full screen"
+            .Some(s) => "Desktop ${desktop_number(w, s)}"
+            .None => "Other"
+        }
+    }
+}
+
+/// macOS numbers the Spaces of all displays in one go, and leaves out the full-screen ones.
+priv fn desktop_number(w: core.World, space: bridge.Space) -> u64 {
+    let n: u64 = 1
+    for d in w.displays {
+        for s in w.spaces {
+            if s.display != d.id || s.fullscreen { continue }
+            if d.id != space.display || s.index < space.index { n += 1 }
+        }
+        if d.id == space.display { break }
+    }
+    n
+}
+
+/// What a row says. The title comes first, because the icon already tells the apps apart.
+pub struct ItemText {
+    pub title: str
+    /// Empty when the title is the app's name already.
+    pub app: str
+}
+
+pub fn item_text(w: core.World, item: core.Item) -> ItemText {
+    let name: str = match w.app(item.app) { .Some(a) => a.app.name.clone(), .None => "" }
+    let title: str = match item.target {
+        .Window { id } => match w.window(id) { .Some(e) => e.window.title.clone(), .None => "" }
+        .App { .. } => ""
+    }
+    if title.is_empty() || title == name { ItemText { title: name, app: "" } } else { ItemText { title, app: name } }
+}
+
+/// The styles of one frame, so that each is made once and not for every row.
+@derive(Copy)
+pub struct RowStyles {
+    look: core.Look
+    row: ui.StyleId
+    selected_row: ui.StyleId
+    title: ui.StyleId
+    /// The title of an item that went to the end of the list for being out of use.
+    unused: ui.StyleId
+    quiet: ui.StyleId
+    selected_title: ui.StyleId
+    selected_quiet: ui.StyleId
+    heading: ui.StyleId
+    badge: ui.StyleId
+    badge_text: ui.StyleId
+}
+
+pub fn RowStyles.new(mut v: ui.View<Msg>, look: core.Look) -> RowStyles {
+    let c = colors(look.theme)
+    let font = ui.Font.sized(look.font_size, ui.FACE_REGULAR)
+    let small = look.font_size - 2.0
+    let ink = ui.Style { font }
+    let row = ui.Style { pad: ui.Insets.xy(ROW_PAD, 0.0), radius: PANEL_RADIUS - PANEL_PAD + 2.0 }
+    RowStyles {
+        look
+        row: v.style(row)
+        selected_row: v.style(row.with_bg(c.selected))
+        title: v.style(ink.with_color(c.text))
+        unused: v.style(ink.with_color(c.quiet))
+        quiet: v.style(ink.with_color(c.quiet))
+        selected_title: v.style(ink.with_color(c.on_selected))
+        selected_quiet: v.style(ink.with_color(c.quiet_on_selected))
+        heading: v.style(ui.Style { font: ui.Font.sized(small, ui.FACE_SEMIBOLD), color: .Some(c.quiet) })
+        badge: v.style(ui.Style { bg: .Some(c.badge), pad: ui.Insets.xy(5.0, 0.0), radius: line_height(small) / 2.0 })
+        badge_text: v.style(ui.Style { font: ui.Font.sized(small, ui.FACE_MEDIUM), color: .Some(c.on_badge) })
+    }
+}
+
+/// Text that stays on one line, cut off where the room ends.
+priv fn one_line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, style: ui.StyleId) {
+    v.text_box(key, text, w, .Fixed { pt: line_height(size) }, style)
+}
+
+/// What to draw of a list.
+@derive(Copy)
+pub struct Listing {
+    pub world: view core.World
+    pub list: view core.List
+    pub rows: view Vec<Row>
+    /// The first row in sight, and how many fit.
+    pub top: u64
+    pub shown: u64
+    pub selected: Option<u64>
+    pub badges: bool
+}
+
+/// The rows in sight, one below the other from the top of the open container.
+pub fn draw_rows(l: Listing, st: RowStyles, mut v: ui.View<Msg>) {
+    for k in 0..std.num.min(l.shown, l.rows.len() - std.num.min(l.top, l.rows.len())) {
+        match l.rows[l.top + k] {
+            .Heading { group } => draw_heading(k, heading(l.world, l.list.groups[group].of), st, mut v)
+            .Item { index } => {
+                let item = l.list.items[index]
+                let badge: str = match l.world.app(item.app) { .Some(a) if l.badges => a.badge.clone(), _ => "" }
+                draw_item(k, l.world, item, l.selected == .Some(index), badge, st, mut v)
+            }
+        }
+    }
+}
+
+priv fn draw_heading(k: u64, text: str, st: RowStyles, mut v: ui.View<Msg>) {
+    v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, align: .End, style: st.row, pad: ui.Insets { left: ROW_PAD, right: ROW_PAD, top: 0.0, bottom: 3.0 } }) { mut v =>
+        one_line(mut v, "heading", text, .Fill, st.look.font_size - 2.0, st.heading)
+    }
+}
+
+priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge: str, st: RowStyles, mut v: ui.View<Msg>) {
+    let text = item_text(w, item)
+    let size = st.look.font_size
+    v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, gap: GAP, align: .Center, style: if selected { st.selected_row } else { st.row } }) { mut v =>
+        draw_icon(w, item.app, st.look.icon_size, mut v)
+        one_line(mut v, "title", text.title, .Fill, size, if selected { st.selected_title } else if item.last { st.unused } else { st.title })
+        if !badge.is_empty() { draw_badge(badge, st, mut v) }
+        if !text.app.is_empty() { one_line(mut v, "app", text.app, .Hug, size, if selected { st.selected_quiet } else { st.quiet }) }
+    }
+}
+
+/// The app's own icon, which macOS draws from its bundle.
+pub fn draw_icon(w: core.World, app: bridge.AppId, size: f32, mut v: ui.View<Msg>) {
+    let path: str = match w.app(app) { .Some(a) => a.app.path.clone(), .None => "" }
+    let box = ui.Size { w: size, h: size }
+    if path.is_empty() {
+        v.system_symbol("icon", "macwindow", size, size * 0.8, 0, .StyleInk)
+    } else {
+        v.icon("icon", path, box, ui.IconSpec { kind: .File, tint: .Native {} })
+    }
+}
+
+priv fn draw_badge(text: str, st: RowStyles, mut v: ui.View<Msg>) {
+    let small = st.look.font_size - 2.0
+    v.row("badge", ui.Box { w: .Hug, h: .Fixed { pt: line_height(small) }, align: .Center, style: st.badge }) { mut v =>
+        one_line(mut v, "text", text, .Hug, small, st.badge_text)
+    }
+}

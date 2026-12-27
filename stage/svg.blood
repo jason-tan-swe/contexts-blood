@@ -1,0 +1,113 @@
+/// Draws a window's last frame as an SVG picture. The rows, colors, sizes and cuts are what the app asked for. The
+/// font is the viewer's, and app icons are stand-ins, because only macOS has the real ones.
+namespace stage
+
+/// One number, to a hundredth of a point, without zeros at the end.
+priv fn num(x: f32) -> str {
+    let out = std.text.fmt_f32_fixed(x, 2)
+    while out.ends_with("0") { out = out[0..out.len() - 1].clone() }
+    if out.ends_with(".") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+/// `color="#rrggbb"`, with an opacity when it isn't solid.
+priv fn paint(attribute: str, rgb: [u8; 3], alpha: f32) -> str {
+    let out = " $attribute=\"#${std.text.to_hex([rgb[0], rgb[1], rgb[2]])}\""
+    if alpha < 0.996 { out.push(" $attribute-opacity=\"${num(alpha)}\"") }
+    out
+}
+
+/// The renderer works with linear colors that are multiplied by their opacity.
+priv fn paint_linear(attribute: str, c: simd<f16, 4>) -> str {
+    let a = std.simd.f16x4.to_array(c)
+    let alpha = a[3].to_f32()
+    if !(alpha > 0.0) { return " $attribute=\"none\"" }
+    paint(attribute, [srgb(a[0].to_f32() / alpha), srgb(a[1].to_f32() / alpha), srgb(a[2].to_f32() / alpha)], alpha)
+}
+
+priv fn srgb(linear: f32) -> u8 {
+    let v = if linear <= 0.0031308 { linear * 12.92 } else { 1.055 * linear.pow(1.0 / 2.4) - 0.055 }
+    (std.num.clamp(v, 0.0, 1.0) * 255.0).round().to_u8()
+}
+
+priv fn escaped(s: str) -> str { std.text.replace(std.text.replace(std.text.replace(s, "&", "&amp;"), "<", "&lt;"), "\"", "&quot;") }
+
+priv fn box(at: [f32; 4]) -> str { " x=\"${num(at[0])}\" y=\"${num(at[1])}\" width=\"${num(at[2])}\" height=\"${num(at[3])}\"" }
+
+/// The bytes that the texts and icons of the last frame point into.
+fn Window.drawn_bytes(w: Window) -> Vec<u8> {
+    if w.host.core.fb.text.len() > 0 { w.host.core.fb.text.clone() } else { w.scene.slab.v.decl.bytes.clone() }
+}
+
+/// The window on a plain background that is a little larger.
+pub fn svg(w: Window) -> str {
+    let size = w.size()
+    let light = w.spec.theme is .Light
+    let pad: f32 = 24.0
+    let out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(size.w + 2.0 * pad)}\" height=\"${num(size.h + 2.0 * pad)}\" font-family=\"Inter, -apple-system, 'Helvetica Neue', sans-serif\">\n"
+    out.push("<rect width=\"100%\" height=\"100%\" fill=\"${if light { "#dfe3ea" } else { "#0b0d11" }}\"/>\n<g transform=\"translate(${num(pad)} ${num(pad)})\">\n")
+    let fb = w.host.core.fb
+    for q in fb.quads {
+        let at = std.simd.f32x4.to_array(q.rect)
+        let radius = std.simd.f16x4.to_array(q.radii)[0].to_f32()
+        let line = std.simd.f16x4.to_array(q.border)[0].to_f32()
+        // The renderer draws a border inside the box, and SVG on its edge.
+        let r: [f32; 4] = [at[0] + line / 2.0, at[1] + line / 2.0, at[2] - line, at[3] - line]
+        out.push("<rect${box(r)} rx=\"${num(radius)}\"${paint_linear("fill", q.fill)}")
+        if line > 0.0 { out.push("${paint_linear("stroke", q.second_ink)} stroke-width=\"${num(line)}\"") }
+        out.push("/>\n")
+    }
+    let bytes = w.drawn_bytes()
+    for i in fb.icons {
+        let from = i.byte_off.to_u64()
+        icon(mut out, std.simd.f32x4.to_array(i.rect), std.text.from_utf8_lossy(bytes[from..from + i.byte_len.to_u64()]))
+    }
+    for r in fb.runs {
+        let from = r.byte_off.to_u64()
+        text(mut out, r, bytes[from..from + r.byte_len.to_u64()])
+    }
+    out.push("</g>\n</svg>\n")
+    out
+}
+
+/// A square with the first letter of the app's name, in one of a few colors.
+priv fn icon(mut out: str, at: [f32; 4], path: str) {
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let sum: u64 = 0
+    for b in std.bytes.of_str(name) { sum += b.to_u64() }
+    let palette: [str; 6] = ["#5b8def", "#e08a3c", "#4fa66a", "#a26bd1", "#d1596b", "#3f9fae"]
+    out.push("<rect${box(at)} rx=\"${num(at[2] * 0.22)}\" fill=\"${palette[sum % 6]}\"/>")
+    let letter: str = if name.is_empty() { "?" } else { name[0..1].clone() }
+    out.push("<text x=\"${num(at[0] + at[2] / 2.0)}\" y=\"${num(at[1] + at[3] * 0.72)}\" font-size=\"${num(at[3] * 0.62)}\" text-anchor=\"middle\" fill=\"#ffffff\">${escaped(letter)}</text>\n")
+}
+
+priv fn text(mut out: str, r: ui.engine.TextRun, bytes: [u8]) {
+    let at = std.simd.f32x4.to_array(r.rect)
+    let size = r.size_milli.to_f32() / 16.0
+    let weight: str = match r.face { ui.FACE_MEDIUM => " font-weight=\"500\"", ui.FACE_SEMIBOLD => " font-weight=\"600\"", ui.FACE_BOLD => " font-weight=\"700\"", _ => "" }
+    let ink = paint("fill", [r.rgba[0], r.rgba[1], r.rgba[2]], r.rgba[3].to_f32() / 255.0)
+    let one = size * LINE
+    if ui.engine.text_run_is_wrapped(r.align, size, at[3]) {
+        let y = at[1] + size * ASCENT
+        for l in lines(bytes, size, at[2]) {
+            line(mut out, at[0], y, size, weight, ink, std.text.from_utf8_lossy(bytes[l.0..l.1]))
+            y += one
+        }
+        return
+    }
+    line(mut out, at[0], at[1] + (at[3] - one) / 2.0 + size * ASCENT, size, weight, ink, cut(bytes, size, at[2]))
+}
+
+priv fn line(mut out: str, x: f32, y: f32, size: f32, weight: str, ink: str, words: str) {
+    out.push("<text x=\"${num(x)}\" y=\"${num(y)}\" font-size=\"${num(size)}\"$weight$ink>${escaped(words)}</text>\n")
+}
+
+/// What fits into `room` points, with an ellipsis where it ends too early, as macOS does.
+pub fn cut(bytes: [u8], size: f32, room: f32) -> str {
+    if width(bytes, size) <= room + 0.5 { return std.text.from_utf8_lossy(bytes) }
+    let left = room - width("…", size)
+    let end = bytes.len
+    while end > 0 && (width(bytes[0..end], size) > left || end < bytes.len && bytes[end] & 0xC0 == 0x80) { end -= 1 }
+    "${std.text.from_utf8_lossy(bytes[0..end])}…"
+}

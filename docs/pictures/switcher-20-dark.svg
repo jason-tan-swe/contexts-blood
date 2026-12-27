@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="568" height="620" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#0b0d11"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="519" height="571" rx="10" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
+<rect x="6" y="34" width="508" height="28" rx="6" fill="#2a5db8"/>
+<rect x="447.84" y="152.5" width="16.8" height="15" rx="7.5" fill="#c93a35"/>
+<rect x="447.84" y="404.5" width="16.8" height="15" rx="7.5" fill="#c93a35"/>
+<rect x="14" y="10" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="24" y="24.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="14" y="38" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="52.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="66" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="80.4" font-size="12.4" text-anchor="middle" fill="#ffffff">N</text>
+<rect x="14" y="94" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="108.4" font-size="12.4" text-anchor="middle" fill="#ffffff">T</text>
+<rect x="14" y="122" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="136.4" font-size="12.4" text-anchor="middle" fill="#ffffff">C</text>
+<rect x="14" y="150" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="164.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="178" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="192.4" font-size="12.4" text-anchor="middle" fill="#ffffff">P</text>
+<rect x="14" y="206" width="20" height="20" rx="4.4" fill="#4fa66a"/><text x="24" y="220.4" font-size="12.4" text-anchor="middle" fill="#ffffff">G</text>
+<rect x="14" y="234" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="248.4" font-size="12.4" text-anchor="middle" fill="#ffffff">V</text>
+<rect x="14" y="262" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="24" y="276.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="14" y="290" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="304.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="318" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="332.4" font-size="12.4" text-anchor="middle" fill="#ffffff">N</text>
+<rect x="14" y="346" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="360.4" font-size="12.4" text-anchor="middle" fill="#ffffff">T</text>
+<rect x="14" y="374" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="388.4" font-size="12.4" text-anchor="middle" fill="#ffffff">C</text>
+<rect x="14" y="402" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="416.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="430" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="444.4" font-size="12.4" text-anchor="middle" fill="#ffffff">P</text>
+<rect x="14" y="458" width="20" height="20" rx="4.4" fill="#4fa66a"/><text x="24" y="472.4" font-size="12.4" text-anchor="middle" fill="#ffffff">G</text>
+<rect x="14" y="486" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="500.4" font-size="12.4" text-anchor="middle" fill="#ffffff">F</text>
+<rect x="14" y="514" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="528.4" font-size="12.4" text-anchor="middle" fill="#ffffff">V</text>
+<rect x="14" y="542" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="556.4" font-size="12.4" text-anchor="middle" fill="#ffffff">F</text>
+<text x="42" y="24.55" font-size="13" fill="#e8e9ec">Inbox</text>
+<text x="480.66" y="24.55" font-size="13" fill="#9a9da5">Mail</text>
+<text x="42" y="52.55" font-size="13" fill="#ffffff">Weather this week</text>
+<text x="470.2" y="52.55" font-size="13" fill="#d3dff5">Safari</text>
+<text x="42" y="80.55" font-size="13" fill="#e8e9ec">Shopping</text>
+<text x="469.72" y="80.55" font-size="13" fill="#9a9da5">Notes</text>
+<text x="42" y="108.55" font-size="13" fill="#e8e9ec">~/projects/website</text>
+<text x="452.47" y="108.55" font-size="13" fill="#9a9da5">Terminal</text>
+<text x="42" y="136.55" font-size="13" fill="#e8e9ec">December 2026</text>
+<text x="450.65" y="136.55" font-size="13" fill="#9a9da5">Calendar</text>
+<text x="42" y="164.55" font-size="13" fill="#e8e9ec">general</text>
+<text x="452.84" y="163.85" font-size="11" font-weight="500" fill="#ffffff">3</text>
+<text x="472.64" y="164.55" font-size="13" fill="#9a9da5">Slack</text>
+<text x="42" y="192.55" font-size="13" fill="#e8e9ec">Floor plan.pdf</text>
+<text x="456.56" y="192.55" font-size="13" fill="#9a9da5">Preview</text>
+<text x="42" y="220.55" font-size="13" fill="#e8e9ec">A page with a very long title that says everything there is…</text>
+<text x="409.53" y="220.55" font-size="13" fill="#9a9da5">Google Chrome</text>
+<text x="42" y="248.55" font-size="13" fill="#e8e9ec">index.html</text>
+<text x="389.57" y="248.55" font-size="13" fill="#9a9da5">Visual Studio Code</text>
+<text x="42" y="276.55" font-size="13" fill="#e8e9ec">Inbox 2</text>
+<text x="480.66" y="276.55" font-size="13" fill="#9a9da5">Mail</text>
+<text x="42" y="304.55" font-size="13" fill="#e8e9ec">Weather this week 2</text>
+<text x="470.2" y="304.55" font-size="13" fill="#9a9da5">Safari</text>
+<text x="42" y="332.55" font-size="13" fill="#e8e9ec">Shopping 2</text>
+<text x="469.72" y="332.55" font-size="13" fill="#9a9da5">Notes</text>
+<text x="42" y="360.55" font-size="13" fill="#e8e9ec">~/projects/website 2</text>
+<text x="452.47" y="360.55" font-size="13" fill="#9a9da5">Terminal</text>
+<text x="42" y="388.55" font-size="13" fill="#e8e9ec">December 2026 2</text>
+<text x="450.65" y="388.55" font-size="13" fill="#9a9da5">Calendar</text>
+<text x="42" y="416.55" font-size="13" fill="#e8e9ec">general 2</text>
+<text x="452.84" y="415.85" font-size="11" font-weight="500" fill="#ffffff">3</text>
+<text x="472.64" y="416.55" font-size="13" fill="#9a9da5">Slack</text>
+<text x="42" y="444.55" font-size="13" fill="#e8e9ec">Floor plan.pdf 2</text>
+<text x="456.56" y="444.55" font-size="13" fill="#9a9da5">Preview</text>
+<text x="42" y="472.55" font-size="13" fill="#e8e9ec">A page with a very long title that says everything there is…</text>
+<text x="409.53" y="472.55" font-size="13" fill="#9a9da5">Google Chrome</text>
+<text x="42" y="500.55" font-size="13" fill="#e8e9ec">Downloads 2</text>
+<text x="467.08" y="500.55" font-size="13" fill="#9a9da5">Finder</text>
+<text x="42" y="528.55" font-size="13" fill="#e8e9ec">index.html 2</text>
+<text x="389.57" y="528.55" font-size="13" fill="#9a9da5">Visual Studio Code</text>
+<text x="42" y="556.55" font-size="13" fill="#9a9da5">Downloads</text>
+<text x="467.08" y="556.55" font-size="13" fill="#9a9da5">Finder</text>
+</g>
+</svg>

@@ -1,0 +1,43 @@
+/// Where panels go on the displays.
+namespace app
+
+/// Position and size in points, down from the top left of the main display.
+@derive(Copy, Eq, Show)
+pub struct Frame { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+pub fn display(w: core.World, id: Option<bridge.DisplayId>) -> Option<bridge.Display> {
+    let wanted = id?
+    w.displays.get_cloned(w.displays.find_index { d => d.id == wanted }?)
+}
+
+/// macOS wants the lower left corner, up from the bottom of the main display.
+pub fn mac_origin(w: core.World, f: Frame) -> ui.app.Point { ui.app.Point.new(f.x, main_height(w) - f.y - f.h) }
+
+priv fn main_height(w: core.World) -> f32 {
+    for d in w.displays { if d.main { return d.height } }
+    0.0
+}
+
+/// The display with this frame, as macOS counts.
+pub fn display_at(w: core.World, r: ui.Rect) -> Option<bridge.DisplayId> {
+    for d in w.displays { if d.x == r.x && main_height(w) - d.y - d.height == r.y && d.width == r.w { return .Some(d.id) } }
+    .None
+}
+
+/// A panel leaves at least this much of the display free on every side.
+priv const MARGIN: f32 = 40.0
+
+/// How many rows a panel can show on this display.
+pub fn rows_that_fit(look: core.Look, d: Option<bridge.Display>) -> u64 {
+    let height = match d { .Some(x) => x.height, .None => 800.0 }
+    let rows = (height - 2.0 * MARGIN - 2.0 * PANEL_PAD) / row_height(look)
+    if rows < 1.0 { 1 } else { rows.to_u64() }
+}
+
+/// A panel with this many rows in the middle of its display.
+pub fn panel_frame(look: core.Look, d: Option<bridge.Display>, rows: u64) -> Frame {
+    let on = d.unwrap_or(bridge.Display { id: bridge.DisplayId { number: 0 }, x: 0.0, y: 0.0, width: 1280.0, height: 800.0, main: true })
+    let w = std.num.min(look.width, on.width - 2.0 * MARGIN).round()
+    let h = (rows.to_f32() * row_height(look) + 2.0 * PANEL_PAD).round()
+    Frame { x: (on.x + (on.width - w) / 2.0).round(), y: (on.y + (on.height - h) / 2.0).round(), w, h }
+}
