@@ -264,13 +264,16 @@ static int32_t dock_badges(pid_t helper, NSMutableString *detail) {
 
 // MARK: Raising a window
 
+// Whether the helper is the app in front and this is its front window. A full-screen window has a second,
+// bar-shaped one above it, which Accessibility doesn't list and this skips.
 static BOOL is_front(pid_t helper, NSNumber *window) {
     NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     for (NSDictionary *each in all) {
         if ([each[(id)kCGWindowLayer] intValue] != 0) continue;
-        BOOL ours = [each[(id)kCGWindowOwnerPID] intValue] == helper && [each[(id)kCGWindowNumber] isEqual:window];
-        return ours && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == helper;
+        BOOL helpers = [each[(id)kCGWindowOwnerPID] intValue] == helper;
+        if (helpers && [each[(id)kCGWindowBounds][@"Height"] doubleValue] < 100) continue;
+        return helpers && [each[(id)kCGWindowNumber] isEqual:window] && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == helper;
     }
     return NO;
 }
@@ -283,14 +286,16 @@ static CGWindowID focused_window(pid_t helper) {
     return number;
 }
 
-// The first windows on the screen, front first, for the detail of a failure.
+// The first windows on the screen with their sizes, front first.
 static NSString *front_windows(void) {
     NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     NSMutableArray *found = [NSMutableArray array];
     for (NSDictionary *window in all) {
         if ([window[(id)kCGWindowLayer] intValue] == 0 && found.count < 4)
-            [found addObject:[NSString stringWithFormat:@"%@ %@", window[(id)kCGWindowOwnerName], window[(id)kCGWindowNumber]]];
+            [found addObject:[NSString stringWithFormat:@"%@ %@ (%@ by %@)", window[(id)kCGWindowOwnerName],
+                                       window[(id)kCGWindowNumber], window[(id)kCGWindowBounds][@"Width"],
+                                       window[(id)kCGWindowBounds][@"Height"]]];
     }
     return [found componentsJoinedByString:@", "];
 }
@@ -324,7 +329,7 @@ static BOOL bring_forward(pid_t helper, id window, uint32_t number, NSMutableStr
     BOOL front = wait_for(3, ^{ return is_front(helper, @(number)); });
     [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window has the keyboard %d and is in front %d. After the raise action (error %d): %d. ",
                          (int)status, error, app_first, keyboard, alone, raised, front];
-    if (!front) [detail appendFormat:@"Wanted %u, front first: %@. ", number, front_windows()];
+    [detail appendFormat:@"Wanted %u, front first: %@. ", number, front_windows()];
     return app_first && front;
 }
 
