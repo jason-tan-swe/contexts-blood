@@ -47,3 +47,14 @@ confirmed the fixes, and none had a major finding. Their minor ones were fixed:
   Accessibility gives while one is full screen, and no longer cuts its longest detail short.
 - **Fake Mac:** tests now pin the order of the windows after a raise, badges leave the scan while they are
   off, and Secure Input is reported as off when the app that holds it quits.
+
+## Round 4: approved
+
+Four new checkers with the same models, on commit `85ae01a`, looking at what changed since round 3. All four
+confirmed the fixes, and none had a major finding. CI passed on Linux and on macOS 15, 26 and 27.
+
+Two minor findings are left for the first task that needs them, because nothing uses that part yet:
+
+- The fake Mac forgets its badges when they are switched off, but not that they are off. So a badge that a
+  test sends while they are off still shows up in a scan, and switching them on again brings none back.
+- No test quits an app while another one holds Secure Input.
