@@ -132,13 +132,12 @@ What the app asks of the UI package besides drawing goes through `app.Desk`: the
 display the pointer is on.
 
 - **The panel is always there and always up to date.** While it is hidden it holds the list that Command-Tab
-  would open with, already drawn and in its place, so a press only shows it. That also has macOS load the
-  icons ahead of time. In the test with 200 windows on Linux, taking in a key took about 0.01 ms and drawing
-  the panel 0.07 ms.
+  would open with, in its size and place. A press draws one more frame and shows it. That also has macOS load
+  the icons ahead of time.
 - **Only the rows in sight are drawn.** All rows are equally high, so what the pointer is on is a division.
 - **Nothing moves by itself:** no animation, no fading, no previews.
 - **The panel that has the keyboard is one window.** With `show_on = All`, the other displays get copies that
-  never take keys but take the pointer.
+  never take keys but take the pointer. They show the same rows, as many as fit on the smallest display.
 - **Losing the keyboard closes a list that stays open,** because the user clicked elsewhere. A list that is held
   open ends when the keys are let go, so it only follows those.
 

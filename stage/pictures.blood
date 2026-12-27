@@ -42,6 +42,25 @@ priv fn switcher(folder: str, theme: core.Theme, count: u64) needs { std.sys.Fs,
         hold(bridge.LEFT_COMMAND)
         s.hotkey(core.Key { code: 48 }, core.COMMAND)
         if s.shown(.Panel) is .Some(w) { save(folder, "switcher-$count", theme, w)? }
+        if count <= 28 { return }
+        // Further down in the list.
+        s.send(.Panel, .Step { input: .Scroll { by: 100 } })
+        s.turn()
+        if s.shown(.Panel) is .Some(w) { save(folder, "switcher-$count-scrolled", theme, w)? }
+    }
+}
+
+/// The same with a heading for each app.
+priv fn grouped(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Safari", "Weather this week"), ("Mail", "Drafts"), ("Notes", "Shopping"), ("Safari", "Train times"), ("Mail", "Inbox")])
+        let st = settings(theme)
+        st.switchers[0].list.group = .App
+        let s = Stage.open(move st)
+        hold(bridge.LEFT_COMMAND)
+        s.hotkey(core.Key { code: 48 }, core.COMMAND)
+        if s.shown(.Panel) is .Some(w) { save(folder, "switcher-grouped", theme, w)? }
     }
 }
 
@@ -55,6 +74,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         provide { ui.WindowHost } {
             for theme in [core.Theme.Dark, core.Theme.Light] {
                 for count in [1u64, 20, 200] { switcher(args[0], theme, count)? }
+                grouped(args[0], theme)?
             }
         }
         0

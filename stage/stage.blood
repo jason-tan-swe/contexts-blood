@@ -34,7 +34,7 @@ pub struct Stage {
 }
 
 /// Starts the app and lets it take in what the Mac says at the start.
-pub fn Stage.open(move settings: core.Settings) -> Stage needs { bridge.Mac, app.Desk, ui.WindowHost } {
+pub fn Stage.open(move settings: core.Settings) -> Stage needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     let s = Stage { model: app.Model.new(move settings) }
     s.turn()
     s.send(.Keeper, .Opened { window: 1 })
@@ -77,7 +77,7 @@ priv fn handle(mut m: app.Model, mut scene: ui.Scene<app.Msg>, msg: app.Msg) nee
 }
 
 /// One event of a window, as the host reports it.
-pub fn Stage.event(mut s: Stage, win: app.Win, kind: u32, mods: u32, a: i32, b: i32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+pub fn Stage.event(mut s: Stage, win: app.Win, kind: u32, mods: u32, a: i32, b: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     let .Some(i) = s.at(win) else { return }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: app.Desk.now() }
     if s.windows.try_remove(i) is .Some(w) {
@@ -103,7 +103,7 @@ pub fn Stage.event(mut s: Stage, win: app.Win, kind: u32, mods: u32, a: i32, b: 
 }
 
 /// Presses a shortcut. Nothing happens unless the app has registered it.
-pub fn Stage.hotkey(mut s: Stage, key: core.Key, mods: core.Mods) needs { bridge.Mac, app.Desk, DeskControl, ui.WindowHost } {
+pub fn Stage.hotkey(mut s: Stage, key: core.Key, mods: core.Mods) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, DeskControl, ui.WindowHost } {
     for h in DeskControl.registered() {
         let same = h.code == key.code && h.command == has(mods, core.COMMAND) && h.option == has(mods, core.OPTION)
             && h.control == has(mods, core.CONTROL) && h.shift == has(mods, core.SHIFT)
@@ -114,12 +114,12 @@ pub fn Stage.hotkey(mut s: Stage, key: core.Key, mods: core.Mods) needs { bridge
 priv fn has(mods: core.Mods, one: core.Mods) -> bool { mods.bits & one.bits != 0 }
 
 /// Runs until everything has settled: windows, the keyboard, what the Mac said, and the time.
-pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     for _ in 0..4u64 {
         let sh = ui.app.Shell.new<app.Win, app.Msg>()
         s.model.shell(mut sh)
         s.reconcile(sh)
-        for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx]) }
+        if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx]) } }
         for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx]) } }
     }
     let i: u64 = 0

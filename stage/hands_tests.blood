@@ -3,7 +3,7 @@ namespace stage
 
 /// Presses a key in the window that has the keyboard, spelled as in the settings. A key alone arrives as text and
 /// one with modifiers as a key, as on a Mac.
-fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     let .Some(win) = s.keyboard else { return }
     let parts = chord.split("+")
     let mods = ui.engine.mac_mod_bits(ui.Mods { cmd: parts.contains("command"), shift: parts.contains("shift"), opt: parts.contains("option"), ctrl: parts.contains("control") })
@@ -17,28 +17,33 @@ fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, app.Desk, ui.Window
 }
 
 /// Moves the pointer to this place in a window.
-fn Stage.point(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+fn Stage.point(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     s.pointer = .Some((x, y))
     s.event(win, ui.engine.EV_MOVE, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
 }
 
-fn Stage.click(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
-    s.event(win, ui.engine.EV_DOWN, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
-    s.event(win, ui.engine.EV_UP, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+fn Stage.click(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.button(win, true, x, y)
+    s.button(win, false, x, y)
+}
+
+/// Presses the left button, or lets it go.
+fn Stage.button(mut s: Stage, win: app.Win, down: bool, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.event(win, if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
 }
 
 /// Turns the wheel of a mouse where the pointer is, by this many notches, down when positive.
-fn Stage.wheel(mut s: Stage, win: app.Win, notches: i32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+fn Stage.wheel(mut s: Stage, win: app.Win, notches: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     s.scroll(win, 0, 0 - notches * 40 * 16)
 }
 
 /// Moves two fingers by this many points, down when positive.
-fn Stage.swipe(mut s: Stage, win: app.Win, points: f32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+fn Stage.swipe(mut s: Stage, win: app.Win, points: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     s.scroll(win, ui.engine.WHEEL_PRECISE, (0.0 - points * 16.0).to_i32())
 }
 
 /// The UI package says where the pointer is before each of these.
-priv fn Stage.scroll(mut s: Stage, win: app.Win, mods: u32, by: i32) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+priv fn Stage.scroll(mut s: Stage, win: app.Win, mods: u32, by: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     let at = s.pointer ?? (20.0, 20.0)
     s.point(win, at.0, at.1)
     s.event(win, ui.engine.EV_SCROLL, mods, 0, by)
@@ -102,4 +107,12 @@ priv fn Window.marked(w: Window, y: f32) -> bool {
 
 fn Window.origin(w: Window) -> Option<ui.app.Point> {
     match w.spec.kind { .Standard { .. } => .None, .FloatingPanel { origin, .. } => origin, .OverlayHud { origin, .. } => origin }
+}
+
+/// macOS asks the app to end. The UI package brings that to every window with a message for it.
+fn Stage.ask_to_quit(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let sh = ui.app.Shell.new<app.Win, app.Msg>()
+    s.model.shell(mut sh)
+    for d in sh.items { if d.close_msg is .Some(i) { s.send(d.id, sh.msgs[i]) } }
+    s.turn()
 }

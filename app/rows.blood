@@ -82,6 +82,9 @@ pub fn item_text(w: core.World, item: core.Item) -> ItemText {
     if title.is_empty() || title == name { ItemText { title: name, app: "" } } else { ItemText { title, app: name } }
 }
 
+/// The most of a panel's width that an app's name beside a title takes.
+priv const APP_SHARE: f32 = 0.35
+
 /// The styles of one frame, so that each is made once and not for every row.
 @derive(Copy)
 pub struct RowStyles {
@@ -165,7 +168,12 @@ priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge:
         draw_icon(w, item.app, st.look.icon_size, mut v)
         one_line(mut v, "title", text.title, .Fill, size, if selected { st.selected_title } else if item.last { st.unused } else { st.title })
         if !badge.is_empty() { draw_badge(badge, st, mut v) }
-        if !text.app.is_empty() { one_line(mut v, "app", text.app, .Hug, size, if selected { st.selected_quiet } else { st.quiet }) }
+        if !text.app.is_empty() {
+            // The title is what tells the windows apart, so a long name can't push it out.
+            v.row("app", ui.Box { w: .Hug, max_w: APP_SHARE * v.vp().w }) { mut v =>
+                one_line(mut v, "name", text.app, .Hug, size, if selected { st.selected_quiet } else { st.quiet })
+            }
+        }
     }
 }
 

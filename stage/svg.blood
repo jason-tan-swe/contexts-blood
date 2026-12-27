@@ -1,5 +1,6 @@
-/// Draws a window's last frame as an SVG picture. The rows, colors, sizes and cuts are what the app asked for. The
-/// font is the viewer's, and app icons are stand-ins, because only macOS has the real ones.
+/// Draws a window's last frame as an SVG picture. The rows, colors and sizes are what the app asked for.
+/// The font is the viewer's, text is cut off where `text.blood` says it would be, and app icons are stand-ins,
+/// because only macOS has the real ones.
 namespace stage
 
 /// One number, to a hundredth of a point, without zeros at the end.

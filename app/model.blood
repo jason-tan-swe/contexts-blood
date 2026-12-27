@@ -16,9 +16,14 @@ pub enum Win {
 pub enum Msg {
     /// The keeper is open.
     Opened { window: u64 }
+    /// macOS or the user wants the app to end.
+    Quit
     Step { input: core.Input }
-    /// The pointer is here, down from the panel's top left corner.
+    /// The pointer is here, from the panel's top left corner.
     Pointer { win: Win, x: f32, y: f32 }
+    /// The left button went down on this item, or beside the items.
+    Down { on: Option<core.Target> }
+    Up { on: Option<core.Target> }
     /// The wheel turned by this many rows, down when positive.
     Wheel { rows: f32 }
     /// The panel has the keyboard now, or lost it.
@@ -38,6 +43,7 @@ priv struct Shown {
 
 pub struct Model {
     pub engine: core.Engine
+    pub quitting: bool = false
     priv window: u64 = 0
     priv registered: Vec<core.Hotkey> = []
     /// The `Engine.hotkeys_revision` that they are from.
@@ -46,10 +52,13 @@ pub struct Model {
     /// be shown.
     priv shown: Shown = Shown {}
     priv was_open: bool = false
-    /// The `World.revision` that `shown` was made from while the panel was closed.
-    priv revision: u64 = std.u64.MAX
+    /// What `shown` was made from while the panel was closed: `World.revision` and `Engine.hotkeys_revision`,
+    /// which also goes up with new settings.
+    priv revision: Option<(u64, u64)> = .None
     /// Where the pointer was last. `.None` until it moves over an open panel.
     priv pointer: Option<(Win, f32, f32)> = .None
+    /// Where the left button went down.
+    priv pressed: Option<core.Target> = .None
     /// The part of a row that the wheel has turned.
     priv wheel: f32 = 0.0
     /// The panel has had the keyboard since it opened.
@@ -64,11 +73,12 @@ pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.M
     match msg {
         .Opened { window } => {
             m.window = window
-            let _ = bridge.Mac.send(.SetBadges { on: m.engine.settings.badges })
             m.step(.Wake)
         }
+        .Quit => m.quitting = true
         .Step { input } => {
-            if input is .Hotkey { .. } && m.engine.settings.show_on == .Pointer {
+            // Some shortcuts come with the events that the app is woken for.
+            if (input is .Hotkey { .. } || input is .Wake) && !m.engine.panel.open && m.engine.settings.show_on == .Pointer {
                 if Desk.pointer_display(m.window) is .Some(r) && display_at(m.engine.world, r) is .Some(display) { m.step(.PointerOn { display }) }
             }
             m.step(input)
@@ -78,6 +88,12 @@ pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.M
             let rests = m.pointer is .None || m.pointer == .Some((win, x, y))
             m.pointer = .Some((win, x, y))
             if !rests && m.item_at(y) is .Some(target) { m.step(.Point { target }) }
+        }
+        .Down { on } => m.pressed = on
+        .Up { on } => {
+            // Moving off the item before letting go is a change of mind.
+            if on is .Some(target) && m.pressed == on { m.step(.Click { target }) }
+            m.pressed = .None
         }
         .Wheel { rows } => {
             m.wheel += rows
@@ -121,6 +137,7 @@ priv fn Model.follow(mut m: Model) {
     let open = m.engine.panel.open
     if open && !m.was_open {
         m.pointer = .None
+        m.pressed = .None
         m.wheel = 0.0
         m.had_keyboard = false
         m.shown.top = 0
@@ -130,18 +147,27 @@ priv fn Model.follow(mut m: Model) {
         m.shown.selected = m.engine.panel.selected
         m.shown.display = m.engine.panel.display
     } else {
-        if !m.was_open && m.revision == m.engine.world.revision { return }
-        m.revision = m.engine.world.revision
+        let revision: Option<(u64, u64)> = .Some((m.engine.world.revision, m.engine.hotkeys_revision))
+        if !m.was_open && m.revision == revision { return }
+        m.revision = revision
         m.shown.display = m.engine.display()
-        m.shown.list = m.engine.world.list(m.engine.settings.switchers[0].list, m.shown.display)
+        m.shown.list = if m.engine.settings.switchers.is_empty() { core.List {} } else { m.engine.world.list(m.engine.settings.switchers[0].list, m.shown.display) }
         m.shown.selected = m.shown.list.start()
-        m.shown.top = 0
     }
     m.was_open = open
-    let look = m.engine.settings.look
     m.shown.rows = rows(m.shown.list)
-    m.shown.count = std.num.min(m.shown.rows.len(), rows_that_fit(look, display(m.engine.world, m.shown.display)))
+    m.shown.count = std.num.min(m.shown.rows.len(), m.most_rows())
     m.shown.top = scrolled(m.shown.rows, m.shown.count, m.shown.top, m.shown.selected)
+}
+
+/// How many rows the panel can have. It is the same on every display that shows it, so that all show the same.
+priv fn Model.most_rows(m: Model) -> u64 {
+    let look = m.engine.settings.look
+    let most = rows_that_fit(look, display(m.engine.world, m.shown.display))
+    if m.engine.settings.show_on == .All {
+        for d in m.engine.world.displays { most = std.num.min(most, rows_that_fit(look, .Some(d))) }
+    }
+    most
 }
 
 /// The item at `y` points below the panel's top.
@@ -157,6 +183,7 @@ fn Model.item_at(m: Model, y: f32) -> Option<core.Target> {
 pub fn Model.shell(m: Model, mut sh: ui.app.Shell<Win, Msg>) needs { bridge.Mac } {
     let keeper = ui.app.WindowKind.OverlayHud { size: ui.app.Size.new(16.0, 16.0), visible: false }
     sh.window_with(.Keeper, "contexts-blood", ui.app.WindowSpec { kind: keeper })
+    sh.on_close(.Quit)
     sh.fd(bridge.Mac.wake_fd(), .Step { input: .Wake })
     if m.engine.wake_at() is .Some(at) { sh.at("engine", at, .Step { input: .Wake }) }
 

@@ -18,8 +18,8 @@ fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
         match e.kind {
             .Move => .Send(.Pointer { win, x: e.x, y: e.y })
             .Wheel { dy, precise, .. } => .Send(.Wheel { rows: dy / (if precise { row_height(look) } else { WHEEL_NOTCH }) })
-            .Down { .. } => .Take
-            .Up { .. } => match m.item_at(e.y) { .Some(target) => .Send(.Step { input: .Click { target } }), .None => .Take }
+            .Down { button: .Left, .. } => .Send(.Down { on: m.item_at(e.y) })
+            .Up { button: .Left } => .Send(.Up { on: if e.x >= 0.0 && e.x < e.rect.w { m.item_at(e.y) } else { .None } })
             .Key { .. } | .Text { .. } => match press(e.kind, e.mods) { .Some(input) => .Send(.Step { input }), .None => .Take }
             _ => .Pass
         }

@@ -25,7 +25,8 @@ pub layer Desk.New(): app.Desk, DeskControl {
     fn pointer_display(window: u64) -> Option<ui.Rect> { state.with { mut s => s.pointer_display } }
     fn register(window: u64, key: core.Hotkey) -> bool {
         state.with { mut s =>
-            if s.refused.contains(key.code) { return false }
+            // Like macOS, it takes each only once, and only for a window.
+            if window == 0 || s.refused.contains(key.code) || s.registered.find_index({ h => h.id == key.id }).is_some() { return false }
             s.registered.push(key)
             true
         }

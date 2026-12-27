@@ -73,6 +73,7 @@ test "the panel is drawn before it is asked for" {
         // It follows what happens on the Mac.
         let _ = open_windows([("Calendar", "Week")])
         s.turn()
+        assert s.windows[i].spec.motion is .Instant
         assert s.windows[i].reads() == ["Week | Calendar", "> Inbox | Mail", "News | Safari", "Shopping | Notes"]
         bridge.Mac.FakeControl.quit_app(bridge.AppId { pid: 104 })
         s.turn()
@@ -166,6 +167,7 @@ test "a long list scrolls with the keys and the wheel, and the pointer hits what
         s.command_tab()
         let first = s.panel()
         // 900 points, less 40 above and below and the panel's own edge, hold 28 rows.
+        assert s.windows.find_index({ w => w.win == .Keeper && !w.visible() }).is_some()
         assert first.len() == 28 && first[0] == "Note 1 | Notes" && first[1] == "> Note 2 | Notes"
         assert s.shown(.Panel) is .Some(w) && w.size().h == 28.0 * ROW + 2.0 * app.PANEL_PAD
         s.wheel(.Panel, 27)
@@ -191,6 +193,7 @@ test "badges show unread counts, unless they are switched off" {
         let s = Stage.open(core.Settings.default())
         s.command_tab()
         assert s.panel() == ["Inbox | 12 | Mail", "> News | Safari", "Shopping | Notes"]
+        assert bridge.Mac.FakeControl.sent().contains(.SetBadges { on: true })
     }
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let _ = desk()
@@ -200,6 +203,7 @@ test "badges show unread counts, unless they are switched off" {
         let s = Stage.open(move settings)
         s.command_tab()
         assert s.panel()[0] == "Inbox | Mail"
+        assert !bridge.Mac.FakeControl.sent().contains(.SetBadges { on: true })
         assert bridge.Mac.FakeControl.sent().contains(.SetBadges { on: false })
     }
 }
@@ -326,5 +330,170 @@ test "larger sizes make a larger panel" {
         let .Some(w) = s.shown(.Panel) else { assert false; return }
         assert w.size().w == 700.0 && w.size().h == 3.0 * 48.0 + 2.0 * app.PANEL_PAD
         for x in w.seen() { if x.icon { assert x.w == 40.0 && x.h == 40.0 } }
+    }
+}
+
+test "only a whole click of the left button on one row switches" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        s.command_tab()
+        // Let go beside the panel, on another row, and between the rows and the edge.
+        s.button(.Panel, true, 100.0, row(2))
+        s.button(.Panel, false, -300.0, row(2))
+        s.button(.Panel, true, 100.0, row(2))
+        s.button(.Panel, false, 100.0, row(0))
+        s.button(.Panel, true, 100.0, row(2))
+        s.button(.Panel, false, 100.0, 2.0)
+        // The right button.
+        s.event(.Panel, ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 1600, (row(2) * 16.0).to_i32())
+        s.event(.Panel, ui.engine.EV_UP, 1 << ui.engine.BUTTON_SHIFT, 1600, (row(2) * 16.0).to_i32())
+        assert raised() == [] && s.panel().len() == 3
+        s.click(.Panel, 100.0, row(2))
+        assert raised().len() == 1 && s.panel() == []
+    }
+}
+
+test "every display shows the same rows, as many as fit on the smallest" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows(numbered(100))
+        let settings = core.Settings.default()
+        settings.show_on = .All
+        let s = Stage.open(move settings)
+        s.command_tab()
+        s.press("command+shift+tab")
+        s.press("command+shift+tab")
+        assert s.panel().len() == 28 && s.panel()[27] == "> Note 100 | Notes"
+        assert s.on(.Copy { display: SECOND_DISPLAY.id }) == s.panel()
+    }
+    // Alone, the larger display holds more.
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: bridge.Display { main: true, ..SECOND_DISPLAY } })
+        let _ = open_windows(numbered(100))
+        let s = Stage.open(core.Settings.default())
+        s.command_tab()
+        assert s.panel().len() == 35
+    }
+}
+
+test "groups have headings, which can't be chosen" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Notes", "Shopping"), ("Safari", "News"), ("Notes", "Ideas")])
+        let settings = core.Settings.default()
+        settings.switchers[0].list.group = .App
+        let s = Stage.open(move settings)
+        s.command_tab()
+        assert s.panel() == ["Notes", "Ideas | Notes", "> Shopping | Notes", "Safari", "News | Safari"]
+        s.point(.Panel, 100.0, row(0))
+        s.point(.Panel, 100.0, row(3))
+        s.click(.Panel, 100.0, row(3))
+        assert s.panel()[2] == "> Shopping | Notes" && raised() == []
+        s.press("command+tab")
+        assert s.panel()[4] == "> News | Safari"
+    }
+}
+
+test "a new list starts from nothing" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows(numbered(100))
+        let settings = core.Settings.default()
+        settings.switchers[0].hold = false
+        let s = Stage.open(move settings)
+        s.command_tab()
+        s.let_go()
+        s.wheel(.Panel, 60)
+        s.swipe(.Panel, ROW * 0.6)
+        s.press("escape")
+        assert s.panel() == []
+        s.command_tab()
+        s.let_go()
+        // At the top again, and without the part of a row that the fingers had moved.
+        assert s.panel()[0] == "Note 1 | Notes"
+        s.swipe(.Panel, ROW * 0.6)
+        assert s.panel()[1] == "> Note 2 | Notes"
+        s.press("escape")
+        // Old news that the keyboard went elsewhere doesn't close a list that hasn't had it yet.
+        hold(bridge.LEFT_COMMAND)
+        for h in DeskControl.registered() { if h.code == 48 && !h.shift { s.send(.Keeper, .Step { input: .Hotkey { id: h.id } }) } }
+        s.send(.Panel, .Keyboard { on: false })
+        s.turn()
+        s.let_go()
+        assert s.panel().len() == 28
+    }
+}
+
+test "in a list that stays open, letters work alone" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let settings = core.Settings.default()
+        settings.switchers[0].hold = false
+        let s = Stage.open(move settings)
+        s.command_tab()
+        s.let_go()
+        s.press("w")
+        assert bridge.Mac.FakeControl.sent().contains(.CloseWindow { window: ids[1] })
+        s.press("enter")
+        assert raised() == [ids[0]]
+    }
+}
+
+test "a shortcut that the Mac layer holds back opens the list where the pointer is, too" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        let settings = core.Settings.default()
+        settings.show_on = .Pointer
+        settings.switchers[0].shortcuts = [core.Shortcut { mods: core.Mods { bits: bridge.LEFT_COMMAND }, key: COMMAND_TAB }]
+        let s = Stage.open(move settings)
+        DeskControl.put_pointer_on(ui.Rect.new(1440.0, 0.0, 1920.0, 1080.0))
+        hold(bridge.LEFT_COMMAND)
+        bridge.Mac.FakeControl.emit(.KeyPressed { press: bridge.KeyPress { code: 48, text: "", held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, repeat: false, time_ns: 0 } })
+        s.turn()
+        assert s.panel().len() == 3
+        assert s.shown(.Panel) is .Some(w) && w.origin() == .Some(ui.app.Point.new(2140.0, 492.0))
+    }
+}
+
+test "new settings show in the next list, though nothing happened on the Mac" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        let settings = core.Settings.default()
+        settings.look.icon_size = 40.0
+        settings.switchers[0].list.group = .App
+        s.model.engine.use_settings(move settings)
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        let .Some(i) = s.windows.find_index({ w => w.win == .Panel }) else { assert false; return }
+        assert s.windows[i].size().h == 6.0 * 48.0 + 2.0 * app.PANEL_PAD
+        assert s.windows[i].reads().len() == 6
+    }
+}
+
+test "a long app name leaves room for the title" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("An app with a name that is longer than anyone would like to read in a list of windows", "Its window"), ("Mail", "Mail"), ("Mail", "")])
+        let s = Stage.open(core.Settings.default())
+        s.command_tab()
+        // A title that is missing or says no more than the app's name doesn't say it twice.
+        assert s.panel()[0] == "Mail" && s.panel()[1] == "> Mail"
+        let .Some(w) = s.shown(.Panel) else { assert false; return }
+        for x in w.seen() { if x.text == "Its window" { assert x.w > 200.0 } }
+        assert w.reads()[2].starts_with("Its window | An app")
+    }
+}
+
+test "the app ends when macOS asks it to" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        assert !s.model.quitting
+        s.ask_to_quit()
+        assert s.model.quitting
     }
 }
