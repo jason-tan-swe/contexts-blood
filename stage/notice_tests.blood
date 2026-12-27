@@ -132,6 +132,15 @@ test "nothing is told before the first look at the Mac is complete" {
         s.send(.Keeper, .Step { input: .Wake })
         s.turn()
         assert s.notice() == []
+        // Except that the permission is missing, because without it that look may never end.
+        s.model.engine.denied = true
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice()[0] == "The switcher needs a permission"
+        s.model.engine.denied = false
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice() == []
         s.model.engine.ready = true
         s.send(.Keeper, .Step { input: .Wake })
         s.turn()
@@ -400,5 +409,32 @@ test "a notice names four shortcuts at most, and put away it doesn't come back" 
         s.send(.Keeper, .Step { input: .Wake })
         s.turn()
         assert s.model.engine.problems().len() == 5 && s.notice() == []
+    }
+}
+
+test "with two displays, the notice is on the main one" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        started(26, 0)
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        let s = Stage.open(core.Settings.default())
+        let .Some(w) = s.shown(.Notice) else { assert false; return }
+        let .Some(at) = w.origin() else { assert false; return }
+        assert s.model.engine.world.displays.len() == 2
+        assert at.x + w.size().w == MAIN_DISPLAY.width - 16.0 && at.y + w.size().h == MAIN_DISPLAY.height - 40.0
+    }
+}
+
+test "a password field that blocks many shortcuts names four" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let settings = core.Settings.default()
+        for i in 0..6u32 { settings.search.shortcuts.push(core.Shortcut { mods: core.FN, key: core.Key { code: 90 + i } }) }
+        let s = Stage.open(move settings)
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
+        s.turn()
+        s.wait_long()
+        let text = std.text.join(s.notice(), " ")
+        assert text.contains(", and 2 more.") && text.split("fn+").len() == 5
     }
 }

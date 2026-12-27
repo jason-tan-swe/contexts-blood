@@ -31,3 +31,19 @@ Turned down:
 - Putting away a notice about shortcuts lasts until the app ends, as `docs/architecture.md` says.
 - When the settings file is deleted while its notice shows, the button does nothing. The notice goes away two looks
   later, because a missing file has no mistakes.
+
+## Round 2
+
+Four new checkers on commit `461bd61`. None had a major finding, so the panel is approved.
+
+Added after it, without a change to the app: tests for a missing permission that is reported before the first look is
+complete, for which of two displays the notice is on, and for the limit of four shortcuts in the notice about a
+password field.
+
+Left as they are: the advice under several shortcuts is worded for one, and "turn it off and on again" also stands
+under the steps for macOS 27.3. Both are understood as they are.
+
+For N-06: `PermissionChanged { granted: true }` should come at the start too, because only then the notice can say that
+the permission was lost.
+
+For A-03, on a real Mac: the button that opens the settings file, which no test runs.
