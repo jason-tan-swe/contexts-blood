@@ -94,13 +94,16 @@ static BOOL leave_helper(NSMutableString *detail) {
     });
     if (!left) [detail appendFormat:@"couldn't put the Finder in front, %@ stayed. ",
                                     NSWorkspace.sharedWorkspace.frontmostApplication.localizedName];
+    // The Finder opens a window when it has none. That has to be over before the check goes on.
+    wait_for(1.5, ^{ return NO; });
     return left;
 }
 
 static BOOL enter_helper(pid_t helper, NSMutableString *detail) {
-    AXUIElementSetAttributeValue((__bridge AXUIElementRef)app_element(helper), kAXFrontmostAttribute, kCFBooleanTrue);
+    AXError error = AXUIElementSetAttributeValue((__bridge AXUIElementRef)app_element(helper), kAXFrontmostAttribute, kCFBooleanTrue);
     BOOL entered = wait_for(3, ^{ return (BOOL)(front_app() == helper); });
-    if (!entered) [detail appendString:@"couldn't put the helper in front. "];
+    if (!entered) [detail appendFormat:@"couldn't put the helper in front (error %d), %@ stayed. ", error,
+                                       NSWorkspace.sharedWorkspace.frontmostApplication.localizedName];
     return entered;
 }
 
@@ -272,6 +275,18 @@ static BOOL is_front(pid_t helper, NSNumber *window) {
     return NO;
 }
 
+// The first windows on the screen, front first, for the detail of a failure.
+static NSString *front_windows(void) {
+    NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    NSMutableArray *found = [NSMutableArray array];
+    for (NSDictionary *window in all) {
+        if ([window[(id)kCGWindowLayer] intValue] == 0 && found.count < 4)
+            [found addObject:[NSString stringWithFormat:@"%@ %@", window[(id)kCGWindowOwnerName], window[(id)kCGWindowNumber]]];
+    }
+    return [found componentsJoinedByString:@", "];
+}
+
 // The private way to raise one window. The private calls name the window and give it the keyboard, and
 // the Accessibility action moves it in front of the app's other windows. The detail gives what was in
 // front after each step.
@@ -300,6 +315,7 @@ static BOOL bring_forward(pid_t helper, id window, uint32_t number, NSMutableStr
     BOOL front = wait_for(3, ^{ return is_front(helper, @(number)); });
     [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window in front %d. After the raise action (error %d): %d. ",
                          (int)status, error, app_first, alone, raised, front];
+    if (!front) [detail appendFormat:@"Wanted %u, front first: %@. ", number, front_windows()];
     return app_first && front;
 }
 
