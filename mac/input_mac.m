@@ -468,12 +468,14 @@ void input_start(void) {
 
 void input_stop(void) {
     CFNotificationCenterRemoveObserver(CFNotificationCenterGetDistributedCenter(), &loop, kTISNotifySelectedKeyboardInputSourceChanged, NULL);
+    // Before the thread ends, because its dictionary ends with it.
+    dispatch_semaphore_t ended = thread.threadDictionary[@"ended"];
     on_input(^{
         stop_modifiers();
         stop_touches();
         CFRunLoopStop(CFRunLoopGetCurrent());
     });
-    dispatch_semaphore_wait(thread.threadDictionary[@"ended"], DISPATCH_TIME_FOREVER);
+    dispatch_semaphore_wait(ended, DISPATCH_TIME_FOREVER);
     thread = nil;
 }
 

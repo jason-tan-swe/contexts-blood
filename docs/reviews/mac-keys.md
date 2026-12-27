@@ -67,3 +67,10 @@ word that the permission changed, a shortcut that was off before, and two cases 
 After the round, the gesture (C-06) was merged. It lets go of the scrolling while fingers are still down when they do
 something else, and expects them to scroll then. The fix of round 1 for "the rest of a held scroll" had made that
 impossible, so it now depends on whether fingers are down. The checkers of the window part looked at this change too.
+
+## A crash while stopping
+
+After everything was merged, the tests of the Mac layer crashed on macOS 15 and 26 in some runs, always in the stop.
+`input_stop` told the input thread to end and then looked up in that thread's dictionary what to wait for, but the
+dictionary goes with the thread. When the thread was quick, nothing was left there and the wait crashed. It is looked up
+first now. The user would have seen the app crash while quitting, after macOS had its shortcuts back.
