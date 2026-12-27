@@ -417,7 +417,7 @@ fn raising(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let right = if is_ok(behind) { is_front(w, two) } else { behind == .Some(.Refused) && w.focused == .Some(dialog) }
     note(mut w, "raising a window behind a modal dialog says what came of it ($ms ms)", unless(asks && right && ms < 2000, "listed $asks, $behind, focus ${w.focused}, in front ${Trial.front_window()}, wanted $two, the dialog is $dialog"))
     // Its app is in front already, and no push arrives.
-    let _ = send(mut w, .ActivateApp { app: helper })
+    let _ = send(mut w, .RaiseWindow { window: dialog })
     let asked = until(mut w, 2000, { x => x.focused == .Some(dialog) })
     if asked {
         let _ = Trial.pretend(NEVER)
