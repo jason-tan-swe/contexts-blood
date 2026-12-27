@@ -338,6 +338,6 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         }
     }
     fn fail_next(outcome: Outcome) { state.with { mut s => s.failure = .Some(outcome) } }
-    fn waiting() -> bool { state.with { mut s => !s.events.is_empty() } }
+    fn waiting() -> bool { state.with { mut s => s.next < s.events.len() } }
     fn sent() -> Vec<Command> { state.with { mut s => s.sent.clone() } }
 }

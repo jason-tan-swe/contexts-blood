@@ -153,5 +153,11 @@ work every 4 ms. So the app keeps one hidden window for as long as it runs, whic
 With more than one window it looks for work every 16 ms. macOS doesn't need that, because one wait there covers
 all windows, so `tools/ui-patches` takes it out on macOS.
 
+## Ending
+
+When macOS asks the app to quit, `Model.quitting` ends the main loop, and `main` closes everything in order. When
+the user logs out or restarts, macOS ends the process at once, as it does with any app that agrees. So nothing
+that has to be put back, such as macOS's own Command-Tab, may count on `main` getting to its end.
+
 To test against it, provide `bridge.Mac.Fake()`. `Mac.FakeControl` then opens, focuses and closes
 windows as a user would.

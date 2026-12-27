@@ -27,6 +27,13 @@ fn Stage.let_go(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.De
     s.turn()
 }
 
+/// New settings, as the settings file will bring them.
+fn Stage.use_settings(mut s: Stage, move settings: core.Settings) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.model.engine.use_settings(move settings)
+    s.send(.Keeper, .Step { input: .Wake })
+    s.turn()
+}
+
 /// What the panel says. Empty while it doesn't show.
 fn Stage.panel(s: Stage) -> Vec<str> { s.on(.Panel) }
 fn Stage.on(s: Stage, win: app.Win) -> Vec<str> { match s.shown(win) { .Some(w) => w.reads(), .None => [] } }
@@ -78,7 +85,7 @@ test "the panel is drawn before it is asked for" {
         bridge.Mac.FakeControl.quit_app(bridge.AppId { pid: 104 })
         s.turn()
         assert s.windows[i].size() == size && s.windows[i].origin() == origin
-                // Showing it changes neither its size nor its place.
+        // Showing it changes neither its size nor its place.
         s.command_tab()
         assert s.windows[i].visible() && s.windows[i].size() == size && s.windows[i].origin() == origin
     }
@@ -145,17 +152,23 @@ test "a pointer at rest selects nothing, and a moving one does" {
         assert s.panel()[2] == "> Shopping | Notes"
         s.point(.Panel, 101.0, row(0))
         assert s.panel()[0] == "> Inbox | Mail"
+        // When a row goes, the others move under a pointer at rest.
+        s.press("command+q")
+        assert s.panel() == ["> News | Safari", "Shopping | Notes"]
+        s.point(.Panel, 101.0, row(1))
+        assert s.panel()[0] == "> News | Safari"
+        s.point(.Panel, 101.0, row(0))
         // Keys go on from there, and the edge of the panel is no row.
         s.press("command+tab")
         s.point(.Panel, 101.0, 2.0)
-        assert s.panel()[1] == "> News | Safari"
+        assert s.panel()[1] == "> Shopping | Notes"
         s.click(.Panel, 101.0, 2.0)
-        assert s.panel().len() == 3 && raised() == []
+        assert s.panel().len() == 2 && raised() == []
         // The next time, the pointer is at rest again.
         s.press("command+escape")
         s.command_tab()
-        s.point(.Panel, 50.0, row(2))
-        assert s.panel()[1] == "> News | Safari"
+        s.point(.Panel, 50.0, row(1))
+        assert s.panel()[0] == "> News | Safari"
     }
 }
 
@@ -311,11 +324,21 @@ test "the app registers its shortcuts, and one that macOS refuses is a problem t
         // Paused, all are given back.
         let settings = core.Settings.default()
         if core.Rule.new(.Some("Mail"), .None) is .Some(r) { settings.paused_in.push(r) }
-        s.model.engine.use_settings(move settings)
-        s.turn()
+        s.use_settings(move settings)
         assert DeskControl.registered() == []
         bridge.Mac.FakeControl.focus_window(bridge.WindowId { number: 2 })
         s.turn()
+        assert DeskControl.registered().len() == 2
+        // Only when they change.
+        let asked = DeskControl.asked()
+        s.command_tab()
+        s.press("command+tab")
+        s.let_go()
+        assert DeskControl.asked() == asked
+        let other = core.Settings.default()
+        other.switchers[0].shortcuts = [core.Shortcut { mods: core.OPTION, key: COMMAND_TAB }]
+        for _ in 0..3u64 { s.use_settings(other.clone()) }
+        for h in DeskControl.registered() { assert h.option && h.code == 48 }
         assert DeskControl.registered().len() == 2
     }
 }
@@ -342,12 +365,21 @@ test "only a whole click of the left button on one row switches" {
         s.button(.Panel, true, 100.0, row(2))
         s.button(.Panel, false, -300.0, row(2))
         s.button(.Panel, true, 100.0, row(2))
+        s.button(.Panel, false, 521.0, row(2))
+        s.button(.Panel, true, 100.0, row(2))
         s.button(.Panel, false, 100.0, row(0))
         s.button(.Panel, true, 100.0, row(2))
         s.button(.Panel, false, 100.0, 2.0)
         // The right button.
         s.event(.Panel, ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 1600, (row(2) * 16.0).to_i32())
         s.event(.Panel, ui.engine.EV_UP, 1 << ui.engine.BUTTON_SHIFT, 1600, (row(2) * 16.0).to_i32())
+        assert raised() == [] && s.panel().len() == 3
+        // A press from the last list doesn't count in this one.
+        s.button(.Panel, true, 100.0, row(2))
+        s.press("command+escape")
+        s.command_tab()
+        s.send(.Panel, .Up { on: .Some(.Window { id: bridge.WindowId { number: 1 } }) })
+        s.turn()
         assert raised() == [] && s.panel().len() == 3
         s.click(.Panel, 100.0, row(2))
         assert raised().len() == 1 && s.panel() == []
@@ -367,6 +399,18 @@ test "every display shows the same rows, as many as fit on the smallest" {
         s.press("command+shift+tab")
         assert s.panel().len() == 28 && s.panel()[27] == "> Note 100 | Notes"
         assert s.on(.Copy { display: SECOND_DISPLAY.id }) == s.panel()
+        // The keyboard on the larger one changes nothing.
+        let on_second = bridge.Mac.FakeControl.open_app("Mail")
+        let id = bridge.Mac.FakeControl.open_window(on_second, "Inbox")
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { id, app: on_second, title: "Inbox", display: .Some(SECOND_DISPLAY.id) } })
+        s.press("command+escape")
+        s.command_tab()
+        assert s.model.engine.panel.display == .Some(SECOND_DISPLAY.id)
+        assert s.panel().len() == 28 && s.on(.Copy { display: MAIN_DISPLAY.id }) == s.panel()
+        // On one display only, it is that one that counts.
+        s.use_settings(core.Settings.default())
+        s.command_tab()
+        assert s.panel().len() == 35
     }
     // Alone, the larger display holds more.
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
@@ -386,13 +430,13 @@ test "groups have headings, which can't be chosen" {
         settings.switchers[0].list.group = .App
         let s = Stage.open(move settings)
         s.command_tab()
-        assert s.panel() == ["Notes", "Ideas | Notes", "> Shopping | Notes", "Safari", "News | Safari"]
+        assert s.panel() == ["Notes", "Ideas", "> Shopping", "Safari", "News"]
         s.point(.Panel, 100.0, row(0))
         s.point(.Panel, 100.0, row(3))
         s.click(.Panel, 100.0, row(3))
-        assert s.panel()[2] == "> Shopping | Notes" && raised() == []
+        assert s.panel()[2] == "> Shopping" && raised() == []
         s.press("command+tab")
-        assert s.panel()[4] == "> News | Safari"
+        assert s.panel()[4] == "> News"
     }
 }
 
@@ -465,9 +509,7 @@ test "new settings show in the next list, though nothing happened on the Mac" {
         let settings = core.Settings.default()
         settings.look.icon_size = 40.0
         settings.switchers[0].list.group = .App
-        s.model.engine.use_settings(move settings)
-        s.send(.Keeper, .Step { input: .Wake })
-        s.turn()
+        s.use_settings(move settings)
         let .Some(i) = s.windows.find_index({ w => w.win == .Panel }) else { assert false; return }
         assert s.windows[i].size().h == 6.0 * 48.0 + 2.0 * app.PANEL_PAD
         assert s.windows[i].reads().len() == 6
@@ -495,5 +537,37 @@ test "the app ends when macOS asks it to" {
         assert !s.model.quitting
         s.ask_to_quit()
         assert s.model.quitting
+    }
+}
+
+test "each switcher closes its list by its own rule when the user clicks elsewhere" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let _ = open_windows([("Terminal", "One"), ("Terminal", "Two")])
+        let settings = core.Settings.default()
+        settings.switchers[1].hold = false
+        let s = Stage.open(move settings)
+        s.hotkey(core.Key { code: 50 }, core.COMMAND)
+        s.turn()
+        assert s.panel().len() == 2
+        s.give_keyboard(.None)
+        s.turn()
+        assert s.panel() == []
+    }
+}
+
+test "with no switcher or no window there is nothing to show" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let settings = core.Settings.default()
+        settings.switchers.clear()
+        let s = Stage.open(move settings)
+        assert DeskControl.registered() == [] && s.panel() == []
+    }
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let s = Stage.open(core.Settings.default())
+        s.command_tab()
+        assert s.panel() == []
+        for w in s.windows { assert w.size().w >= 16.0 && w.size().h >= 16.0 }
     }
 }

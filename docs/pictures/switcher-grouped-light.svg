@@ -10,16 +10,11 @@
 <rect x="14" y="206" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="220.4" font-size="12.4" text-anchor="middle" fill="#ffffff">N</text>
 <text x="14" y="27.35" font-size="11" font-weight="600" fill="#63666e">Mail</text>
 <text x="42" y="52.55" font-size="13" fill="#1d1e21">Inbox</text>
-<text x="480.66" y="52.55" font-size="13" fill="#63666e">Mail</text>
 <text x="42" y="80.55" font-size="13" fill="#ffffff">Drafts</text>
-<text x="480.66" y="80.55" font-size="13" fill="#d3dff5">Mail</text>
 <text x="14" y="111.35" font-size="11" font-weight="600" fill="#63666e">Safari</text>
 <text x="42" y="136.55" font-size="13" fill="#1d1e21">Train times</text>
-<text x="470.2" y="136.55" font-size="13" fill="#63666e">Safari</text>
 <text x="42" y="164.55" font-size="13" fill="#1d1e21">Weather this week</text>
-<text x="470.2" y="164.55" font-size="13" fill="#63666e">Safari</text>
 <text x="14" y="195.35" font-size="11" font-weight="600" fill="#63666e">Notes</text>
 <text x="42" y="220.55" font-size="13" fill="#1d1e21">Shopping</text>
-<text x="469.72" y="220.55" font-size="13" fill="#63666e">Notes</text>
 </g>
 </svg>

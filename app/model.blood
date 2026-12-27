@@ -155,8 +155,11 @@ priv fn Model.follow(mut m: Model) {
         m.shown.selected = m.shown.list.start()
     }
     m.was_open = open
+    let height = m.shown.count
     m.shown.rows = rows(m.shown.list)
     m.shown.count = std.num.min(m.shown.rows.len(), m.most_rows())
+    // The panel stays in the middle, so its rows move under a pointer at rest.
+    if m.shown.count != height { m.pointer = .None }
     m.shown.top = scrolled(m.shown.rows, m.shown.count, m.shown.top, m.shown.selected)
 }
 

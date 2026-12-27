@@ -26,3 +26,20 @@ Turned down:
 - *A panel can open on the display of an earlier press when the pointer's display isn't found.* That needs a
   display that macOS hasn't reported yet, and an earlier choice is as good as any other until then.
 - *Nothing in the repository measures how long drawing takes.* Speed checks on each change are C-08.
+
+## Round 2
+
+The same four, on commit `b550624`. Three approved. One had a major finding, which the other two on Opus 5.6 rated minor:
+
+| Major finding | Fix |
+|---|---|
+| The fake Mac always said that events were waiting, so the tests woke the app when a Mac wouldn't. Without the engine's timer, all tests still passed | It says so only while some wait, and the test of the delay now fails without the timer |
+
+These minor ones were fixed:
+
+- When a row went away, the others moved under a pointer at rest, and the next report of it selected another row.
+- Tests now also cover a larger display that has the keyboard, shortcuts registered again for nothing, a press
+  left over from the last list, switchers with different rules, settings without a switcher, an empty Mac, and
+  displays of equal size.
+- With a heading for each app, the rows no longer repeat the app's name.
+- `docs/architecture.md` says that a logout ends the app at once, so that N-04 doesn't count on more.

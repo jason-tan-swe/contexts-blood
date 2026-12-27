@@ -141,6 +141,9 @@ pub struct Listing {
     pub badges: bool
 }
 
+/// The heading already says it.
+priv fn grouped_by_app(l: core.List) -> bool { !l.groups.is_empty() && l.groups[0].of is .App { .. } }
+
 /// The rows in sight, one below the other from the top of the open container.
 pub fn draw_rows(l: Listing, st: RowStyles, mut v: ui.View<Msg>) {
     for k in 0..std.num.min(l.shown, l.rows.len() - std.num.min(l.top, l.rows.len())) {
@@ -149,7 +152,7 @@ pub fn draw_rows(l: Listing, st: RowStyles, mut v: ui.View<Msg>) {
             .Item { index } => {
                 let item = l.list.items[index]
                 let badge: str = match l.world.app(item.app) { .Some(a) if l.badges => a.badge.clone(), _ => "" }
-                draw_item(k, l.world, item, l.selected == .Some(index), badge, st, mut v)
+                draw_item(k, l.world, item, l.selected == .Some(index), badge, !grouped_by_app(l.list), st, mut v)
             }
         }
     }
@@ -161,14 +164,14 @@ priv fn draw_heading(k: u64, text: str, st: RowStyles, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge: str, st: RowStyles, mut v: ui.View<Msg>) {
+priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge: str, named: bool, st: RowStyles, mut v: ui.View<Msg>) {
     let text = item_text(w, item)
     let size = st.look.font_size
     v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, gap: GAP, align: .Center, style: if selected { st.selected_row } else { st.row } }) { mut v =>
         draw_icon(w, item.app, st.look.icon_size, mut v)
         one_line(mut v, "title", text.title, .Fill, size, if selected { st.selected_title } else if item.last { st.unused } else { st.title })
         if !badge.is_empty() { draw_badge(badge, st, mut v) }
-        if !text.app.is_empty() {
+        if named && !text.app.is_empty() {
             // The title is what tells the windows apart, so a long name can't push it out.
             v.row("app", ui.Box { w: .Hug, max_w: APP_SHARE * v.vp().w }) { mut v =>
                 one_line(mut v, "name", text.app, .Hug, size, if selected { st.selected_quiet } else { st.quiet })

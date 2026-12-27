@@ -47,3 +47,13 @@ test "larger text or icons make higher rows" {
     assert row_height(core.Look { icon_size: 32.0 }) == 40.0
     assert row_height(core.Look { font_size: 24.0 }) == 40.0
 }
+
+test "two displays of one size, and the main one reported last" {
+    let w = core.Engine.new(core.Settings.default()).world
+    w.apply(.DisplayUpdated { display: bridge.Display { id: bridge.DisplayId { number: 2 }, x: 1440.0, y: 0.0, width: 1440.0, height: 1000.0, main: false } })
+    w.apply(.DisplayUpdated { display: bridge.Display { id: bridge.DisplayId { number: 3 }, x: 2880.0, y: 0.0, width: 1440.0, height: 1000.0, main: false } })
+    w.apply(.DisplayUpdated { display: bridge.Display { id: bridge.DisplayId { number: 1 }, x: 0.0, y: 0.0, width: 1440.0, height: 900.0, main: true } })
+    assert display_at(w, ui.Rect.new(2880.0, -100.0, 1440.0, 1000.0)) == .Some(bridge.DisplayId { number: 3 })
+    assert display_at(w, ui.Rect.new(1440.0, -100.0, 1440.0, 1000.0)) == .Some(bridge.DisplayId { number: 2 })
+    assert mac_origin(w, Frame { x: 10.0, y: 100.0, w: 50.0, h: 200.0 }) == ui.app.Point.new(10.0, 600.0)
+}
