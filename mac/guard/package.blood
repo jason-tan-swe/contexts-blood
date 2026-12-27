@@ -1,0 +1,11 @@
+/// `mac.guard`: a small program beside the app that keeps macOS's shortcuts from staying off.
+Package {
+    name: "mac.guard"
+    entry: "mac.guard.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: ["guard_*"]
+        common: Link { include_dirs: ["."], c_sources: ["guard.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+        macos: Link { frameworks: ["ApplicationServices"] }
+    }
+}

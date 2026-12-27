@@ -29,4 +29,23 @@ void shim_platform_send(uint64_t ticket, RawCommand command, const char *text);
 // No shim_post or shim_done may follow its return.
 void shim_platform_stop(void);
 
+// Only the trial calls this, to see that the Mac layer copes with what a hosted Mac doesn't do by itself. One of
+// these holds until the next call:
+//
+//     TRIAL_NOTHING           all as always
+//     TRIAL_RAISE_PUBLICLY    raises go without the private calls
+//     TRIAL_RAISE_LATE        the first push of a raise is lost
+//     TRIAL_RAISE_NEVER       every push of a raise is lost
+//     TRIAL_FIND_NOTHING      no search finds a window on another Space
+//     TRIAL_NO_PERMISSION     macOS says that the permission is gone
+//     TRIAL_PERMISSION        macOS says that it is there
+//     TRIAL_NO_GUARD          no guard can start
+//     TRIAL_CUT_OFF           cuts the running watches off once, as macOS does with slow ones
+enum {
+    TRIAL_NOTHING, TRIAL_RAISE_PUBLICLY, TRIAL_RAISE_LATE, TRIAL_RAISE_NEVER, TRIAL_FIND_NOTHING, TRIAL_NO_PERMISSION, TRIAL_PERMISSION,
+    TRIAL_NO_GUARD, TRIAL_CUT_OFF
+};
+// Returns how often raises pushed since the last call: privately in the upper 16 bits, publicly in the lower.
+uint32_t shim_trial(uint32_t what);
+
 #endif

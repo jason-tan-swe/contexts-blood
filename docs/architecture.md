@@ -26,6 +26,8 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 | `core/` | Everything the switcher decides: what is open and in which order, what a list shows, and what keys do | No |
 | `mac/` | The Mac layer: the event queue and the Objective-C, and `mac.Live`, which makes them a `bridge.Mac` | Yes |
 | `mac/wire/` | The flat records that cross between Blood and C | No |
+| `mac/guard/` | A small program that switches macOS's own shortcuts, and puts them back however the app ends | Yes |
+| `mac/trial/` | A program that tries the whole Mac layer on test windows and keys | Yes |
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
 | `replay/` | Plays the session scripts in `sessions/` | No |
 | `bench/` | Times the search, the engine and the panel, and watches memory | No |
@@ -59,9 +61,12 @@ that into one switcher's list. What the rules are:
 - The shim makes no decisions and holds no settings.
 - Each app is asked for its windows on a background thread with a time limit, so one frozen app can't
   stall the list.
-- Nothing polls. The list changes only when macOS reports a change.
+- Nothing polls. The list changes only when macOS reports a change. The one exception is Dock badges, which
+  macOS doesn't report.
 - Private calls are looked up while the app runs, never linked.
 - No code from AltTab, which is under the GPL. It is a source of facts only.
+
+[mac-layer.md](mac-layer.md) describes the Mac side.
 
 ## The bridge
 

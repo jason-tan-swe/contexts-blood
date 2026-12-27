@@ -22,11 +22,23 @@ Both checks leave the programs in `build/`. `build/probe` reports which Mac call
 that you want to change, into `~/.config/contexts-blood/settings.toml`. The running app follows the file, and
 `--check-settings` says what is wrong with it. `--key-names` says what the file calls the keys you press.
 
+To put it on your own Mac:
+
+```sh
+tools/app.sh certificate   # once, so that macOS remembers the permission between builds
+tools/app.sh install       # builds it, puts it in /Applications and opens it
+tools/app.sh remove
+```
+
+If Command-Tab should ever stay off, start the app again or run
+`/Applications/contexts-blood.app/Contents/MacOS/contexts-blood-guard --restore`.
+
 ## Read more
 
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Blood and the UI copy](docs/toolchain.md)
+- [The Mac layer](docs/mac-layer.md)
 - [What the probe found](docs/probe.md)
 - [Session scripts](docs/sessions.md)
 - [The review cycle](docs/review-cycle.md)

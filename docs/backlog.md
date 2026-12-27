@@ -16,6 +16,8 @@ Milestone 0 found things that version 1 needs and no task named. They belong to 
 - **N-03** looks at what is in front after a raise and tries again if it is wrong. See [probe.md](probe.md).
 - **U-01** keeps one hidden window, without which the app would poll. See [architecture.md](architecture.md).
 - **B-03**'s Macs no longer build every change. They are started by hand for the changes that need them.
+- **N-04** switches macOS's shortcuts in a process of its own, because nothing inside the app can put them back
+  after a forced stop. See [mac-layer.md](mac-layer.md).
 - **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard
   language" feature.
 

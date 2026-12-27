@@ -1,0 +1,25 @@
+/// Switches macOS's own shortcuts for the app, and puts them back when the app ends.
+///
+/// Command-Tab stays off for the whole Mac until somebody switches it on again, also when the app that
+/// switched it off has crashed. So a process of its own does the switching. The app holds its standard
+/// input open, and macOS closes that however the app ends.
+///
+///     contexts-blood-guard             what the app starts
+///     contexts-blood-guard --restore   puts everything back now, in case both were killed
+namespace mac.guard
+
+/// The C functions of `guard.h`.
+priv extern service Guard {
+    fn run() -> i32 = "guard_run"
+    fn restore() -> i32 = "guard_restore"
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    provide { Guard } {
+        if args.len() == 0 { return Guard.run().to_u8() }
+        if args.len() == 1 && args[0] == "--restore" { return Guard.restore().to_u8() }
+    }
+    std.sys.Stdio.eprintln("usage: contexts-blood-guard [--restore]")
+    64
+}

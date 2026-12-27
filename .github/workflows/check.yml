@@ -6,6 +6,17 @@ on:
     branches-ignore: [main]
     paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
+    inputs:
+      macs:
+        description: Which hosted Macs
+        type: choice
+        options: [all, macos-15, macos-26, xcode-27]
+        default: all
+      part:
+        description: What to run there
+        type: choice
+        options: [everything, layer]
+        default: everything
 permissions:
   contents: read
 concurrency:
@@ -27,14 +38,17 @@ jobs:
       fail-fast: false
       matrix:
         # The xcode-27 image runs macOS 27.
-        os: [macos-15, macos-26, xcode-27]
+        os: ${{ inputs.macs == 'all' && fromJSON('["macos-15", "macos-26", "xcode-27"]') || fromJSON(format('["{0}"]', inputs.macs || 'macos-26')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: tools/install-blood.sh
-      - run: tools/check-mac.sh
+      - run: tools/check-mac.sh "$PART"
+        env:
+          PART: ${{ inputs.part }}
       - run: cat build/probe.md >> "$GITHUB_STEP_SUMMARY"
+        if: inputs.part != 'layer'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

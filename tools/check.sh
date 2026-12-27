@@ -15,6 +15,11 @@ blood test
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"
 blood test mac/live_tests.blood --release --asan 2>&1 | grep -v "ld.lld: warning"
 
+clang -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined mac/filter_test.c mac/filter.c -o build/filter-test
+build/filter-test
+blood build mac.guard.main -o build/contexts-blood-guard
+tools/check-guard.sh
+
 blood build app.main -o build/contexts-blood
 build/contexts-blood --print-settings > build/settings.toml
 build/contexts-blood --check-settings build/settings.toml > /dev/null
