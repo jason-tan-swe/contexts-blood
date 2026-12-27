@@ -60,7 +60,7 @@ fn Model.draw_side(m: Model, display: bridge.DisplayId, mut v: ui.View<Msg>) {
         v.col("side", ui.Box { h: .Fill, style: panel }) { mut v => m.draw_side_rows(display, st, mut v) }
     }
     v.on_input { move e =>
-        let row: Option<u64> = if e.x < 0.0 || e.x >= e.rect.w { .None } else { row_at(e.y - PANEL_PAD, row_height(look), std.u64.MAX) }
+        let row: Option<u64> = if e.x < 0.0 || e.x >= e.rect.w || e.y >= e.rect.h - PANEL_PAD { .None } else { row_at(e.y - PANEL_PAD, row_height(look), std.u64.MAX) }
         match e.kind {
             // Only a new row changes anything.
             .Move => if m.at_row(display, row) { .Take } else { .Send(.Side { display, hand: .At { row } }) }

@@ -498,6 +498,52 @@ test "a sidebar that gets shorter than the pointer is low closes" {
     }
 }
 
+test "between the last row and the edge, the pointer is still on the sidebar" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = two_spaces()
+        let s = Stage.open(core.Settings.default())
+        s.point(LEFT, 10.0, row(5) + ROW * 0.5 + 3.0)
+        bridge.Mac.FakeControl.focus_window(ids[1])
+        s.turn()
+        assert s.frame(LEFT)[2] == 260.0 && s.on(LEFT).len() == 6
+    }
+}
+
+test "a menu that is longer than the list stays when the list changes, but not over an app in full screen" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = two_spaces()
+        let s = Stage.open(core.Settings.default())
+        s.right_click(LEFT, 10.0, row(2))
+        s.point(LEFT, 10.0, row(7))
+        bridge.Mac.FakeControl.focus_window(ids[1])
+        s.turn()
+        assert s.on(LEFT)[7] == "> Don't list Safari"
+        // Closed without a choice, the list is up to date again.
+        s.click(LEFT, 10.0, row(1))
+        assert s.on(LEFT)[2..4] == ["News", "* Trains"]
+        s.right_click(LEFT, 10.0, row(2))
+        space(1, MAIN_DISPLAY, 1, true, true)
+        s.turn()
+        assert s.shown(LEFT) is .None
+    }
+}
+
+test "a display that moves away under the pointer takes its sidebar along" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        let _ = open_windows(numbered(3))
+        let s = Stage.open(core.Settings.default())
+        s.point(SECOND, 10.0, row(1))
+        let below = bridge.Display { x: 0.0, y: MAIN_DISPLAY.height, ..SECOND_DISPLAY }
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: below })
+        s.turn()
+        // It is in the middle of the display, which is below the main one.
+        let f = s.frame(SECOND)
+        assert f[1] == 0.0 - (SECOND_DISPLAY.height + f[3]) / 2.0
+    }
+}
+
 test "a list that grows under the pointer ends where the display does" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })

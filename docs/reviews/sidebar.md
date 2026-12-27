@@ -36,3 +36,13 @@ These minor findings were fixed too:
 - The menu offered "Pause shortcuts" for an app that the settings pause already.
 - The UI package still took a panel for 10 points wide after macOS had made it thinner.
 - Tests for a list that grows down to the end of the display, and for the right button on a menu.
+
+## Round 3
+
+Four new checkers on commit `6765e33`. None had a major finding, so the sidebar is approved. Three of them saw that
+the sidebar closed when the list changed while the pointer was between the last row and the edge. That is fixed,
+and there are tests for what they could break unnoticed: a menu that is longer than the list, a menu closed without
+a choice, an app that goes full screen under a menu, and a display that moves under the pointer.
+
+Turned down: when a window is minimized by other means while its menu is open, "Minimize" brings it back. It is
+rare, and the next click undoes it.
