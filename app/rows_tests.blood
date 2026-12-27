@@ -1,0 +1,77 @@
+namespace app
+
+/// A list with this many items in each group, all in one app.
+fn grouped(sizes: Vec<u64>) -> core.List {
+    let l = core.List {}
+    let n: u32 = 0
+    for size in sizes {
+        l.groups.push(core.Group { of: .AnySpace, start: l.items.len() })
+        for _ in 0..size {
+            n += 1
+            l.items.push(core.Item { target: .Window { id: bridge.WindowId { number: n } }, app: bridge.AppId { pid: 1 } })
+        }
+    }
+    l
+}
+
+test "a heading stands above each group, and a list without groups has none" {
+    let l = grouped([2, 1])
+    assert rows(l) == [.Heading { group: 0 }, .Item { index: 0 }, .Item { index: 1 }, .Heading { group: 1 }, .Item { index: 2 }]
+    l.groups.clear()
+    assert rows(l) == [.Item { index: 0 }, .Item { index: 1 }, .Item { index: 2 }]
+    assert rows(core.List {}) == []
+}
+
+test "a list scrolls as little as it has to for the selected item" {
+    let l = grouped([10])
+    l.groups.clear()
+    let all = rows(l)
+    // Four of ten fit.
+    assert scrolled(all, 4, 0, 3) == 0
+    assert scrolled(all, 4, 0, 4) == 1
+    assert scrolled(all, 4, 1, 4) == 1
+    assert scrolled(all, 4, 1, 1) == 1
+    assert scrolled(all, 4, 1, 0) == 0
+    assert scrolled(all, 4, 0, 9) == 6
+    // The list got shorter, or fits.
+    assert scrolled(all, 4, 9, 9) == 6
+    assert scrolled(all, 10, 3, 9) == 0
+    assert scrolled(all, 0, 3, 9) == 0
+}
+
+test "a group's heading comes into sight with its first item" {
+    let all = rows(grouped([3, 3]))
+    // Rows: heading, 1, 2, 3, heading, 4, 5, 6.
+    assert scrolled(all, 3, 5, 3) == 4
+    assert scrolled(all, 3, 2, 0) == 0
+    // With room for one row, it is the item's.
+    assert scrolled(all, 1, 7, 3) == 5
+}
+
+test "the row under the pointer" {
+    assert row_at(0.0, 28.0, 3) == .Some(0)
+    assert row_at(27.9, 28.0, 3) == .Some(0)
+    assert row_at(28.0, 28.0, 3) == .Some(1)
+    assert row_at(83.9, 28.0, 3) == .Some(2)
+    assert row_at(84.0, 28.0, 3) == .None
+    assert row_at(-0.1, 28.0, 3) == .None
+    assert row_at(0.0, 28.0, 0) == .None
+}
+
+fn space(id: u64, display: u32, index: u32, fullscreen: bool) -> bridge.Event {
+    .SpaceUpdated { space: bridge.Space { id: bridge.SpaceId { number: id }, display: bridge.DisplayId { number: display }, index, visible: index == 1, fullscreen } }
+}
+
+test "Spaces have the names that macOS gives them" {
+    let w = core.Engine.new(core.Settings.default()).world
+    w.apply(.DisplayUpdated { display: bridge.Display { id: bridge.DisplayId { number: 1 }, x: 0.0, y: 0.0, width: 1440.0, height: 900.0, main: true } })
+    w.apply(.DisplayUpdated { display: bridge.Display { id: bridge.DisplayId { number: 2 }, x: 1440.0, y: 0.0, width: 1440.0, height: 900.0, main: false } })
+    // The second display's Space came first, and one Space of the first display is an app in full screen.
+    for e in [space(9, 2, 1, false), space(5, 1, 1, false), space(6, 1, 2, true), space(7, 1, 3, false)] { w.apply(e) }
+    assert heading(w, .Space { id: bridge.SpaceId { number: 5 } }) == "Desktop 1"
+    assert heading(w, .Space { id: bridge.SpaceId { number: 6 } }) == "Full screen"
+    assert heading(w, .Space { id: bridge.SpaceId { number: 7 } }) == "Desktop 2"
+    assert heading(w, .Space { id: bridge.SpaceId { number: 9 } }) == "Desktop 3"
+    assert heading(w, .Space { id: bridge.SpaceId { number: 99 } }) == "Other"
+    assert heading(w, .AnySpace) == "Other"
+}

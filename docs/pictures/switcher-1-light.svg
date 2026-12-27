@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="568" height="88" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#dfe3ea"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="519" height="39" rx="10" fill="#f7f7f8" stroke="#c9cacf" stroke-width="1"/>
+<rect x="6" y="6" width="508" height="28" rx="6" fill="#2a5db8"/>
+<rect x="14" y="10" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="24" y="24.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<text x="42" y="24.55" font-size="13" fill="#ffffff">Inbox</text>
+<text x="480.66" y="24.55" font-size="13" fill="#d3dff5">Mail</text>
+</g>
+</svg>

@@ -3,7 +3,8 @@
 # Usage: tools/vendor-ui.sh PATH_TO_BLOOD_CLONE [TAG]
 #
 # Source files are copied unchanged. Upstream tests, examples and the hosts for other platforms are
-# left out, so the manifests lose the lines that name those tests. Nothing else is edited.
+# left out, so the manifests lose the lines that name those tests. The patches in tools/ui-patches come on
+# top. Nothing else is edited.
 set -eu
 src=$1
 tag=${2:-v0.0.23}
@@ -23,6 +24,7 @@ done
 rm -rf "$root/pkg"
 mkdir "$root/pkg"
 cp -R "$tmp/pkg/ui" "$tmp/pkg/abi" "$root/pkg/"
+for p in "$root"/tools/ui-patches/*.patch; do patch --no-backup-if-mismatch -d "$root" -p1 < "$p"; done
 cp "$tmp/LICENSE" "$root/pkg/LICENSE"
 cp "$tmp/THIRD-PARTY-NOTICES.md" "$root/pkg/THIRD-PARTY-NOTICES.md"
 printf 'repository https://github.com/anomalyco/blood\ntag %s\ncommit %s\n' \

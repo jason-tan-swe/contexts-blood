@@ -1,0 +1,27 @@
+namespace app
+
+fn chord(text: str) -> Option<core.Input> {
+    let s = core.Shortcut.parse(text) catch { core.BadShortcut { .. } => return .None }
+    .Some(.Press { key: s.key, mods: s.mods, repeat: false })
+}
+
+test "keys arrive under the names that the settings use" {
+    let none = ui.Mods {}
+    let keys: Vec<(ui.KeyIn, str)> = [
+        (.Tab, "tab"), (.Enter, "enter"), (.Escape, "escape"), (.Backspace, "backspace"), (.Space, "space"), (.Delete, "forward-delete")
+        (.Insert, "help"), (.Home, "home"), (.End, "end"), (.PageUp, "page-up"), (.PageDown, "page-down")
+        (.Left, "left"), (.Right, "right"), (.Up, "up"), (.Down, "down"), (.F { n: 5 }, "f5"), (.Char { ch: 'w' }, "w"), (.Char { ch: '7' }, "7")
+    ]
+    for k in keys { assert press(.Key { key: k.0, repeat: false }, none) == chord(k.1) }
+    assert press(.Text { text: "q" }, none) == chord("q")
+    // What the core has no key for, and what isn't a key.
+    assert press(.Text { text: "" }, none) == .None
+    assert press(.Text { text: "ễ" }, none) == .None
+    assert press(.Key { key: .Hotkey { id: 1 }, repeat: false }, none) == .None
+}
+
+test "modifiers and repeats come along" {
+    assert press(.Key { key: .Tab, repeat: false }, ui.Mods { cmd: true, shift: true }) == chord("command+shift+tab")
+    assert press(.Key { key: .Char { ch: 'w' }, repeat: false }, ui.Mods { opt: true, ctrl: true }) == chord("option+control+w")
+    assert press(.Key { key: .Tab, repeat: true }, ui.Mods {}) is .Some(.Press { repeat: true, .. })
+}

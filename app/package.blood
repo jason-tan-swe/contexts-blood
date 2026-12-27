@@ -4,8 +4,12 @@ Package {
     entry: "app.main"
     deps: [
         Dep { name: "bridge" }
+        Dep { name: "core" }
         Dep { name: "mac", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
     ]
+    // For `Desk.Live`, which calls the UI package's host itself.
+    ffi: Ffi { symbols: ["blood_ui_*"] }
 }

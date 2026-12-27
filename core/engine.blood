@@ -84,6 +84,11 @@ pub struct Panel {
     priv revision: u64 = 0
 }
 
+/// Whether it stays open until the user chooses or turns to something else, whatever keys are held.
+pub fn Panel.stays(p: Panel, settings: Settings) -> bool {
+    if p.searching { p.hold.is_empty() } else { !settings.switchers[p.switcher].hold }
+}
+
 @derive(Copy)
 priv struct MacosShortcut {
     which: bridge.SystemShortcut
@@ -104,6 +109,10 @@ pub struct Engine {
     pub paused: bool = false
     /// What was chosen for which query. To keep it for the next run, save it when its revision goes up.
     pub picks: Picks = Picks {}
+    /// The first scan is complete, so `world` is what is open.
+    pub ready: bool = false
+    /// What the Mac layer was last asked to do about badges.
+    priv badges: Option<bool> = .None
     /// Goes up when `hotkeys` changes.
     pub hotkeys_revision: u64 = 0
 
@@ -195,10 +204,16 @@ priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
     e.unclaimed.clear()
     for m in mut e.macos { m.failed = false }
     e.sync()
+    if e.badges != .Some(e.settings.badges) {
+        e.badges = .Some(e.settings.badges)
+        let _ = bridge.Mac.send(.SetBadges { on: e.settings.badges })
+    }
 }
 
 /// Takes in one thing that happened, after everything that the Mac has said before it.
 pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
+    // A shortcut can wait among the events, and its list opens where the pointer is.
+    if input is .PointerOn { display } { e.pointer = .Some(display) }
     e.hear(now)
     match input {
         .Wake => {}
@@ -221,7 +236,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
             e.look_for(text)
         }
         .Dismiss => e.close()
-        .PointerOn { display } => e.pointer = .Some(display)
+        .PointerOn { .. } => {}
     }
     e.on_time(now)
     // What the commands of this step led to.
@@ -233,6 +248,10 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
     while bridge.Mac.next() is .Some(event) {
         match event {
             .Started { .. } => e.start(now)
+            .ScanEnded => {
+                e.world.apply(event)
+                e.ready = true
+            }
             .Lost => {
                 e.world.apply(event)
                 e.forget_touches()
@@ -295,6 +314,7 @@ priv fn Engine.start(mut e: Engine, now: u64) needs { bridge.Mac } {
     e.claims.clear()
     e.touches = false
     e.watch_touches()
+    e.badges = .None
     let _ = e.ask(now)
     e.renew()
 }
@@ -814,8 +834,8 @@ priv fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
     e.panel.list = list
 }
 
-/// The display for a panel that isn't on all of them.
-priv fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
+/// The display for a panel that isn't on all of them, if one opened now.
+pub fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
     if e.settings.show_on == .Pointer && e.pointer is .Some(d) && e.world.displays.find_index({ x => x.id == d }).is_some() { return .Some(d) }
     if e.world.current() is .Some(.Window { id }) && e.world.window(id) is .Some(w) && w.window.display is .Some(d) { return .Some(d) }
     for d in e.world.displays { if d.main { return .Some(d.id) } }

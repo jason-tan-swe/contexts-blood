@@ -1,0 +1,168 @@
+/// Does for the app what Blood's UI package and macOS do: opens the windows it wants, brings it what happens, and
+/// draws. Like macOS, it gives the keyboard to a panel that shows and takes keys.
+namespace stage
+
+pub struct Window {
+    pub win: app.Win
+    pub title: str
+    pub spec: ui.app.WindowSpec
+    pub scene: ui.Scene<app.Msg>
+    /// Holds the last frame.
+    pub host: ui.Window
+    priv showed: bool = false
+}
+
+pub fn Window.visible(w: Window) -> bool {
+    match w.spec.kind { .Standard { visible, .. } => visible, .FloatingPanel { visible, .. } => visible, .OverlayHud { visible, .. } => visible }
+}
+
+pub fn Window.size(w: Window) -> ui.app.Size {
+    match w.spec.kind { .Standard { initial_size, .. } => initial_size, .FloatingPanel { size, .. } => size, .OverlayHud { size, .. } => size }
+}
+
+priv fn Window.takes_keys(w: Window) -> bool {
+    match w.spec.kind { .FloatingPanel { focus, .. } => focus != .NoKey, _ => false }
+}
+
+pub struct Stage {
+    pub model: app.Model
+    pub windows: Vec<Window> = []
+    /// The window with the keyboard. `.None` when another app has it.
+    pub keyboard: Option<app.Win> = .None
+    /// Where the pointer is in the window that it is over.
+    pointer: Option<(f32, f32)> = .None
+}
+
+/// Starts the app and lets it take in what the Mac says at the start.
+pub fn Stage.open(move settings: core.Settings) -> Stage needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let s = Stage { model: app.Model.new(move settings) }
+    s.turn()
+    s.send(.Keeper, .Opened { window: 1 })
+    s.turn()
+    s
+}
+
+fn Stage.at(s: Stage, win: app.Win) -> Option<u64> { s.windows.find_index { w => w.win == win } }
+
+/// The window, if it shows.
+pub fn Stage.shown(s: Stage, win: app.Win) -> Option<view Window> {
+    let i = s.at(win)?
+    if s.windows[i].visible() { s.windows.get_view(i) } else { .None }
+}
+
+/// Brings a message to the app as one of a window's.
+pub fn Stage.send(mut s: Stage, win: app.Win, move first: app.Msg) needs { bridge.Mac, app.Desk } {
+    let .Some(i) = s.at(win) else { return }
+    let driver = ui.engine.InputDriver.for_dispatch(0)
+    let next: ui.engine.Pump<app.Msg> = .On { msg: first }
+    loop {
+        match move next {
+            .Done => break
+            .Draw => {
+                s.model.draw(win, mut s.windows[i].scene.draft)
+                next = driver.after_draw(mut s.windows[i].scene)
+            }
+            .On { msg } => {
+                handle(mut s.model, mut s.windows[i].scene, msg)
+                next = .Draw
+            }
+        }
+    }
+}
+
+priv fn handle(mut m: app.Model, mut scene: ui.Scene<app.Msg>, move msg: app.Msg) needs { bridge.Mac, app.Desk } {
+    let cmds = ui.dispatch_prepare(mut scene)
+    m.on(msg, mut cmds)
+    ui.dispatch_commit(mut scene, move cmds)
+}
+
+/// One event of a window, as the host reports it.
+pub fn Stage.event(mut s: Stage, win: app.Win, kind: u32, mods: u32, a: i32, b: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let .Some(i) = s.at(win) else { return }
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: app.Desk.now() }
+    if s.windows.try_remove(i) is .Some(w) {
+        let (driver, next) = ui.engine.RouteDriver.begin_route(w.host, ev, mut w.scene)
+        loop {
+            match move next {
+                .Done => break
+                .Draw => {
+                    s.model.draw(win, mut w.scene.draft)
+                    let (d, n) = ui.engine.RouteDriver.after_route_draw(move driver, w.host, mut w.scene)
+                    driver = move d
+                    next = move n
+                }
+                .On { msg } => {
+                    handle(mut s.model, mut w.scene, msg)
+                    next = .Draw
+                }
+            }
+        }
+        s.windows.insert(i, move w) ?? ()
+    }
+    s.turn()
+}
+
+/// Presses a shortcut. Nothing happens unless the app has registered it.
+pub fn Stage.hotkey(mut s: Stage, key: core.Key, mods: core.Mods) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, DeskControl, ui.WindowHost } {
+    for h in DeskControl.registered() {
+        let same = h.code == key.code && h.command == has(mods, core.COMMAND) && h.option == has(mods, core.OPTION)
+            && h.control == has(mods, core.CONTROL) && h.shift == has(mods, core.SHIFT)
+        if same { s.event(.Keeper, ui.engine.EV_HOTKEY, 0, h.id.to_i32(), 0) }
+    }
+}
+
+priv fn has(mods: core.Mods, one: core.Mods) -> bool { mods.bits & one.bits != 0 }
+
+/// Runs until everything has settled: windows, the keyboard, what the Mac said, and the time.
+pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    for _ in 0..4u64 {
+        let sh = ui.app.Shell.new<app.Win, app.Msg>()
+        s.model.shell(mut sh)
+        s.reconcile(sh)
+        if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx].clone()) } }
+        for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx].clone()) } }
+    }
+    let i: u64 = 0
+    while i < s.windows.len() {
+        let win = s.windows[i].win
+        s.windows[i].scene.invalidate()
+        let _ = s.windows[i].scene.step_with(s.model, mut s.windows[i].host, Metrics {}, { m, mut v => m.draw(win, mut v) })
+        i += 1
+    }
+}
+
+priv fn Stage.reconcile(mut s: Stage, sh: ui.app.Shell<app.Win, app.Msg>) needs { bridge.Mac, app.Desk } {
+    s.windows.retain { w => sh.items.find_index({ d => d.id == w.win }).is_some() }
+    for d in sh.items {
+        let title = std.text.from_utf8_lossy(sh.title_bytes.view_of()[d.title_off..d.title_off + d.title_len])
+        if s.at(d.id) is .None {
+            s.windows.push(Window { win: d.id, title: "", spec: d.spec, scene: ui.Scene.open<app.Msg>(256, 1.0, 1.0), host: ui.Window.headless(d.spec.theme) })
+        }
+        let i = s.at(d.id) ?? 0
+        s.windows[i].spec = d.spec
+        s.windows[i].title = title
+        let size = s.windows[i].size()
+        if s.windows[i].scene.vp() != (ui.Size { w: size.w, h: size.h }) { s.windows[i].scene.slab.v.vw = size.w; s.windows[i].scene.slab.v.vh = size.h }
+        let visible = s.windows[i].visible()
+        if visible == s.windows[i].showed { continue }
+        s.windows[i].showed = visible
+        if visible && s.windows[i].takes_keys() { s.give_keyboard(.Some(d.id)) }
+        if !visible && s.keyboard == .Some(d.id) { s.give_keyboard(.None) }
+    }
+}
+
+/// `.None` gives it to another app, as when the user clicks into one.
+pub fn Stage.give_keyboard(mut s: Stage, to: Option<app.Win>) needs { bridge.Mac, app.Desk } {
+    let from = s.keyboard
+    s.keyboard = to
+    if from is .Some(win) { s.tell(win, false) }
+    if to is .Some(win) { s.tell(win, true) }
+}
+
+/// Tells the app about the keyboard the way the UI package does, through what `shell` attached to the window.
+priv fn Stage.tell(mut s: Stage, win: app.Win, focused: bool) needs { bridge.Mac, app.Desk } {
+    let sh = ui.app.Shell.new<app.Win, app.Msg>()
+    sh.begin_change_probe(win, ui.WindowInfo { focused })
+    s.model.shell(mut sh)
+    if sh.finish_probe() is .Some(msg) { s.send(win, msg) }
+}

@@ -1,0 +1,87 @@
+/// Writes a picture of each screen in each state that matters, as SVG files into the folder named on the command
+/// line. `tools/check.sh` compares them with the ones in `docs/pictures`, so a change to the look can't go unseen.
+namespace stage
+
+priv const APPS: [str; 10] = ["Mail", "Safari", "Notes", "Terminal", "Calendar", "Slack", "Preview", "Google Chrome", "Finder", "Visual Studio Code"]
+priv const TITLES: [str; 10] = [
+    "Inbox", "Weather this week", "Shopping", "~/projects/website", "December 2026", "general", "Floor plan.pdf"
+    "A page with a very long title that says everything there is to say about the page and then some more", "Downloads", "index.html"
+]
+
+priv fn some_windows(count: u64) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..count {
+        let k = (count - 1 - i) % 10
+        let round = (count - 1 - i) / 10
+        out.push((APPS[k].clone(), if round == 0 { TITLES[k].clone() } else { "${TITLES[k]} ${round + 1}" }))
+    }
+    out
+}
+
+priv fn settings(theme: core.Theme) -> core.Settings {
+    let s = core.Settings.default()
+    s.look.theme = theme
+    s
+}
+
+priv fn save(folder: str, name: str, theme: core.Theme, w: Window) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "$folder/$name-${if theme == .Dark { "dark" } else { "light" }}.svg"
+    std.sys.write_text(file, svg(w))?
+}
+
+/// The Command-Tab list with this many windows.
+priv fn switcher(folder: str, theme: core.Theme, count: u64) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let ids = open_windows(some_windows(count))
+        if count > 1 {
+            bridge.Mac.FakeControl.emit(.AppBadge { app: bridge.AppId { pid: 100 + std.num.min(count, 10).to_i32() - 5 }, text: "3" })
+            let _ = bridge.Mac.send(.MinimizeWindow { window: ids[count - 9], on: true })
+        }
+        let s = Stage.open(settings(theme))
+        hold(bridge.LEFT_COMMAND)
+        s.hotkey(core.Key { code: 48 }, core.COMMAND)
+        if s.shown(.Panel) is .Some(w) { save(folder, "switcher-$count", theme, w)? }
+        if count <= 28 { return }
+        // Further down in the list.
+        s.send(.Panel, .Step { input: .Scroll { by: 100 } })
+        s.turn()
+        if s.shown(.Panel) is .Some(w) { save(folder, "switcher-$count-scrolled", theme, w)? }
+    }
+}
+
+/// The same with a heading for each app.
+priv fn grouped(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Safari", "Weather this week"), ("Mail", "Drafts"), ("Notes", "Shopping"), ("Safari", "Train times"), ("Mail", "Inbox")])
+        let st = settings(theme)
+        st.switchers[0].list.group = .App
+        let s = Stage.open(move st)
+        hold(bridge.LEFT_COMMAND)
+        s.hotkey(core.Key { code: 48 }, core.COMMAND)
+        if s.shown(.Panel) is .Some(w) { save(folder, "switcher-grouped", theme, w)? }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: pictures FOLDER")
+        return 2
+    }
+    try {
+        provide { ui.WindowHost } {
+            for theme in [core.Theme.Dark, core.Theme.Light] {
+                for count in [1u64, 20, 200] { switcher(args[0], theme, count)? }
+                grouped(args[0], theme)?
+            }
+        }
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("can't write $path")
+            1
+        }
+    }
+}

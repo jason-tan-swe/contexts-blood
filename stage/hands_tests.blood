@@ -1,0 +1,118 @@
+/// The user's side of the stage: keys, the pointer, and what can be read in a window.
+namespace stage
+
+/// Presses a key in the window that has the keyboard, spelled as in the settings. A key alone arrives as text and
+/// one with modifiers as a key, as on a Mac.
+fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let .Some(win) = s.keyboard else { return }
+    let parts = chord.split("+")
+    let mods = ui.engine.mac_mod_bits(ui.Mods { cmd: parts.contains("command"), shift: parts.contains("shift"), opt: parts.contains("option"), ctrl: parts.contains("control") })
+    let name = parts[parts.len() - 1].clone()
+    let key: i32 = match name {
+        "tab" => ui.engine.HOST_KEY_TAB, "enter" => ui.engine.HOST_KEY_ENTER, "escape" => ui.engine.HOST_KEY_ESCAPE
+        "up" => ui.engine.HOST_KEY_UP, "down" => ui.engine.HOST_KEY_DOWN
+        _ => name.byte(0).to_i32()
+    }
+    if name.len() == 1 && mods == 0 { s.event(win, ui.engine.EV_TEXT, 0, 0, key) } else { s.event(win, ui.engine.EV_KEY, mods, key, 0) }
+}
+
+/// Moves the pointer to this place in a window.
+fn Stage.point(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.pointer = .Some((x, y))
+    s.event(win, ui.engine.EV_MOVE, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+}
+
+fn Stage.click(mut s: Stage, win: app.Win, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.button(win, true, x, y)
+    s.button(win, false, x, y)
+}
+
+/// Presses the left button, or lets it go.
+fn Stage.button(mut s: Stage, win: app.Win, down: bool, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.event(win, if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+}
+
+/// Turns the wheel of a mouse where the pointer is, by this many notches, down when positive.
+fn Stage.wheel(mut s: Stage, win: app.Win, notches: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.scroll(win, 0, 0 - notches * 40 * 16)
+}
+
+/// Moves two fingers by this many points, down when positive.
+fn Stage.swipe(mut s: Stage, win: app.Win, points: f32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    s.scroll(win, ui.engine.WHEEL_PRECISE, (0.0 - points * 16.0).to_i32())
+}
+
+/// The UI package says where the pointer is before each of these.
+priv fn Stage.scroll(mut s: Stage, win: app.Win, mods: u32, by: i32) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let at = s.pointer ?? (20.0, 20.0)
+    s.point(win, at.0, at.1)
+    s.event(win, ui.engine.EV_SCROLL, mods, 0, by)
+}
+
+/// Something that a window shows: its words, or an icon's app, and where.
+struct Seen {
+    text: str
+    icon: bool
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+}
+
+/// All text and icons of the last frame.
+fn Window.seen(w: Window) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    let bytes = w.drawn_bytes()
+    for i in w.host.core.fb.icons {
+        let at = std.simd.f32x4.to_array(i.rect)
+        let from = i.byte_off.to_u64()
+        out.push(Seen { text: std.text.from_utf8_lossy(bytes[from..from + i.byte_len.to_u64()]), icon: true, x: at[0], y: at[1], w: at[2], h: at[3] })
+    }
+    for r in w.host.core.fb.runs {
+        let at = std.simd.f32x4.to_array(r.rect)
+        let from = r.byte_off.to_u64()
+        out.push(Seen { text: std.text.from_utf8_lossy(bytes[from..from + r.byte_len.to_u64()]), icon: false, x: at[0], y: at[1], w: at[2], h: at[3] })
+    }
+    out
+}
+
+/// What a window says, line by line, from left to right. The selected one starts with `> `.
+fn Window.reads(w: Window) -> Vec<str> {
+    let texts = w.seen()
+    texts.retain { t => !t.icon }
+    texts.sort_by_key { t => (((t.y + t.h / 2.0) / 3.0).round().to_i64(), t.x.round().to_i64()) }
+    let out: Vec<str> = []
+    let last: f32 = -100.0
+    for t in texts {
+        let middle = t.y + t.h / 2.0
+        if (middle - last).abs() < 3.0 {
+            out[out.len() - 1] = "${out[out.len() - 1]} | ${t.text}"
+        } else {
+            let mark: str = if w.marked(middle) { "> " } else { "" }
+            out.push("$mark${t.text}")
+        }
+        last = middle
+    }
+    out
+}
+
+/// Whether a bar from side to side is at this height, as behind the selected row.
+priv fn Window.marked(w: Window, y: f32) -> bool {
+    for q in w.host.core.fb.quads {
+        let at = std.simd.f32x4.to_array(q.rect)
+        if at[0] > 0.0 && at[2] > w.size().w / 2.0 && y > at[1] && y < at[1] + at[3] && std.simd.f16x4.to_array(q.fill)[3] > 0.0 { return true }
+    }
+    false
+}
+
+fn Window.origin(w: Window) -> Option<ui.app.Point> {
+    match w.spec.kind { .Standard { .. } => .None, .FloatingPanel { origin, .. } => origin, .OverlayHud { origin, .. } => origin }
+}
+
+/// macOS asks the app to end. The UI package brings that to every window with a message for it.
+fn Stage.ask_to_quit(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let sh = ui.app.Shell.new<app.Win, app.Msg>()
+    s.model.shell(mut sh)
+    for d in sh.items { if d.close_msg is .Some(i) { s.send(d.id, sh.msgs[i].clone()) } }
+    s.turn()
+}

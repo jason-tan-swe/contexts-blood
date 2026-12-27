@@ -1947,6 +1947,9 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
     // shell_mac.m pumps AppKit with nextEventMatchingMask: rather than [NSApp run], so returning
     // NSTerminateLater would block inside AppKit's nested NSModalPanelRunLoopMode loop; returning
     // NSTerminateCancel returns immediately so Blood receives EV_QUIT(UI_QUIT_APP).
+    // When the user logs out, restarts or shuts down, a cancel would stop that, so quit at once.
+    NSAppleEventDescriptor *event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+    if ([event attributeDescriptorForKeyword:kAEQuitReason]) return NSTerminateNow;
     uint32_t live = fan_out_quit_app();
     return live > 0u ? NSTerminateCancel : NSTerminateNow;
 }
@@ -2597,10 +2600,10 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         vev.autoresizingMask = NSViewHeightSizable;
         [root addSubview:vev];
 
-        // Strictly opaque backing behind non-overlay content panes, so the desktop cannot bleed
-        // through; OverlayHud windows stay transparent so rounded Metal pills clip cleanly.
+        // Strictly opaque backing behind the content of standard windows, so the desktop cannot bleed
+        // through; panels and overlays stay transparent so rounded corners clip cleanly.
         NSView *cbg = nil;
-        if (!s->is_overlay) {
+        if (!s->is_panel) {
             cbg = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt)];
             cbg.wantsLayer = YES;
             cbg.layer.opaque = YES;
@@ -3275,8 +3278,9 @@ static uint64_t blood_ui_poll_impl(
                         // A Cmd chord the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there
                         // and nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
+                        // A panel gets them all, because its app has no menu bar on the screen.
                         bool by_menu = false;
-                        if ((mods & 1u) != 0) {
+                        if ((mods & 1u) != 0 && !dst->is_panel) {
                             bool pass_close = dst->tabbed;
                             bool is_key = (e.window == [NSApp keyWindow]);
                             end_shell_borrow(dst);

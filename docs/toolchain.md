@@ -12,14 +12,23 @@ only on purpose.
 
 ## The UI copy
 
-`pkg/ui` and `pkg/abi` are copied from Blood by `tools/vendor-ui.sh`. The source files are unchanged.
+`pkg/ui` and `pkg/abi` are copied from Blood by `tools/vendor-ui.sh`. The source files are unchanged
+except for the patches in `tools/ui-patches`, which the script applies:
+
+| Patch | Why |
+|---|---|
+| `panels-get-command-keys.patch` | The package's menu bar took Command-Q, H, M and W before a panel could see them, though the app shows no menu bar |
+| `panels-have-clear-corners.patch` | A panel had an opaque square behind it, which would show at its round corners |
+| `quit-does-not-stop-a-logout.patch` | The package refuses to quit until its windows have closed, and that cancels a logout or restart |
+| `sleep-with-several-windows.patch` | On macOS, an app with more than one window sleeps until something happens, instead of waking 60 times a second |
+
 The copy leaves out upstream's tests and examples and the parts for Android, Windows, the web, terminals
 and the desktop services, and the manifests lose the lines that name the missing tests.
 
 Blood is under the MIT licence, kept in `pkg/LICENSE`, with its third-party notices beside it.
 
-Don't edit files under `pkg/` by hand. If the project ever needs a fix there, add it as a patch that the
-script applies, so that the next copy keeps it.
+Don't edit files under `pkg/` by hand. A fix that the project needs there is a patch in `tools/ui-patches`, so
+that the next copy keeps it. If a patch no longer applies to a newer release, the script stops.
 
 ## Moving to a newer release
 

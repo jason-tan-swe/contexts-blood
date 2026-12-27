@@ -1,0 +1,74 @@
+/// How wide text is when no Mac measures it: the advances of the font Inter, which is close to the Mac's own.
+namespace stage
+
+/// From the space to the tilde, in thousandths of the size.
+priv const WIDTHS: [u16; 95] = [
+    281, 288, 466, 633, 642, 982, 644, 300, 365, 365, 501, 662, 288, 460, 288, 360, 631, 407, 610, 618, 646, 608, 620, 566,
+    619, 620, 288, 302, 662, 662, 662, 511, 966, 690, 654, 730, 722, 601, 590, 746, 743, 269, 571, 672, 565, 903, 753, 765,
+    639, 765, 644, 642, 646, 744, 690, 985, 682, 679, 629, 365, 360, 365, 471, 456, 323, 562, 612, 571, 612, 583, 370, 613,
+    591, 242, 242, 549, 242, 876, 591, 600, 612, 612, 376, 528, 327, 591, 562, 818, 546, 562, 552, 426, 333, 426, 662,
+]
+priv const OTHER_WIDTH: f32 = 600.0
+
+pub const ASCENT: f32 = 0.95
+pub const LINE: f32 = 1.2
+priv const CAPITAL: f32 = 0.72
+
+pub fn width(text: [u8], size: f32) -> f32 {
+    let sum: f32 = 0.0
+    for b in text {
+        // The bytes after the first of a character add nothing.
+        if b & 0xC0 == 0x80 { continue }
+        sum += if b >= ' ' && b <= '~' { WIDTHS[(b - ' ').to_u64()].to_f32() } else { OTHER_WIDTH }
+    }
+    sum * size / 1000.0
+}
+
+/// Breaks text between words into lines of at most `room` points, as where each starts and ends.
+pub fn lines(text: [u8], size: f32, room: f32) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start: u64 = 0
+    let end: u64 = 0
+    let i: u64 = 0
+    while i < text.len {
+        let word = i
+        while word < text.len && text[word] != ' ' { word += 1 }
+        if end > start && width(text[start..word], size) > room {
+            out.push((start, end))
+            start = i
+        }
+        end = word
+        i = word + 1
+    }
+    out.push((start, end))
+    out
+}
+
+/// Measures for the UI package.
+@derive(Copy)
+pub struct Metrics {}
+
+priv fn part(bytes: Vec<u8>, at: u32, len: u32) -> [u8] {
+    let from = std.num.min(at.to_u64(), bytes.len())
+    bytes.view_of()[from..std.num.min(from + len.to_u64(), bytes.len())]
+}
+
+priv fn measured(size: f32, w: f32, count: u64) -> ui.engine.GlyphMetrics {
+    ui.engine.GlyphMetrics { w, h: size * LINE * count.to_f32(), base: size * ASCENT, cap: size * CAPITAL }
+}
+
+impl ui.engine.TextSystem for Metrics {
+    fn line(t: Metrics, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        let size = font.effective_pt()
+        measured(size, width(part(bytes, at, len), size), 1)
+    }
+    fn wrap(t: Metrics, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        let size = font.effective_pt()
+        let text = part(bytes, at, len)
+        let widest: f32 = 0.0
+        let all = lines(text, size, width)
+        for l in all { widest = std.num.max(widest, stage.width(text[l.0..l.1], size)) }
+        measured(size, widest, all.len())
+    }
+    fn empty(t: Metrics, font: ui.Font) -> ui.engine.GlyphMetrics { measured(font.effective_pt(), 0.0, 1) }
+}

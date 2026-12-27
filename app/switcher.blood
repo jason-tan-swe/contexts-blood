@@ -1,0 +1,41 @@
+/// The switcher's panel: a plain list of icons and titles.
+namespace app
+
+fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
+    let look = m.engine.settings.look
+    let c = colors(look.theme)
+    let st = RowStyles.new(mut v, look)
+    let panel = v.style(ui.Style { bg: .Some(c.panel), border: .Some(c.border), border_w: 1.0, radius: PANEL_RADIUS, pad: ui.Insets.all(PANEL_PAD) })
+    let bar = scroll_bar(m.shown.rows.len(), m.shown.top, m.shown.count, v.vp())
+    v.col("panel", ui.Box { h: .Fill, style: panel }) { mut v =>
+        if bar is .Some(r) { let _ = v.paint_rect(ui.PaintRect { at: r, fill: c.quiet, radius: r.w / 2.0 }) }
+        draw_rows(Listing {
+            world: m.engine.world, list: m.shown.list, rows: m.shown.rows, top: m.shown.top, shown: m.shown.count
+            selected: .Some(m.shown.selected), badges: m.engine.settings.badges
+        }, st, mut v)
+    }
+    v.on_input { move e =>
+        match e.kind {
+            .Move => .Send(.Pointer { win, x: e.x, y: e.y })
+            .Wheel { dy, precise, .. } => .Send(.Wheel { rows: dy / (if precise { row_height(look) } else { WHEEL_NOTCH }) })
+            .Down { button: .Left, .. } => .Send(.Down { on: m.item_at(e.y) })
+            .Up { button: .Left } => .Send(.Up { on: if e.x >= 0.0 && e.x < e.rect.w { m.item_at(e.y) } else { .None } })
+            .Key { .. } | .Text { .. } => match press(e.kind, e.mods) { .Some(input) => .Send(.Step { input }), .None => .Take }
+            _ => .Pass
+        }
+    }
+}
+
+/// What the UI package reports for one notch of a mouse wheel.
+priv const WHEEL_NOTCH: f32 = 40.0
+
+priv const BAR_WIDTH: f32 = 2.0
+
+/// Where in the list the rows in sight are, drawn along the right edge. `.None` when all of them are.
+fn scroll_bar(all: u64, top: u64, shown: u64, size: ui.Size) -> Option<ui.Rect> {
+    if shown >= all { return .None }
+    let room = size.h - 2.0 * PANEL_RADIUS
+    let h = std.num.max(room * shown.to_f32() / all.to_f32(), 8.0)
+    let y = PANEL_RADIUS + (room - h) * top.to_f32() / (all - shown).to_f32()
+    .Some(ui.Rect.new(size.w - BAR_WIDTH - 2.0, y, BAR_WIDTH, h))
+}

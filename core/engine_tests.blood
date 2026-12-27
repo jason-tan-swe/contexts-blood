@@ -1382,3 +1382,29 @@ fn never_stuck(mut t: std.Tape) -> bool {
 test "however the news about the keys arrives, no list stays open once they are let go" {
     verify.property(name: "never_stuck", seed: 3, trials: 1500) { mut t => never_stuck(mut t) }
 }
+
+test "the engine is ready once the first scan is complete, and badges are asked for again with the permission" {
+    provide { bridge.Mac.Fake() } {
+        let e = Engine.new(Settings.default())
+        assert !e.ready
+        e.step(.Wake, 0)
+        assert e.ready
+        let asked = badge_requests(true)
+        assert asked == 1
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        e.step(.Wake, 0)
+        assert badge_requests(true) == 2
+        let off = Settings.default()
+        off.badges = false
+        e.use_settings(move off)
+        assert badge_requests(false) == 1
+    }
+}
+
+/// How often the engine asked for the badges to be this way.
+fn badge_requests(on: bool) -> u64 needs { bridge.Mac.FakeControl } {
+    let n: u64 = 0
+    for c in bridge.Mac.FakeControl.sent() { if c == (.SetBadges { on }) { n += 1 } }
+    n
+}

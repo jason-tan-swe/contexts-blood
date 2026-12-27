@@ -1,0 +1,12 @@
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -1236,7 +1236,8 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
+         r.idle_wait_ms
+     }
+     // Cap multi-window wait so secondary windows without a shared wake queue do not stall indefinitely.
+-    if r.live.len() > 1u64 && cap > ui.app.ACTIVE_WAIT_MS {
++    // On macOS one wait covers the events of every window, so there it can sleep.
++    if r.live.len() > 1u64 && std.os.target_os() != OS_MACOS && cap > ui.app.ACTIVE_WAIT_MS {
+         cap = ui.app.ACTIVE_WAIT_MS
+     }
+     let best = ui.Wakeup.wait_ms(r.sh.wakeup(), r.now_ns(), cap)

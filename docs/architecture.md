@@ -21,13 +21,14 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 
 | Folder | What it holds | May touch macOS |
 |---|---|---|
-| `app/` | The program and its screens | No |
+| `app/` | The program and its screens. Opens windows through Blood's UI package | No |
 | `bridge/` | What the core and the Mac layer say to each other, and a fake Mac for tests | No |
 | `core/` | Everything the switcher decides: what is open and in which order, what a list shows, and what keys do | No |
 | `mac/` | The Mac layer: the event queue and the Objective-C, and `mac.Live`, which makes them a `bridge.Mac` | Yes |
 | `mac/wire/` | The flat records that cross between Blood and C | No |
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
 | `probe/` | A program that reports which Mac calls work | Yes |
+| `stage/` | Runs the whole app without a Mac, for tests of whole sessions and for the pictures in `docs/pictures` | No |
 | `pkg/` | A pinned copy of Blood's UI package. See [toolchain.md](toolchain.md) | Yes |
 
 `core/` depends only on `bridge/` and on packages of Blood's own that touch nothing outside: `verify` for its
@@ -157,10 +158,40 @@ once an input method has finished composing it, and draws `Engine.marks` as the 
 - **Search from a list** finds what that list shows, and Command can be let go to type. In the list of one app
   nothing jumps, because its windows are looked for by title.
 
+## The screens
+
+`app.Model` is the app without its windows. `on` takes in a message, `shell` says which windows should exist, and
+`draw` fills one. `main` gives these three to Blood's UI package on a Mac, and `stage.Stage` does it in a test.
+What the app asks of the UI package besides drawing goes through `app.Desk`: the time, the shortcuts and which
+display the pointer is on.
+
+- **The panel is always there and always up to date.** While it is hidden it holds the list that Command-Tab
+  would open with, in its size and place. A press draws one more frame and shows it. That also has macOS load
+  the icons ahead of time.
+- **Only the rows in sight are drawn.** All rows are equally high, so what the pointer is on is a division.
+- **Nothing moves by itself:** no animation, no fading, no previews.
+- **The panel that has the keyboard is one window.** With `show_on = All`, the other displays get copies that
+  never take keys but take the pointer. They show the same rows, as many as fit on the smallest display.
+- **Losing the keyboard closes a list that stays open,** because the user clicked elsewhere. A list that is held
+  open ends when the keys are let go, so it only follows those.
+
+The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
+pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app
+icons are colored squares, because only macOS has the real ones.
+
 ## Staying idle
 
 Blood's UI package sleeps until something happens only while a window exists. With none, it looks for
-work every 4 ms. So the app keeps one hidden window for as long as it runs.
+work every 4 ms. So the app keeps one hidden window for as long as it runs, which also owns the shortcuts.
+
+With more than one window it looks for work every 16 ms. macOS doesn't need that, because one wait there covers
+all windows, so `tools/ui-patches` takes it out on macOS.
+
+## Ending
+
+When macOS asks the app to quit, `Model.quitting` ends the main loop, and `main` closes everything in order. When
+the user logs out or restarts, macOS ends the process at once, as it does with any app that agrees. So nothing
+that has to be put back, such as macOS's own Command-Tab, may count on `main` getting to its end.
 
 To test against it, provide `bridge.Mac.Fake()`. `Mac.FakeControl` then opens, focuses and closes
 windows as a user would.
