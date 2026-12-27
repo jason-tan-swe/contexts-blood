@@ -6,7 +6,7 @@ test "text is compared without case and accents" {
         ("Phở Đặc Biệt", "pho dac biet"),
         ("Ứng dụng", "ung dung"),
         ("Café Zoë Ñandú Øl Łódź", "cafe zoe nandu ol lodz"),
-        ("Æsop Œuvre", "aesop oeuvre"),
+        ("Æsop Œuvre Straße", "aesop oeuvre strasse"),
         ("ΑΒΓ Привет", "αβγ привет"),
         ("Άλφα Йод Її", "αλφα иод іі"),
         ("日本語 — 1×2", "日本語 — 1×2"),

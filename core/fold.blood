@@ -18,6 +18,7 @@ pub fn fold(s: str) -> str {
         match c {
             'æ' | 'Æ' | 'ǽ' | 'Ǽ' => out.push("ae")
             'œ' | 'Œ' => out.push("oe")
+            'ß' | 'ẞ' => out.push("ss")
             _ => match plain_letter(c) {
                 .Some(b) => out.push_scalar(b.to_u32())
                 .None => out.push_char(without_accent(std.text.fold_char(c)))

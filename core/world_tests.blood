@@ -164,7 +164,9 @@ test "a window that is minimized, and an app that hides, are no longer current" 
 
 test "a raised window counts as current at once, and as used when macOS confirms it" {
     let w = scanned()
+    let before = w.revision
     w.raise(.Window { id: window_id(12) })
+    assert w.revision > before
     assert w.current() == .Some(Target.Window { id: window_id(12) })
     assert w.current_app() == .Some(app_id(1))
     assert order(w) == [11, 21, 12, 22]
@@ -177,7 +179,9 @@ test "a raised window counts as current at once, and as used when macOS confirms
 test "a raise that failed leaves what was in front" {
     let w = scanned()
     w.raise(.Window { id: window_id(21) })
+    let before = w.revision
     w.raised(.Window { id: window_id(21) }, false)
+    assert w.revision > before
     assert w.current() == .Some(Target.Window { id: window_id(11) })
     assert order(w) == [11, 21, 12, 22]
 }
@@ -227,6 +231,9 @@ test "an app without a window can be raised, and then it is in front" {
 test "another app that comes to the front ends a raise, and a repeated report about the old window too" {
     let w = scanned()
     w.raise(.Window { id: window_id(12) })
+    w.apply(.AppFocused { app: app_id(2) })
+    assert w.current() == .Some(Target.Window { id: window_id(21) })
+    w.raise(.App { id: app_id(1) })
     w.apply(.AppFocused { app: app_id(2) })
     assert w.current() == .Some(Target.Window { id: window_id(21) })
     let again = scanned()
@@ -290,6 +297,8 @@ test "a window that a rescan finds goes where the scan saw it, and behind the on
     let front_new: Vec<bridge.Window> = [a_window(23, 2, "New"), a_window(12, 1, "Draft"), a_window(11, 1, "Inbox"), a_window(21, 2, "List"), a_window(22, 2, "Ideas")]
     rescan(mut first, front_new, [.AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(12) }])
     assert order(first) == [12, 23, 11, 21, 22]
+    // The order of use and the times agree, which the place of apps without a window depends on.
+    for i in 1..first.windows.len() { assert first.windows[i - 1].used >= first.windows[i].used }
 }
 
 test "a window that closes in the middle of a rescan doesn't move the next one to the front" {
@@ -297,11 +306,39 @@ test "a window that closes in the middle of a rescan doesn't move the next one t
     play(mut w, [
         .ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") },
         .WindowUpdated { window: a_window(11, 1, "Inbox") }, .WindowUpdated { window: a_window(21, 2, "List") },
-        .WindowClosed { window: window_id(21) }, .WindowUpdated { window: a_window(13, 1, "New") },
-        .WindowFocused { window: window_id(11) }, .ScanEnded,
+        .WindowUpdated { window: a_window(12, 1, "Draft") }, .WindowClosed { window: window_id(12) },
+        .WindowUpdated { window: a_window(13, 1, "New") }, .WindowFocused { window: window_id(11) }, .ScanEnded,
     ])
-    assert order(w) == [11, 13]
+    assert order(w) == [11, 21, 13]
     assert w.front == .Some(app_id(1)) && w.focused == .Some(window_id(11))
+}
+
+test "a window that gets the keyboard in the middle of a scan doesn't take the next ones with it" {
+    let w = World {}
+    play(mut w, [
+        .ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") },
+        .WindowUpdated { window: a_window(21, 2, "List") }, .WindowUpdated { window: a_window(11, 1, "Inbox") },
+        .AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(11) },
+        .WindowUpdated { window: a_window(12, 1, "Draft") }, .WindowUpdated { window: a_window(22, 2, "Ideas") }, .ScanEnded,
+    ])
+    assert order(w) == [11, 21, 12, 22]
+}
+
+test "a badge or a stalled app that a rescan names again stays" {
+    let w = scanned()
+    play(mut w, [.AppBadge { app: app_id(1), text: "4" }, .AppStalled { app: app_id(1), stalled: true }])
+    rescan(mut w, [a_window(11, 1, "Inbox")], [.AppStalled { app: app_id(1), stalled: true }, .AppBadge { app: app_id(1), text: "4" }])
+    let .Some(mail) = w.app(app_id(1)) else { assert false; return }
+    assert mail.badge == "4" && mail.stalled
+}
+
+test "news about a hidden app that isn't in front leaves what is" {
+    let w = scanned()
+    play(mut w, [.AppUpdated { app: bridge.App { hidden: true, ..an_app(2, "Notes") } }, .AppUpdated { app: bridge.App { hidden: true, ..an_app(2, "Note") } }])
+    assert w.front == .Some(app_id(1)) && w.focused == .Some(window_id(11))
+    // Hiding the app in front takes its window along.
+    w.apply(.AppUpdated { app: bridge.App { hidden: true, ..an_app(1, "Mail") } })
+    assert w.front is .None && w.focused is .None
 }
 
 test "a scan that names an app but no window with the keyboard leaves that open" {

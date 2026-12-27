@@ -150,6 +150,14 @@ test "what the user is in leads the list, even when it would go last" {
     hid.apply(.AppUpdated { app: bridge.App { hidden: true, ..an_app(3, "Safari") } })
     hid.raise(.Window { id: window_id(31) })
     assert listed(hid, ListOptions {}) == [31, 11, 21, 12, 41, -5]
+
+    // An app without a window that is being raised, and a window that is raised from there.
+    let to_app = desk()
+    to_app.raise(.App { id: app_id(5) })
+    assert listed(to_app, ListOptions { windowless: .InOrder }) == [-5, 11, 21, 12, 31, 41]
+    to_app.apply(.AppFocused { app: app_id(5) })
+    to_app.raise(.Window { id: window_id(31) })
+    assert listed(to_app, ListOptions { windowless: .InOrder }) == [31, -5, 11, 21, 12, 41]
 }
 
 test "a switcher starts at the item after the current one, or at the first when that one isn't listed" {
@@ -172,6 +180,9 @@ test "a switcher starts at the item after the current one, or at the first when 
     play(mut min, [.WindowFocused { window: window_id(31) }, .WindowUpdated { window: bridge.Window { minimized: true, ..placed(31, 3, "Video", 53, 1) } }])
     assert listed(min, ListOptions {}) == [11, 21, 12, 41, 31, -5]
     assert starts_at(min, ListOptions {}) == .Some(11)
+    // With two items it goes back and forth between them.
+    let same = ListOptions { scope: .CurrentApp }
+    assert starts_at(desk(), same) == .Some(12)
     // With one item there is nothing else to go to.
     let one = desk()
     one.apply(.AppFocused { app: app_id(5) })
@@ -209,8 +220,9 @@ test "windows that are tabs of each other count as one, shown as the tab used la
     assert listed(w, ListOptions { windowless: .LeftOut }) == [11, 21, 12, 31, 41]
     w.apply(.WindowFocused { window: window_id(23) })
     assert listed(w, ListOptions { windowless: .LeftOut }) == [23, 11, 12, 31, 41]
-    // With that tab left out, the next one stands for the window.
-    assert ignoring(w, .None, .Some("Tab 23")) == [11, 21, 12, 31, 41, -5]
+    // A rule about another tab's title doesn't count, and one about this tab's leaves out the window.
+    assert ignoring(w, .None, .Some("Tab 21")) == [23, 11, 12, 31, 41, -5]
+    assert ignoring(w, .None, .Some("Tab 23")) == [11, 12, 31, 41, -5]
 }
 
 fn ignoring(w: World, move app: Option<str>, move title: Option<str>) -> Vec<i64> {
@@ -234,6 +246,9 @@ test "an ignore rule leaves out an app by name or bundle ID, or windows by title
     assert ignoring(w, .Some("Finder"), .Some("*")) == [11, 21, 12, 31, 41, -5]
     assert ignoring(w, .Some("Safari"), .Some("*")) == [11, 21, 12, 41, -5]
     assert Rule.new(.None, .None) is .None
+    // An app without a bundle ID doesn't have an empty one.
+    w.apply(.AppUpdated { app: bridge.App { bundle_id: "", ..an_app(3, "Safari") } })
+    assert ignoring(w, .Some(""), .None) == [11, 21, 12, 31, 41, -5]
 }
 
 test "sorted by name, a list goes by app and then by title" {
@@ -242,8 +257,11 @@ test "sorted by name, a list goes by app and then by title" {
     assert listed(w, ListOptions { sort: .Name, windowless: .InOrder }) == [41, -5, 12, 11, 21, 31]
     assert listed(w, ListOptions { sort: .Name, windowless: .Last }) == [41, 12, 11, 21, 31, -5]
     // Two apps of one name stay apart.
-    play(mut w, [.AppUpdated { app: an_app(6, "Mail") }, .WindowUpdated { window: a_window(61, 6, "Entwurf") }])
-    assert listed(w, ListOptions { sort: .Name, windowless: .LeftOut }) == [41, 12, 11, 61, 21, 31]
+    play(mut w, [
+        .AppUpdated { app: an_app(6, "Mail") }, .WindowUpdated { window: a_window(61, 6, "Entwurf") },
+        .WindowUpdated { window: a_window(62, 6, "Alt") }, .WindowFocused { window: window_id(61) },
+    ])
+    assert listed(w, ListOptions { sort: .Name, windowless: .LeftOut }) == [41, 12, 11, 62, 61, 21, 31]
 }
 
 fn of_space(number: u64) -> GroupOf { .Space { id: bridge.SpaceId { number } } }
@@ -259,6 +277,11 @@ test "grouped by Space, the groups go by display and then as in Mission Control"
         Group { of: of_space(61), start: 4 }, Group { of: .AnySpace, start: 5 },
     ]
     assert shown(w.list(ListOptions { group: .Space, sort: .Name }, .None)) == [11, 41, 12, 31, 21, 22, -5]
+    // macOS hasn't named the Space of this one.
+    w.apply(.WindowUpdated { window: placed(12, 1, "Draft", 99, 1) })
+    let unknown = w.list(ListOptions { group: .Space }, .None)
+    assert shown(unknown) == [11, 41, 31, 21, 12, 22, -5]
+    assert unknown.groups[4] == Group { of: .AnySpace, start: 4 }
 }
 
 test "grouped by app, the groups go by last use or by name" {

@@ -53,7 +53,7 @@ pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Option<Rule> 
 
 priv fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
     match r.app {
-        .Some(p) => matches_pattern(p, app.folded) || matches_pattern(p, app.folded_id)
+        .Some(p) => matches_pattern(p, app.folded) || !app.folded_id.is_empty() && matches_pattern(p, app.folded_id)
         .None => true
     }
 }
@@ -149,6 +149,12 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
             .None => n
         }
         let e = w.windows[i]
+        // The tab that was used last stands for its window, whose title and place it has. So the options
+        // judge only that one.
+        if e.window.tabs is .Some(group) {
+            if tabs.contains(group) { continue }
+            tabs.push(group)
+        }
         let .Some(a) = w.app(e.window.app) else { continue }
         if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
         if !on_space(w, e.window, options.spaces) { continue }
@@ -158,10 +164,6 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
         if e.window.minimized { place = place.or_later(options.minimized) }
         if a.app.hidden { place = place.or_later(options.hidden) }
         if place == .LeftOut { continue }
-        if e.window.tabs is .Some(group) {
-            if tabs.contains(group) { continue }
-            tabs.push(group)
-        }
         let target = Target.Window { id: e.window.id }
         items.push(Item { target, app: a.app.id, last: place == .Last && current != .Some(target) })
     }

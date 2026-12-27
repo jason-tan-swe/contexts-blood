@@ -235,7 +235,7 @@ priv fn World.end_scan(mut w: World) {
     w.spaces.retain { s => scan.spaces.contains(s.id) }
     w.displays.retain { d => scan.displays.contains(d.id) }
     if !scan.front { w.front = .None }
-    if !scan.focus || !scan.front { w.focused = .None }
+    if !scan.focus { w.focused = .None }
     w.revision += 1
 }
 
@@ -328,13 +328,17 @@ priv fn World.add_window(mut w: World, window: bridge.Window) {
     w.windows.insert(at, WindowEntry { window: window.clone(), folded: fold(window.title), used, seen: true }) ?? ()
 }
 
+/// Window `i` is about to go from its place. If a scan named it last, the scan goes on behind the one before.
+priv fn World.scan_leaves(mut w: World, i: u64) {
+    if w.scan.after == .Some(w.windows[i].window.id) && i > 0 { w.scan.after = .Some(w.windows[i - 1].window.id) }
+}
+
 priv fn World.close_window(mut w: World, id: bridge.WindowId) {
     let .Some(i) = window_at(w, id) else { return }
+    w.scan_leaves(i)
     let _ = w.windows.try_remove(i)
     if w.focused == .Some(id) { w.focused = .None }
     if w.raising == .Some(.Window { id }) { w.raising = .None }
-    // The scan goes on behind the window before it.
-    if w.scan.after == .Some(id) { w.scan.after = if i > 0 { .Some(w.windows[i - 1].window.id) } else { .None } }
     w.revision += 1
 }
 
@@ -349,6 +353,7 @@ priv fn World.focus_window(mut w: World, id: bridge.WindowId) {
     let app = w.windows[i].window.app
     w.front = .Some(app)
     if w.app_at(app) is .Some(a) { w.apps[a].used = w.clock }
+    w.scan_leaves(i)
     if w.windows.try_remove(i) is .Some(e) {
         w.windows.insert(0, WindowEntry { used: w.clock, ..e }) ?? ()
     }
