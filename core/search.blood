@@ -248,6 +248,8 @@ pub fn Search.jump(s: Search, how: Jump) -> Option<Target> {
     match to { .Some(at) => .Some(s.items[at].item.target), .None => .None }
 }
 
+pub fn Search.size(s: Search) -> u64 { s.items.len() }
+
 /// What the user typed, as picks remember it.
 pub fn Search.asked(s: Search) -> view str { s.query }
 

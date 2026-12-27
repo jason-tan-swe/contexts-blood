@@ -26,17 +26,17 @@ pub fn display_at(w: core.World, r: ui.Rect) -> Option<bridge.DisplayId> {
 /// A panel leaves at least this much of the display free on every side.
 priv const MARGIN: f32 = 40.0
 
-/// How many rows a panel can show on this display.
-pub fn rows_that_fit(look: core.Look, d: Option<bridge.Display>) -> u64 {
+/// How many rows a panel can show on this display, below a part of this height.
+pub fn rows_that_fit(look: core.Look, d: Option<bridge.Display>, head: f32 = 0.0) -> u64 {
     let height = match d { .Some(x) => x.height, .None => 800.0 }
-    let rows = (height - 2.0 * MARGIN - 2.0 * PANEL_PAD) / row_height(look)
+    let rows = (height - 2.0 * MARGIN - 2.0 * PANEL_PAD - head) / row_height(look)
     if rows < 1.0 { 1 } else { rows.to_u64() }
 }
 
-/// A panel with this many rows in the middle of its display.
-pub fn panel_frame(look: core.Look, d: Option<bridge.Display>, rows: u64) -> Frame {
+/// A panel with this many rows, below a part of this height, in the middle of its display.
+pub fn panel_frame(look: core.Look, d: Option<bridge.Display>, rows: u64, head: f32 = 0.0) -> Frame {
     let on = d.unwrap_or(bridge.Display { id: bridge.DisplayId { number: 0 }, x: 0.0, y: 0.0, width: 1280.0, height: 800.0, main: true })
     let w = std.num.min(look.width, on.width - 2.0 * MARGIN).round()
-    let h = (rows.to_f32() * row_height(look) + 2.0 * PANEL_PAD).round()
+    let h = (rows.to_f32() * row_height(look) + 2.0 * PANEL_PAD + head).round()
     Frame { x: (on.x + (on.width - w) / 2.0).round(), y: (on.y + (on.height - h) / 2.0).round(), w, h }
 }

@@ -11,6 +11,12 @@ fn Desk.search(mut d: Desk) needs { bridge.Mac, bridge.Mac.FakeControl } {
     d.holds(0)
 }
 
+/// Whether the search field gets this key.
+fn Desk.field_gets(d: Desk, spelled: str) -> bool {
+    let s = chord(spelled)
+    d.engine.field_takes(s.key, s.mods)
+}
+
 /// The same defaults with other search settings.
 fn with_search(change: (mut SearchSettings) -> ()) -> Settings {
     let s = Settings.default()
@@ -861,5 +867,27 @@ test "rows know what to highlight" {
         d.type_in("inb")
         assert d.engine.marks(0).title == [(0, 3)] && d.engine.marks(0).name == []
         assert d.engine.marks(7).title == []
+    }
+}
+
+test "which keys the search field gets" {
+    provide { bridge.Mac.Fake() } {
+        let s = with_search({ mut s => s.fast = [FN] })
+        s.list_keys.next.push(chord("left"))
+        let d = Desk.open(move s)
+        assert !d.field_gets("a")
+        // Command is still down from opening it. The V of a quick query mustn't paste something.
+        d.holds(CMD)
+        assert d.hotkey("command+space")
+        assert !d.field_gets("command+v") && !d.field_gets("command+a") && d.field_gets("v")
+        d.holds(0)
+        for key in ["a", "shift+a", "option+a", "space", "backspace", "option+left", "home", "command+a", "command+v", "command+shift+z", "command+left", "command+backspace"] { assert d.field_gets(key) }
+        // These are for the list.
+        for key in ["tab", "shift+tab", "up", "down", "enter", "escape", "command+w", "command+q", "command+m", "command+h", "f5"] { assert !d.field_gets(key) }
+        d.press("escape")
+        // The letters of Fast Search come from the Mac layer.
+        d.holds(bridge.FN)
+        d.claimed("m", "m", bridge.FN)
+        assert d.engine.panel.searching && !d.field_gets("m")
     }
 }

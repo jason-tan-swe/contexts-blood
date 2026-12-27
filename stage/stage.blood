@@ -70,6 +70,21 @@ pub fn Stage.send(mut s: Stage, win: app.Win, move first: app.Msg) needs { bridg
     }
 }
 
+/// The same from outside the window, as `Runner.send` does it: the window isn't drawn before what the app asks
+/// for is done, so what is new in it can't get the focus.
+priv fn Stage.inject(mut s: Stage, win: app.Win, move msg: app.Msg) needs { bridge.Mac, app.Desk } {
+    let .Some(i) = s.at(win) else { return }
+    let .Some(w) = s.windows.try_remove(i) else { return }
+    let session = ui.Session<app.Msg> { scene: move w.scene, window: 1 }
+    session.sync_clock(app.Desk.now())
+    let cmds = session.take_cmds()
+    s.model.on(msg, mut cmds)
+    session.queue_cmds(move cmds)
+    let _ = session.next_send(0)
+    w.scene = move session.scene
+    s.windows.insert(i, move w) ?? ()
+}
+
 priv fn handle(mut m: app.Model, mut scene: ui.Scene<app.Msg>, move msg: app.Msg) needs { bridge.Mac, app.Desk } {
     let cmds = ui.dispatch_prepare(mut scene)
     m.on(msg, mut cmds)
@@ -120,15 +135,20 @@ pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.
         s.model.shell(mut sh)
         s.reconcile(sh)
         if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx].clone()) } }
+        if s.model.panel_changed() { s.inject(.Panel, .Refocus) }
         for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx].clone()) } }
     }
+    let later: Vec<app.Win> = []
     let i: u64 = 0
     while i < s.windows.len() {
         let win = s.windows[i].win
+        // Drawn first, and then what was asked for later.
+        if s.windows[i].scene.next_deadline_ns() is .Some(at) && at <= app.Desk.now() { later.push(win) }
         s.windows[i].scene.invalidate()
         let _ = s.windows[i].scene.step_with(s.model, mut s.windows[i].host, Metrics {}, { m, mut v => m.draw(win, mut v) })
         i += 1
     }
+    for win in later { s.event(win, ui.engine.EV_TICK, 0, 0, 0) }
 }
 
 priv fn Stage.reconcile(mut s: Stage, sh: ui.app.Shell<app.Win, app.Msg>) needs { bridge.Mac, app.Desk } {

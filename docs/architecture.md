@@ -177,6 +177,15 @@ display the pointer is on.
 - **Losing the keyboard closes a list that stays open,** because the user clicked elsewhere. A list that is held
   open ends when the keys are let go, so it only follows those.
 
+In a search, the same panel has a text field above its rows:
+
+- **The field is the UI package's own,** so the cursor, selecting, pasting, undo and input methods work as
+  everywhere. It has the keyboard for as long as the search is open. `Engine.field_takes` says which keys it
+  gets, and all others are for the list.
+- **The panel keeps its size while the user types,** with room for all that can be found. So no window is resized
+  between a key and its result.
+- **What was found is marked** with a color behind the letters. Only the rows in sight are asked for it.
+
 The sidebar is one window for each display. While the pointer is on it, only its width and its lower edge
 change:
 

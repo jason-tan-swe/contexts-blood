@@ -12,6 +12,9 @@ pub struct Colors {
     pub selected: ui.Color
     pub on_selected: ui.Color
     pub quiet_on_selected: ui.Color
+    /// Behind the letters that a search found, and the same in the selected row.
+    pub found: ui.Color
+    pub found_on_selected: ui.Color
     pub badge: ui.Color
     pub on_badge: ui.Color
 }
@@ -19,14 +22,16 @@ pub struct Colors {
 priv const DARK: Colors = Colors {
     panel: ui.Color.from_rgb(0x1c1d20, 1.0), border: ui.Color.from_rgb(0x3b3d42, 1.0)
     text: ui.Color.from_rgb(0xe8e9ec, 1.0), quiet: ui.Color.from_rgb(0x9a9da5, 1.0)
-    here: ui.Color.from_rgb(0x2f3136, 1.0), selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
+    here: ui.Color.from_rgb(0x2f3136, 1.0), found: ui.Color.from_rgb(0x5c4a12, 1.0), found_on_selected: ui.Color.from_rgb(0x163a7a, 1.0)
+    selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
     badge: ui.Color.from_rgb(0xc93a35, 1.0), on_badge: ui.Color.from_rgb(0xffffff, 1.0)
 }
 
 priv const LIGHT: Colors = Colors {
     panel: ui.Color.from_rgb(0xf7f7f8, 1.0), border: ui.Color.from_rgb(0xc9cacf, 1.0)
     text: ui.Color.from_rgb(0x1d1e21, 1.0), quiet: ui.Color.from_rgb(0x63666e, 1.0)
-    here: ui.Color.from_rgb(0xe2e3e7, 1.0), selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
+    here: ui.Color.from_rgb(0xe2e3e7, 1.0), found: ui.Color.from_rgb(0xffe08a, 1.0), found_on_selected: ui.Color.from_rgb(0x163a7a, 1.0)
+    selected: ui.Color.from_rgb(0x2a5db8, 1.0), on_selected: ui.Color.from_rgb(0xffffff, 1.0), quiet_on_selected: ui.Color.from_rgb(0xd3dff5, 1.0)
     badge: ui.Color.from_rgb(0xc93a35, 1.0), on_badge: ui.Color.from_rgb(0xffffff, 1.0)
 }
 

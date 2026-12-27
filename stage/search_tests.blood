@@ -1,0 +1,385 @@
+/// Whole sessions with the search.
+namespace stage
+
+const SPACE_KEY: core.Key = core.Key { code: 49 }
+/// The field and the line below it.
+const HEAD: f32 = ROW + app.PANEL_PAD
+
+/// Presses Command-Space, and lets both go.
+fn Stage.command_space(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, DeskControl, ui.WindowHost } {
+    hold(bridge.LEFT_COMMAND)
+    s.hotkey(SPACE_KEY, core.COMMAND)
+    s.let_go()
+}
+
+/// Types this letter by letter.
+fn Stage.type_in(mut s: Stage, text: str) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    for i in 0..text.len() { s.press("${text[i..i + 1]}") }
+}
+
+/// What an input method sends to the field.
+fn Stage.compose(mut s: Stage, input: ui.Input) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    let .Some(i) = s.at(.Panel) else { return }
+    let out: Vec<app.Msg> = []
+    if s.windows.try_remove(i) is .Some(w) {
+        w.scene.input_with(mut out, input, { _, mut v => s.model.draw(.Panel, mut v) }, { mut out, move msg, move cmds => { out.push(move msg); move cmds } })
+        s.windows.insert(i, move w) ?? ()
+    }
+    while out.try_remove(0) is .Some(msg) { s.send(.Panel, move msg) }
+    s.turn()
+}
+
+/// Everything waits for Enter.
+fn no_jump() -> core.Settings {
+    let s = core.Settings.default()
+    s.search.jump = .Never
+    s
+}
+
+fn Stage.found(s: Stage, text: str) -> Vec<str> { match s.shown(.Panel) { .Some(w) => w.found(text), .None => [] } }
+
+test "a session with the keyboard only: search, narrow, correct, move, choose" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(core.Settings.default())
+        s.command_space()
+        assert s.keyboard == .Some(.Panel)
+        assert s.panel() == ["Search", "Inbox | Mail", "> News | Safari", "Shopping | Notes"]
+        // No app starts with these, so nothing jumps.
+        s.type_in("x")
+        assert s.panel() == ["x", "> Inbox | Mail"]
+        s.press("backspace")
+        assert s.panel() == ["Search", "Inbox | Mail", "> News | Safari", "Shopping | Notes"]
+        s.type_in("i")
+        assert s.panel()[0] == "i" && s.panel()[1].starts_with("> ")
+        s.type_in("nx")
+        assert s.panel() == ["inx", "> Inbox | Mail"]
+        // The field is a real one: the cursor moves, and what is typed goes there.
+        s.press("left")
+        s.type_in("bo")
+        assert s.panel() == ["inbox", "> Inbox | Mail"]
+        s.press("command+a")
+        s.press("backspace")
+        assert s.panel()[0] == "Search" && s.panel().len() == 4
+        s.press("down")
+        assert s.panel()[3] == "> Shopping | Notes"
+        s.press("shift+tab")
+        s.press("up")
+        assert s.panel()[1] == "> Inbox | Mail"
+        s.press("tab")
+        s.press("enter")
+        assert s.panel() == [] && s.keyboard is .None && raised() == [ids[1]]
+        // The next search starts empty.
+        s.command_space()
+        assert s.panel()[0] == "Search"
+        s.press("escape")
+        assert s.panel() == [] && raised().len() == 1
+    }
+}
+
+test "a letter goes straight to the only app that starts with it" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(core.Settings.default())
+        s.command_space()
+        s.type_in("s")
+        assert s.panel() == [] && raised() == [ids[1]]
+        // After a space it waits.
+        s.command_space()
+        s.type_in(" n")
+        assert s.panel()[..2] == [" n", "> Shopping | Notes"] && raised().len() == 1
+        s.press("enter")
+        assert raised() == [ids[1], ids[0]]
+    }
+}
+
+test "the letters that fit are marked, in the title and in the app's name" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Calendar", "Calendar"), ("Safari", "Train times"), ("Mail", "Inbox")])
+        let s = Stage.open(no_jump())
+        s.command_space()
+        assert s.found("Train times") == [] && s.found("Safari") == []
+        s.type_in("tim")
+        assert s.panel() == ["tim", "> Train times | Safari"]
+        assert s.found("Train times") == ["tim"] && s.found("Safari") == []
+        s.press("command+a")
+        s.type_in("saf tt")
+        assert s.found("Safari") == ["Saf"] && s.found("Train times") == ["T", "t"]
+        // A window that is called like its app has only one text.
+        s.press("command+a")
+        s.type_in("cal")
+        assert s.panel()[1] == "> Calendar" && s.found("Calendar") == ["Cal"]
+    }
+}
+
+test "when nothing fits, the panel says so and stays" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(no_jump())
+        s.command_space()
+        let .Some(before) = s.shown(.Panel).map({ move w => (w.size(), w.origin()) }) else { assert false; return }
+        s.type_in("zq")
+        assert s.panel() == ["zq", "Nothing fits"]
+        // Nothing moves while the user types.
+        assert s.shown(.Panel) is .Some(w) && w.size() == before.0 && w.origin() == before.1
+        s.press("enter")
+        s.press("down")
+        s.press("command+w")
+        assert s.panel() == ["zq", "Nothing fits"] && raised() == []
+        s.click(.Panel, 100.0, HEAD + row(0))
+        assert s.panel().len() == 2
+        s.press("backspace")
+        s.press("backspace")
+        assert s.panel().len() == 4
+        s.press("enter")
+        assert raised() == [ids[1]]
+    }
+}
+
+test "in a search, W, Q, M and H are letters, and with Command they act on the selected row" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("wqmh")
+        assert s.panel()[0] == "wqmh"
+        s.press("command+a")
+        s.type_in("new")
+        s.press("command+m")
+        s.press("command+w")
+        let sent = bridge.Mac.FakeControl.sent()
+        assert sent.contains(.MinimizeWindow { window: ids[1], on: true }) && sent.contains(.CloseWindow { window: ids[1] })
+        assert s.panel()[0] == "new"
+    }
+}
+
+test "a key that the user gave to the list doesn't edit the query" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let settings = no_jump()
+        settings.list_keys.next = [core.Shortcut { mods: core.COMMAND, key: core.Key.typing('a') ?? SPACE_KEY }]
+        let s = Stage.open(move settings)
+        s.command_space()
+        s.press("command+a")
+        assert s.panel()[3] == "> Shopping | Notes"
+        // Tab does nothing now, and the field keeps the keyboard.
+        s.press("tab")
+        s.type_in("in")
+        assert s.panel()[0] == "in"
+    }
+}
+
+test "what is typed while Command is still down isn't a command" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(no_jump())
+        hold(bridge.LEFT_COMMAND)
+        s.hotkey(SPACE_KEY, core.COMMAND)
+        for key in ["a", "v", "w", "q"] { s.press("command+$key") }
+        for c in bridge.Mac.FakeControl.sent() { assert !(c is .CloseWindow { .. }) && !(c is .QuitApp { .. }) }
+        assert s.panel()[0] == "Search"
+        s.let_go()
+        s.type_in("n")
+        assert s.panel()[0] == "n"
+    }
+}
+
+test "S turns the held list into a search" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(no_jump())
+        s.command_tab()
+        assert s.panel().len() == 3
+        s.press("command+s")
+        assert s.panel() == ["Search", "Inbox | Mail", "> News | Safari", "Shopping | Notes"]
+        s.let_go()
+        s.type_in("shop")
+        assert s.panel() == ["shop", "> Shopping | Notes"]
+        s.press("enter")
+        assert raised() == [ids[0]]
+        // The next list is a list again, and its keys work.
+        s.command_tab()
+        s.press("command+tab")
+        assert s.panel() == ["Shopping | Notes", "Inbox | Mail", "> News | Safari"]
+    }
+}
+
+test "a shortcut turns an open list into a search, and a search into a list" {
+    for hold_it in [true, false] {
+        provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+            let ids = desk()
+            let settings = no_jump()
+            settings.switchers[0].hold = hold_it
+            let s = Stage.open(move settings)
+            s.command_tab()
+            if !hold_it { s.let_go() }
+            s.command_space()
+            s.type_in("sh")
+            assert s.panel() == ["sh", "> Shopping | Notes"]
+            // And back.
+            s.command_tab()
+            assert s.panel() == ["Inbox | Mail", "> News | Safari", "Shopping | Notes"]
+            s.press("command+down")
+            assert s.panel()[2] == "> Shopping | Notes"
+            s.press("command+escape")
+            assert s.panel() == [] && raised() == []
+            // From the start, and the panel that opens next has its keys too.
+            s.command_tab()
+            s.press("command+down")
+            s.press("command+enter")
+            assert raised() == [ids[0]]
+        }
+    }
+}
+
+test "a pointer at rest selects nothing when the list turns into a search under it" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(no_jump())
+        s.command_tab()
+        s.point(.Panel, 100.0, HEAD + row(1))
+        s.press("command+s")
+        s.press("up")
+        assert s.panel()[1] == "> Inbox | Mail"
+        s.point(.Panel, 100.0, HEAD + row(2))
+        assert s.panel()[1] == "> Inbox | Mail"
+        s.point(.Panel, 100.0, HEAD + row(2) + 1.0)
+        assert s.panel()[3] == "> Shopping | Notes"
+    }
+}
+
+test "the pointer works below the field, and a click doesn't take the keyboard from it" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("n")
+        // Into the field, and on a row but let go beside it.
+        s.click(.Panel, 100.0, row(0))
+        s.type_in("o")
+        s.button(.Panel, true, 100.0, HEAD + row(0))
+        s.button(.Panel, false, 100.0, HEAD + 500.0)
+        s.type_in("t")
+        assert s.panel() == ["not", "> Shopping | Notes"]
+        s.press("command+a")
+        s.press("backspace")
+        s.point(.Panel, 100.0, HEAD + row(0))
+        s.point(.Panel, 101.0, HEAD + row(2))
+        assert s.panel()[3] == "> Shopping | Notes"
+        s.click(.Panel, 101.0, HEAD + row(1))
+        assert s.panel() == [] && raised() == [ids[1]]
+    }
+}
+
+test "many results scroll below the field, and the panel fits its display" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows(numbered(60))
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("ote")
+        // One row less than in the switcher, for the field.
+        assert s.panel().len() == 1 + 27 && s.panel()[1] == "> Note 2 | Notes"
+        assert s.shown(.Panel) is .Some(w) && w.size().h <= MAIN_DISPLAY.height - 80.0
+        for _ in 0..30u64 { s.press("down") }
+        assert s.panel()[27] == "> Note 32 | Notes" && s.found("Notes") == ["ote"]
+        s.press("command+a")
+        s.type_in("ote 7")
+        assert s.panel()[1] == "> Note 7 | Notes" && s.found("Note 7") == ["7"]
+    }
+}
+
+test "further down, each row has its own marks, and the scroll bar is beside the rows" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let windows: Vec<(str, str)> = []
+        // Z is at another place in each second title.
+        for i in 10..60u64 { windows.push(("Notes", if i % 2 == 0 { "z$i" } else { "$i z" })) }
+        let _ = open_windows(windows)
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("z")
+        for turns in [0u64, 35] {
+            for _ in 0..turns { s.press("down") }
+            assert s.panel().len() == 1 + 27
+            for line in s.panel()[1..] { assert s.found(std.text.replace(std.text.replace(line, "> ", ""), " | Notes", "")) == ["z"] }
+            let .Some(w) = s.shown(.Panel) else { assert false; return }
+            let bar: Option<(f32, f32)> = .None
+            for q in w.host.core.fb.quads {
+                let at = std.simd.f32x4.to_array(q.rect)
+                if at[2] == 2.0 { bar = .Some((at[1], at[1] + at[3])) }
+            }
+            assert bar is .Some(b) && b.0 >= HEAD + app.PANEL_RADIUS && b.1 <= w.size().h - app.PANEL_RADIUS && (b.0 > HEAD + app.PANEL_RADIUS) == (turns > 0)
+        }
+    }
+}
+
+test "with a panel on every display, each shows the query" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        let _ = desk()
+        let settings = no_jump()
+        settings.show_on = .All
+        let s = Stage.open(move settings)
+        s.command_space()
+        let copy = app.Win.Copy { display: SECOND_DISPLAY.id }
+        assert s.on(copy) == s.panel() && s.on(copy)[0] == "Search"
+        s.type_in("new")
+        assert s.on(copy) == ["new", "> News | Safari"] && s.panel() == s.on(copy)
+        // On a lower display there is room for the field too.
+        s.press("escape")
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: bridge.Display { height: 400.0, ..SECOND_DISPLAY } })
+        let _ = open_windows(numbered(60))
+        s.command_space()
+        assert s.shown(copy) is .Some(w) && w.size().h <= 400.0 - 80.0 && w.size().h > 400.0 - 80.0 - ROW
+    }
+}
+
+test "Fast Search shows what is typed, and letting go switches" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let ids = desk()
+        let settings = core.Settings.default()
+        settings.search.fast = [core.Mods { bits: bridge.FN }]
+        let s = Stage.open(move settings)
+        let size: Option<ui.app.Size> = .None
+        hold(bridge.FN)
+        for letter in ["s", "h"] {
+            bridge.Mac.FakeControl.emit(.KeyPressed { press: bridge.KeyPress { code: 1, text: letter.clone(), held: bridge.Modifiers { bits: bridge.FN }, repeat: false, time_ns: app.Desk.now() } })
+            s.turn()
+            let now = s.shown(.Panel).map({ move w => w.size() })
+            // It has room for all from the start.
+            assert now.is_some() && (size is .None || size == now)
+            size = now
+        }
+        assert s.panel() == ["sh", "> Shopping | Notes"]
+        s.let_go()
+        assert s.panel() == [] && raised() == [ids[0]]
+    }
+}
+
+test "a click into another app closes the search" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("in")
+        s.give_keyboard(.None)
+        s.turn()
+        assert s.panel() == [] && raised() == []
+    }
+}
+
+test "what an input method composes counts once it is done" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows([("Safari", "Phở for the weekend"), ("Mail", "Inbox")])
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("ph")
+        s.compose(.Preedit { text: "ơ", cursor_start: 1, cursor_end: 1 })
+        assert s.model.engine.panel.query == "ph"
+        s.compose(.Commit { text: "ở", composed: true })
+        assert s.panel() == ["phở", "> Phở for the weekend | Safari"] && s.found("Phở for the weekend") == ["Phở"]
+    }
+}

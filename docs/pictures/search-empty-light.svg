@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="568" height="430" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#dfe3ea"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="519" height="381" rx="10" fill="#f7f7f8" stroke="#c9cacf" stroke-width="1"/>
+<rect x="6" y="10.5" width="508" height="19" rx="0" fill="#f7f7f8"/>
+<rect x="14" y="10.5" width="1.5" height="19" rx="0" fill="#63666e" fill-opacity="0.95"/>
+<rect x="6" y="36.5" width="508" height="1" rx="0" fill="#c9cacf"/>
+<rect x="6" y="68" width="508" height="28" rx="6" fill="#2a5db8"/>
+<rect x="14" y="44" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="24" y="58.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="14" y="72" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="86.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="100" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="114.4" font-size="12.4" text-anchor="middle" fill="#ffffff">N</text>
+<rect x="14" y="128" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="142.4" font-size="12.4" text-anchor="middle" fill="#ffffff">T</text>
+<rect x="14" y="156" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="170.4" font-size="12.4" text-anchor="middle" fill="#ffffff">C</text>
+<rect x="14" y="184" width="20" height="20" rx="4.4" fill="#a26bd1"/><text x="24" y="198.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="212" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="226.4" font-size="12.4" text-anchor="middle" fill="#ffffff">P</text>
+<rect x="14" y="240" width="20" height="20" rx="4.4" fill="#4fa66a"/><text x="24" y="254.4" font-size="12.4" text-anchor="middle" fill="#ffffff">G</text>
+<rect x="14" y="268" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="282.4" font-size="12.4" text-anchor="middle" fill="#ffffff">F</text>
+<rect x="14" y="296" width="20" height="20" rx="4.4" fill="#5b8def"/><text x="24" y="310.4" font-size="12.4" text-anchor="middle" fill="#ffffff">V</text>
+<rect x="14" y="324" width="20" height="20" rx="4.4" fill="#d1596b"/><text x="24" y="338.4" font-size="12.4" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="14" y="352" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="366.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<text x="14" y="24.55" font-size="13" fill="#63666e">Search</text>
+<text x="42" y="58.55" font-size="13" fill="#1d1e21">Inbox</text>
+<text x="480.66" y="58.55" font-size="13" fill="#63666e">Mail</text>
+<text x="42" y="86.55" font-size="13" fill="#ffffff">Weather this week</text>
+<text x="470.2" y="86.55" font-size="13" fill="#d3dff5">Safari</text>
+<text x="42" y="114.55" font-size="13" fill="#1d1e21">Shopping</text>
+<text x="469.72" y="114.55" font-size="13" fill="#63666e">Notes</text>
+<text x="42" y="142.55" font-size="13" fill="#1d1e21">~/projects/website</text>
+<text x="452.47" y="142.55" font-size="13" fill="#63666e">Terminal</text>
+<text x="42" y="170.55" font-size="13" fill="#1d1e21">December 2026</text>
+<text x="450.65" y="170.55" font-size="13" fill="#63666e">Calendar</text>
+<text x="42" y="198.55" font-size="13" fill="#1d1e21">general</text>
+<text x="472.64" y="198.55" font-size="13" fill="#63666e">Slack</text>
+<text x="42" y="226.55" font-size="13" fill="#1d1e21">Floor plan.pdf</text>
+<text x="456.56" y="226.55" font-size="13" fill="#63666e">Preview</text>
+<text x="42" y="254.55" font-size="13" fill="#1d1e21">A page with a very long title that says everything there is…</text>
+<text x="409.53" y="254.55" font-size="13" fill="#63666e">Google Chrome</text>
+<text x="42" y="282.55" font-size="13" fill="#1d1e21">Downloads</text>
+<text x="467.08" y="282.55" font-size="13" fill="#63666e">Finder</text>
+<text x="42" y="310.55" font-size="13" fill="#1d1e21">index.html</text>
+<text x="389.57" y="310.55" font-size="13" fill="#63666e">Visual Studio Code</text>
+<text x="42" y="338.55" font-size="13" fill="#1d1e21">Inbox 2</text>
+<text x="480.66" y="338.55" font-size="13" fill="#63666e">Mail</text>
+<text x="42" y="366.55" font-size="13" fill="#1d1e21">Weather this week 2</text>
+<text x="470.2" y="366.55" font-size="13" fill="#63666e">Safari</text>
+</g>
+</svg>

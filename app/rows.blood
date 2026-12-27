@@ -86,7 +86,6 @@ pub fn item_text(w: core.World, item: core.Item) -> ItemText {
 priv const APP_SHARE: f32 = 0.35
 
 /// The styles of one frame, so that each is made once and not for every row.
-@derive(Copy)
 pub struct RowStyles {
     look: core.Look
     row: ui.StyleId
@@ -98,6 +97,14 @@ pub struct RowStyles {
     selected_title: ui.StyleId
     selected_quiet: ui.StyleId
     heading: ui.StyleId
+    query: ui.StyleId
+    hint: ui.StyleId
+    /// Around a text in several parts, which ends where the room does.
+    cut: ui.StyleId
+    /// Letters that a search found.
+    found_title: ui.StyleId
+    selected_found: ui.StyleId
+    line: ui.StyleId
     badge: ui.StyleId
     badge_text: ui.StyleId
 }
@@ -117,6 +124,12 @@ pub fn RowStyles.new(mut v: ui.View<Msg>, look: core.Look) -> RowStyles {
         selected_title: v.style(ink.with_color(c.on_selected))
         selected_quiet: v.style(ink.with_color(c.quiet_on_selected))
         heading: v.style(heading_style(look))
+        query: v.style(ui.Style { font, color: .Some(c.text), pad: row.pad, bg: .Some(c.panel), hover_bg: .Some(c.panel), pressed_bg: .Some(c.panel) })
+        hint: v.style(ui.Style { font, color: .Some(c.quiet), pad: row.pad, bg: .Some(c.panel), hover_bg: .Some(c.panel), pressed_bg: .Some(c.panel) })
+        cut: v.style(ui.Style { clip_children: true })
+        found_title: v.style(ui.Style { bg: .Some(c.found), radius: 2.0 })
+        selected_found: v.style(ui.Style { bg: .Some(c.found_on_selected), radius: 2.0 })
+        line: v.style(ui.Style { bg: .Some(c.border) })
         badge: v.style(badge_style(look))
         badge_text: v.style(badge_text_style(look))
     }
@@ -139,8 +152,26 @@ fn one_line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, size: f32, s
     v.text_box(key, text, w, .Fixed { pt: line_height(size) }, style)
 }
 
+/// The same, with the style `found` behind these parts.
+priv fn marked_line(mut v: ui.View<Msg>, key: str, text: str, parts: Vec<(u64, u64)>, w: ui.Sizing, st: RowStyles, ink: ui.StyleId, found: ui.StyleId) {
+    let size = st.look.font_size
+    if parts.is_empty() {
+        one_line(mut v, key, text, w, size, ink)
+        return
+    }
+    v.row(key, ui.Box { w, h: .Fixed { pt: line_height(size) }, style: st.cut }) { mut v =>
+        let done: u64 = 0
+        for i in 0..parts.len() {
+            let (from, to) = parts[i]
+            if from > done { one_line(mut v, "before-$i", "${text[done..from]}", .Hug, size, ink) }
+            v.row("found-$i", ui.Box { w: .Hug, h: .Fixed { pt: line_height(size) }, style: found }) { mut v => one_line(mut v, "text", "${text[from..to]}", .Hug, size, ink) }
+            done = to
+        }
+        if done < text.len() { one_line(mut v, "rest", "${text[done..]}", if w is .Hug { .Hug } else { .Fill }, size, ink) }
+    }
+}
+
 /// What to draw of a list.
-@derive(Copy)
 pub struct Listing {
     pub world: view core.World
     pub list: view core.List
@@ -150,6 +181,8 @@ pub struct Listing {
     pub shown: u64
     pub selected: Option<u64>
     pub badges: bool
+    /// What a search found in the rows in sight. Empty outside a search.
+    pub marks: view Vec<core.Marks>
 }
 
 /// The heading already says it.
@@ -163,7 +196,7 @@ pub fn draw_rows(l: Listing, st: RowStyles, mut v: ui.View<Msg>) {
             .Item { index } => {
                 let item = l.list.items[index]
                 let badge: str = match l.world.app(item.app) { .Some(a) if l.badges => a.badge.clone(), _ => "" }
-                draw_item(k, l.world, item, l.selected == .Some(index), badge, !grouped_by_app(l.list), st, mut v)
+                draw_item(k, l.world, item, l.selected == .Some(index), badge, !grouped_by_app(l.list), l.marks.get_view(k), st, mut v)
             }
         }
     }
@@ -175,17 +208,24 @@ priv fn draw_heading(k: u64, text: str, st: RowStyles, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge: str, named: bool, st: RowStyles, mut v: ui.View<Msg>) {
+priv fn draw_item(k: u64, w: core.World, item: core.Item, selected: bool, badge: str, named: bool, marks: Option<view core.Marks>, st: RowStyles, mut v: ui.View<Msg>) {
     let text = item_text(w, item)
+    let none: Vec<(u64, u64)> = []
+    // Without a name beside it, the title can be the app's name.
+    let (in_title, in_name): (view Vec<(u64, u64)>, view Vec<(u64, u64)>) = match marks {
+        .Some(x) => (if text.app.is_empty() && x.title.is_empty() { x.name } else { x.title }, x.name)
+        .None => (none, none)
+    }
+    let found = if selected { st.selected_found } else { st.found_title }
     let size = st.look.font_size
     v.row_ix(k, ui.Box { h: .Fixed { pt: row_height(st.look) }, gap: GAP, align: .Center, style: if selected { st.selected_row } else { st.row } }) { mut v =>
         draw_icon(w, item.app, st.look.icon_size, mut v)
-        one_line(mut v, "title", text.title, .Fill, size, if selected { st.selected_title } else if item.last { st.unused } else { st.title })
+        marked_line(mut v, "title", text.title, in_title, .Fill, st, if selected { st.selected_title } else if item.last { st.unused } else { st.title }, found)
         if !badge.is_empty() { draw_badge(badge, size, st.badge, st.badge_text, mut v) }
         if named && !text.app.is_empty() {
             // The title is what tells the windows apart, so a long name can't push it out.
             v.row("app", ui.Box { w: .Hug, max_w: APP_SHARE * v.vp().w }) { mut v =>
-                one_line(mut v, "name", text.app, .Hug, size, if selected { st.selected_quiet } else { st.quiet })
+                marked_line(mut v, "name", text.app, in_name, .Hug, st, if selected { st.selected_quiet } else { st.quiet }, found)
             }
         }
     }

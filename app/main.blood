@@ -39,6 +39,7 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
                 let _ = runner.send(mut model, .Keeper, .Step { input: .Wake }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
             }
         }
+        if model.panel_changed() { let _ = runner.send(mut model, .Panel, .Refocus) { mut m, move msg, mut cmds => m.on(msg, mut cmds) } }
         if model.quitting { return 0 }
         if check && (model.engine.ready || Desk.now() >= until) { return if model.engine.ready { 0 } else { 1 } }
     }
