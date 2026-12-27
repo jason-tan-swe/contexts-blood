@@ -41,3 +41,11 @@ Commit `273afd4`. Three approved, one asked for a change, and it was fixed:
 Small ones that are fixed as well: `[switcher]` with one pair of brackets is told how to write it, and brings no second
 mistake; a file that was wrong and is deleted is told as gone; `--help` is the program's ordinary output; tests for a
 file that can't be looked at, for one that is moved away and back, and for a gesture's list that loses the keyboard.
+
+## Round 3
+
+Commit `ac0d733`, a round on those fixes. One approved, three asked for the same change, and it was fixed: when the
+permission came while the window of `--key-names` was open, the window stopped warning, but nothing asked macOS for the
+keys again. Small ones that are fixed as well: a file whose folder goes away and comes back twice doesn't bring back
+the defaults; the keys for new modifiers are claimed before the old ones are let go; a gesture that names a switcher
+adds nothing when the switchers can't be read; the window says that the mouse closes it; tests for all of these.

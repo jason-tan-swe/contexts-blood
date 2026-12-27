@@ -59,6 +59,19 @@ priv fn claimed(bits: u32, on: bool) -> u64 needs { bridge.Mac.FakeControl } {
     n
 }
 
+priv fn watches() -> u64 needs { bridge.Mac.FakeControl } {
+    let n: u64 = 0
+    for c in bridge.Mac.FakeControl.sent() { if c == (.SetWatch { watch: .Modifiers, on: true }) { n += 1 } }
+    n
+}
+
+/// Whether the window says that the permission is missing.
+priv fn NamesStage.warns(mut s: NamesStage) -> bool {
+    s.scene.invalidate()
+    let _ = s.scene.step_with(s.model, mut s.host, Metrics {}, { m, mut v => m.draw(mut v) })
+    std.text.from_utf8_lossy(if s.host.core.fb.text.len() > 0 { s.host.core.fb.text.clone() } else { s.scene.slab.v.decl.bytes.clone() }).contains("permission")
+}
+
 test "the window names what is pressed as soon as it has the keyboard" {
     provide { bridge.Mac.Fake(), ui.WindowHost } {
         let s = NamesStage { model: app.Names {}, scene: ui.Scene.open<app.NamesMsg>(256, 560.0, 340.0), host: ui.Window.headless(.Dark) }
@@ -77,18 +90,28 @@ test "the window names what is pressed as soon as it has the keyboard" {
         assert s.model.names.all == ["tab", "k", "down"]
         // With the permission, the Mac layer has all keys: also those of menus and macOS, and by their numbers.
         assert claimed(0, true) == 128 && claimed(0, false) == 0
+        assert s.warns() && watches() == 0
         bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        s.send(.Wake)
+        // Nothing was heard without the permission, so it is asked for again.
+        assert !s.warns() && watches() == 1
         bridge.Mac.FakeControl.emit(.ModifiersChanged { held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, time_ns: 0 })
         s.send(.Wake)
         assert claimed(0, false) == 128 && claimed(bridge.LEFT_COMMAND, true) == 128
         s.claimed_key(48, bridge.LEFT_COMMAND)
         s.claimed_key(105, 0)
+        // Held down, it comes again and is still one press.
+        let press = bridge.KeyPress { code: 105, text: "", held: bridge.Modifiers { bits: 0 }, repeat: true, time_ns: 0 }
+        bridge.Mac.FakeControl.emit(.KeyPressed { press })
         s.claimed_key(87, bridge.FN | bridge.LEFT_SHIFT)
         assert s.model.names.all.len() == 6
         assert s.model.names.all[3] == "command+tab, or left-command+tab for only that side"
         assert s.model.names.all[4] == "f13" && s.model.names.all[5] == "fn+shift+keypad-5, or fn+left-shift+keypad-5 for only that side"
-        // Another window gets its keys back.
+        // Another window gets its keys back, and so does everyone when this one closes.
         s.send(.Keyboard { on: false })
         assert claimed(bridge.LEFT_COMMAND, false) == 128
+        s.send(.Keyboard { on: true })
+        s.send(.Close)
+        assert claimed(bridge.LEFT_COMMAND, true) == 256 && claimed(bridge.LEFT_COMMAND, false) == 256
     }
 }

@@ -94,8 +94,9 @@ pub fn Names.on(mut n: Names, msg: NamesMsg, mut cmds: ui.Cmds<NamesMsg>) needs 
 priv fn Names.claim(mut n: Names) needs { bridge.Mac } {
     let wanted: Option<bridge.Modifiers> = if n.focused { .Some(n.held) } else { .None }
     if n.claimed == wanted { return }
-    if n.claimed is .Some(held) { claim_all(held, false) }
+    // The new ones first, so that no key gets away in between. The Mac layer has room for both.
     if wanted is .Some(held) { claim_all(held, true) }
+    if n.claimed is .Some(held) { claim_all(held, false) }
     n.claimed = wanted
 }
 
@@ -114,7 +115,11 @@ priv fn Names.hear(mut n: Names) needs { bridge.Mac } {
                 n.names.hold(press.held)
                 n.names.press(core.Key { code: press.code }, core.Mods { bits: press.held.bits }.either_side().without(core.FN))
             }
-            .PermissionChanged { granted } => n.allowed = granted
+            .PermissionChanged { granted } => {
+                // The watch couldn't start without it.
+                if granted { watch() }
+                n.allowed = granted
+            }
             _ => {}
         }
     }
@@ -123,6 +128,7 @@ priv fn Names.hear(mut n: Names) needs { bridge.Mac } {
 pub fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
     v.col("names", ui.Box.fill()) { mut v =>
         v.label("Press a key, a shortcut or a modifier. Quit the switcher first, or it takes its own.")
+        v.label("Close this window with the mouse.")
         if !n.allowed {
             v.label("The switcher doesn't have its permission yet. Until then, some don't show here:")
             v.label("shortcuts of macOS and of menus, and keys such as Fn and F13.")
@@ -144,11 +150,13 @@ pub fn Names.shell(_n: Names, mut sh: ui.app.Shell<NamesWin, NamesMsg>) needs { 
     sh.fd(bridge.Mac.wake_fd(), .Wake)
 }
 
+priv fn watch() needs { bridge.Mac } { let _ = bridge.Mac.send(.SetWatch { watch: .Modifiers, on: true }) }
+
 fn run_key_names() -> u8 needs { bridge.Mac, ui.WindowHost, std.sys.Stdio } {
     let runner = ui.app.Runner.open<NamesWin, NamesMsg>()
     defer runner.close()
     let model = Names {}
-    let _ = bridge.Mac.send(.SetWatch { watch: .Modifiers, on: true })
+    watch()
     let alive = true
     while alive && !model.closed {
         alive = runner.next(mut model,

@@ -159,6 +159,7 @@ test "a mistake is told with its line" {
     assert wrong("paused-in = \"Mail\"") == ["1: \"paused-in\" is a list, in square brackets"]
     assert wrong("paused-in = [\n  \"Mail\",\n  7,\n  \" \"\n]") == ["3: this has to be a text, in quotes", "4: this has to be an app's name or bundle ID"]
     assert wrong("search = 5") == ["1: \"search\" is a section, which starts with a line [search]"]
+    assert wrong("[switcher]\nname = \"a\"\n[gesture]\nswitcher = \"a\"") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("[switcher]\nname = \"a\"") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("switcher = \"x\"\n[search]\nshortcuts = [\"command+tab\"]") == ["1: a switcher starts with a line [[switcher]]"]
     assert wrong("switcher = [1]") == ["1: a switcher starts with a line [[switcher]]"]

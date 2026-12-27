@@ -37,7 +37,10 @@ pub fn Files.of(home: str) -> Files {
 /// the defaults.
 pub fn Files.look(mut f: Files) -> Option<core.Settings> needs { std.sys.Fs } {
     let now = version(f.settings)
-    if f.seen == .Some(now) { return .None }
+    if f.seen == .Some(now) {
+        f.gone = false
+        return .None
+    }
     // While an editor saves a file, it can be gone or empty for a moment. So that counts once it lasts.
     let empty = now == .Missing || now is .There { len, .. } && len == 0
     if empty && f.seen.is_some() && !f.gone {

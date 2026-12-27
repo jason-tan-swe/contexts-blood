@@ -35,6 +35,8 @@ priv struct Reader {
     mistakes: Vec<Mistake> = []
     /// The shortcuts that work everywhere, to find two that clash, and their lines. A default one has line 0.
     everywhere: Vec<(Shortcut, u32)> = []
+    /// The switchers can't be read, so nothing is said about their names.
+    no_switchers: bool = false
 }
 
 priv fn Reader.settings(mut r: Reader, move root: Node, mut s: Settings) {
@@ -57,6 +59,7 @@ priv fn Reader.settings(mut r: Reader, move root: Node, mut s: Settings) {
     if given is .Some(i) && root.items[i].kind != .List {
         r.wrong(root.items[i], "a switcher starts with a line [[switcher]]")
         let _ = root.take("switcher")
+        r.no_switchers = true
     } else if r.list(mut root, "switcher") is .Some(all) {
         s.switchers = []
         for t in all { r.switcher(t.clone(), mut s.switchers) }
@@ -200,7 +203,7 @@ priv fn Reader.gesture(mut r: Reader, move t: Node, mut s: Settings) {
     if t.take("switcher") is .Some(n) && r.a_text(n) is .Some(name) {
         match s.switchers.find_index({ x => x.name == name && !name.is_empty() }) {
             .Some(i) => g.switcher = i
-            .None => r.wrong(n, "there is no switcher named \"$name\"")
+            .None => if !r.no_switchers { r.wrong(n, "there is no switcher named \"$name\"") }
         }
     }
     s.gesture = g
