@@ -31,8 +31,11 @@ pub enum Msg {
     Wheel { rows: f32 }
     /// The panel has the keyboard now, or lost it.
     Keyboard { on: bool }
-    /// For the panel: what is in it has changed, so another part of it gets the keys. See `Model.panel_changed`.
+    /// For the panel: the search field came or went, so another part of it gets the keys. See
+    /// `Model.panel_changed`.
     Refocus
+    /// The same, once the panel is drawn with that part.
+    Focus
 }
 
 /// A list as it is drawn.
@@ -90,14 +93,15 @@ const PANEL: ui.Id = ui.key("panel")
 fn query_id() -> ui.Id { PANEL.child("query") }
 
 pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.Mac, Desk } {
-    let changed = m.changed
     m.take(msg)
     // Keys go to the part of the window that has the focus. A click takes it away from the search field.
-    if msg is .Keyboard { .. } || msg is .Down { .. } || msg is .Refocus || m.changed && !changed { cmds.focus(if m.shown.query.is_some() { query_id() } else { PANEL }) }
+    if msg is .Keyboard { .. } || msg is .Down { .. } || msg is .Focus { cmds.focus(if m.shown.query.is_some() { query_id() } else { PANEL }) }
+    // Only what is drawn can get the focus, and the UI package draws the panel before this comes back.
+    if msg is .Refocus { cmds.after(std.time.millis(0), .Focus) }
 }
 
 /// Whether the panel has to be sent `Msg.Refocus`. A window's focus only follows its own messages, and most
-/// shortcuts come to the keeper. Whoever runs the app asks this after every turn.
+/// shortcuts come to the keeper. Whoever runs the app asks for this after every turn.
 pub fn Model.panel_changed(mut m: Model) -> bool { std.mem.replace(mut m.changed, false) }
 
 priv fn Model.take(mut m: Model, msg: Msg) needs { bridge.Mac, Desk } {
@@ -127,7 +131,7 @@ priv fn Model.take(mut m: Model, msg: Msg) needs { bridge.Mac, Desk } {
             m.pressed = .None
         }
         .Side { display, hand } => m.on_hand(display, hand)
-        .Refocus => {}
+        .Refocus | .Focus => {}
         .Wheel { rows } => {
             m.wheel += rows
             let whole = m.wheel.trunc()
@@ -194,7 +198,10 @@ priv fn Model.follow(mut m: Model) {
         m.shown.query = .None
     }
     m.was_open = open
-    if m.shown.query.is_some() != searched { m.changed = true }
+    if m.shown.query.is_some() != searched {
+        m.changed = true
+        m.pointer = .None
+    }
     let room = m.shown.room
     let most = m.most_rows()
     m.shown.rows = rows(m.shown.list)

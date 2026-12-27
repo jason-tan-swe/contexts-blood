@@ -233,6 +233,22 @@ test "a shortcut turns an open list into a search, and a search into a list" {
     }
 }
 
+test "a pointer at rest selects nothing when the list turns into a search under it" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(no_jump())
+        s.command_tab()
+        s.point(.Panel, 100.0, HEAD + row(1))
+        s.press("command+s")
+        s.press("up")
+        assert s.panel()[1] == "> Inbox | Mail"
+        s.point(.Panel, 100.0, HEAD + row(2))
+        assert s.panel()[1] == "> Inbox | Mail"
+        s.point(.Panel, 100.0, HEAD + row(2) + 1.0)
+        assert s.panel()[3] == "> Shopping | Notes"
+    }
+}
+
 test "the pointer works below the field, and a click doesn't take the keyboard from it" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let ids = desk()
@@ -311,6 +327,12 @@ test "with a panel on every display, each shows the query" {
         assert s.on(copy) == s.panel() && s.on(copy)[0] == "Search"
         s.type_in("new")
         assert s.on(copy) == ["new", "> News | Safari"] && s.panel() == s.on(copy)
+        // On a lower display there is room for the field too.
+        s.press("escape")
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: bridge.Display { height: 400.0, ..SECOND_DISPLAY } })
+        let _ = open_windows(numbered(60))
+        s.command_space()
+        assert s.shown(copy) is .Some(w) && w.size().h <= 400.0 - 80.0 && w.size().h > 400.0 - 80.0 - ROW
     }
 }
 
