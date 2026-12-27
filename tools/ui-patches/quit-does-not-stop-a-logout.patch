@@ -1,0 +1,12 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -1947,6 +1947,9 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
+     // shell_mac.m pumps AppKit with nextEventMatchingMask: rather than [NSApp run], so returning
+     // NSTerminateLater would block inside AppKit's nested NSModalPanelRunLoopMode loop; returning
+     // NSTerminateCancel returns immediately so Blood receives EV_QUIT(UI_QUIT_APP).
++    // When the user logs out, restarts or shuts down, a cancel would stop that, so quit at once.
++    NSAppleEventDescriptor *event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
++    if ([event attributeDescriptorForKeyword:kAEQuitReason]) return NSTerminateNow;
+     uint32_t live = fan_out_quit_app();
+     return live > 0u ? NSTerminateCancel : NSTerminateNow;
+ }

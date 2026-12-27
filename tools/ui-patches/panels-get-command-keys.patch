@@ -1,0 +1,13 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -3275,8 +3275,9 @@ static uint64_t blood_ui_poll_impl(
+                         // A Cmd chord the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there
+                         // and nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
+                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
++                        // A panel gets them all, because its app has no menu bar on the screen.
+                         bool by_menu = false;
+-                        if ((mods & 1u) != 0) {
++                        if ((mods & 1u) != 0 && !dst->is_panel) {
+                             bool pass_close = dst->tabbed;
+                             bool is_key = (e.window == [NSApp keyWindow]);
+                             end_shell_borrow(dst);

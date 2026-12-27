@@ -1,5 +1,3 @@
-diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index b6a8fd3..7e0c1a0 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
 @@ -1236,7 +1236,8 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
