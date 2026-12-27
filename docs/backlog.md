@@ -15,6 +15,8 @@ Milestone 0 found things that version 1 needs and no task named. They belong to 
 - **N-01** lists the windows that Accessibility gives, because the screen's own list has extra ones.
 - **N-03** looks at what is in front after a raise and tries again if it is wrong. See [probe.md](probe.md).
 - **U-01** keeps one hidden window, without which the app would poll. See [architecture.md](architecture.md).
+- **B-03**'s Macs no longer build every change. They cost too many minutes for a private repository, so they
+  are started by hand for the changes that need them.
 - **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard
   language" feature.
 

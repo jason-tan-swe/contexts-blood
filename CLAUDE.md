@@ -11,9 +11,10 @@ A window switcher for the Mac, written in Blood. For Jason only.
 
 - `tools/install-blood.sh` installs the pinned compiler. `tools/check.sh` runs everything that needs no Mac.
 - `blood guide list` shows the language guides. `blood test FILE -k TEXT` is the fast inner loop.
-- Work on a branch. CI doesn't run on `main`, which only moves to a commit that has passed.
+- Work on a branch. CI doesn't run on `main`, which only moves to a commit that has passed. A green
+  run after a push says nothing about the Macs, because it skips them.
 - A push is checked on Linux only. The repository is private, so hosted Macs use up Jason's GitHub minutes
   at about ten times the Linux rate. When a batch of changes touches what only a Mac can check, start them
-  once for all of it: `gh api -X POST repos/OWNER/REPO/actions/workflows/check.yml/dispatches -f ref=BRANCH`.
+  once for all of it: `gh api -X POST repos/{owner}/{repo}/actions/workflows/check.yml/dispatches -f ref=BRANCH`.
 - Don't edit `pkg/` or `mac/shim_types.h` by hand. Both are generated.
 - Copy no code from AltTab. It is under the GPL.

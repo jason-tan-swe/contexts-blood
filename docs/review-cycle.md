@@ -12,8 +12,8 @@ once at the end of a milestone.
 
 1. **Branch.** Work on a branch, never on `main`.
 2. **Build it with its tests.** Run `tools/check.sh` until it passes, then push, and CI runs it again. If the
-   piece changes something that only a Mac can check, start the hosted Macs too, which run
-   `tools/check-mac.sh`. `CLAUDE.md` says how.
+   piece changes `mac/`, `probe/`, `tools/check-mac.sh` or anything else that only a Mac can check, start the
+   hosted Macs too, which run `tools/check-mac.sh`. `CLAUDE.md` says how.
 3. **Check.** Start four checker agents at the same time, all at medium effort: one on Fable 5.2 and three
    on Opus 5.6. If one of those models can't be used, tell Jason. Don't replace it with another.
 4. **Fix.** Fix every major finding, and each minor one that is right and cheap. Write down why a finding
