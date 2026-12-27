@@ -20,8 +20,16 @@ priv fn push_folded(mut out: str, c: std.text.Char, keep_case: bool) {
         out.push_scalar(if keep_case { c } else { std.text.ascii_lower(c.to_u8()).to_u32() })
         return
     }
-    if c >= 0x300 && c <= 0x36F { return }
+    if c >= 0x300 && c <= 0x36F || is_invisible(c) { return }
+    if std.text.is_whitespace(c) {
+        out.push(" ")
+        return
+    }
     match c {
+        '‐' | '‑' | '‒' | '–' | '—' | '―' | '−' => out.push("-")
+        '‘' | '’' | '‚' | '‛' => out.push("'")
+        '“' | '”' | '„' | '«' | '»' => out.push("\"")
+        '…' => out.push("...")
         'æ' | 'Æ' | 'ǽ' | 'Ǽ' => out.push("ae")
         'œ' | 'Œ' => out.push("oe")
         'ß' | 'ẞ' => out.push("ss")
@@ -30,6 +38,11 @@ priv fn push_folded(mut out: str, c: std.text.Char, keep_case: bool) {
             .None => out.push_char(without_accent(std.text.fold_char(c)))
         }
     }
+}
+
+/// Marks that only steer how text is laid out. Some app names begin with one.
+priv fn is_invisible(c: u32) -> bool {
+    c == 0xAD || c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x2069 || c == 0xFEFF
 }
 
 /// The Greek and Cyrillic letters that also come as a letter and an accent. `c` is lower case.

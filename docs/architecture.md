@@ -141,12 +141,19 @@ once an input method has finished composing it, and draws `Engine.marks` as the 
   the letter anywhere.
 - **A word starts** after a space or a sign. TextEdit is one word, so E doesn't jump there. In the scores its E
   does count as a start.
+- **A fixed letter** puts its app first in the list as well, before any remembered choice.
+- **The app that the user is in** doesn't count for a jump, also when its window isn't listed or is minimized.
+- **With one app left**, the jump goes to its window that was used last, even if another was chosen for this query.
 - **A jump** happens only while typing, never while deleting, and isn't remembered as a choice. With "always best
   match" the usual pick is therefore what was last chosen after a space first, or with Fast Search.
 - **After a jump**, `HoldKeys` drops what is still being typed. It goes out before the window is raised.
+- **While the modifiers from opening are still down**, letters do nothing. The first one of a quick query would
+  otherwise be Command-Q or Command-W.
 - **Fast Search** is off until the settings name a key for it, because while that is held, no app gets letters or
-  digits, and macOS has shortcuts of its own with Fn. Letting go switches, so there is no jump.
-- **Search from a list** finds what that list shows, and Command can be let go to type.
+  digits, and macOS has shortcuts of its own with Fn. Letting go switches, so there is no jump. It takes what the
+  keys type in the current keyboard language, or on a US keyboard when the search has a language of its own.
+- **Search from a list** finds what that list shows, and Command can be let go to type. In the list of one app
+  nothing jumps, because its windows are looked for by title.
 
 ## Staying idle
 

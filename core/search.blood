@@ -42,6 +42,8 @@ priv struct SearchApp {
     end: u64
     /// The letters and digits that its words start with, a bit each. The last bit is for all other letters.
     letters: u64
+    /// Where the first letters of its words are in `Search.initials`.
+    initials: (u64, u64)
     /// Whether one of its words starts like the query.
     hit: bool = false
 }
@@ -55,6 +57,8 @@ priv struct SearchItem {
     start: u64
     name_end: u64
     end: u64
+    /// The same for the first letters of the words in all of that.
+    initials: (u64, u64)
     /// The user is in it.
     current: bool
 }
@@ -70,6 +74,8 @@ priv struct Found {
 pub struct Search {
     /// Names and titles without accents. Capitals stay, because they show where words start.
     priv text: str = ""
+    /// The first letters of all words, in lower case. Capitals inside a word count, as in TextEdit.
+    priv initials: Vec<u8> = []
     priv apps: Vec<SearchApp> = []
     /// The last used first, but the one that the user is in comes last.
     priv items: Vec<SearchItem> = []
@@ -85,6 +91,8 @@ pub struct Search {
     priv no_jump: bool = false
     /// The best first.
     priv found: Vec<Found> = []
+    /// The query is a fixed letter whose app is running, and that comes first.
+    priv is_fixed: bool = false
 
     priv matcher: fuzzy.Matcher
     /// How well each word fits each app's name, `NO_FIT` for not at all.
@@ -100,18 +108,21 @@ priv const NAME_BONUS: i64 = 8
 priv const TYPO_FROM: u64 = 4
 /// More of a title than this isn't searched, so that one page with an endless title doesn't slow down the rest.
 priv const MAX_TITLE: u64 = 256
+/// The package is several times faster on texts up to this long, so a word is looked for in this much first.
+priv const QUICK: u64 = 128
 
 pub fn Search.new() -> Search { Search { matcher: fuzzy.Matcher.new(.Insensitive) } }
 
-/// Reads what `list` holds.
-pub fn Search.fill(mut s: Search, world: World, list: List, fixed: Vec<FixedLetter>) {
+/// Reads what `list` holds. `app` is the one that the user is in, also when the list leaves out its window.
+pub fn Search.fill(mut s: Search, world: World, list: List, app: Option<bridge.AppId>, fixed: Vec<FixedLetter>) {
     s.text.clear()
+    s.initials.clear()
     s.apps.clear()
     s.items.clear()
     s.found.clear()
-    s.here = .None
     for i in 0..list.items.len() { if list.current != .Some(i) { s.add(world, list.items[i], false) } }
     if list.current is .Some(i) { s.add(world, list.items[i], true) }
+    s.here = s.apps.find_index { a => app == .Some(a.id) }
     s.fixed.clear()
     for f in fixed {
         let to: Option<u64> = .None
@@ -131,7 +142,7 @@ priv fn Search.add(mut s: Search, world: World, item: Item, current: bool) {
     let app = match known {
         .Some(i) => i
         .None => {
-            s.apps.push(SearchApp { id: item.app, start, end: name_end, letters: first_letters(s.text[start..name_end]) })
+            s.apps.push(SearchApp { id: item.app, start, end: name_end, letters: first_letters(s.text[start..name_end]), initials: s.add_initials(start, name_end) })
             s.apps.len() - 1
         }
     }
@@ -142,18 +153,20 @@ priv fn Search.add(mut s: Search, world: World, item: Item, current: bool) {
             if s.text.len() - name_end > MAX_TITLE { break }
         }
     }
-    if current { s.here = .Some(app) }
-    s.items.push(SearchItem { item, app, start, name_end, end: s.text.len(), current })
+    let end = s.text.len()
+    let initials = s.add_initials(start, end)
+    s.items.push(SearchItem { item, app, start, name_end, end, initials, current })
 }
 
 /// Finds what fits `typed`, which is all that the user has typed so far.
 pub fn Search.ask(mut s: Search, typed: str, one_typo: bool) {
     s.read(typed)
     s.found.clear()
+    s.is_fixed = false
     if s.query.is_empty() {
         // The list as it is: the one that the user is in first.
         let n = s.items.len()
-        if s.here.is_some() && n > 0 { s.found.push(Found { at: n - 1, fit: .Loose, score: 0 }) }
+        if n > 0 && s.items[n - 1].current { s.found.push(Found { at: n - 1, fit: .Loose, score: 0 }) }
         for at in 0..n - s.found.len() { s.found.push(Found { at, fit: .Loose, score: 0 }) }
         return
     }
@@ -175,11 +188,26 @@ pub fn Search.ask(mut s: Search, typed: str, one_typo: bool) {
         if a.score != b.score { return b.score.cmp(a.score) }
         a.at.cmp(b.at)
     }
+    if s.no_jump { return }
+    for f in s.fixed {
+        if f.0 != s.query || s.is_fixed { continue }
+        let .Some(at) = f.1 else { continue }
+        s.is_fixed = true
+        let known = s.found.find_index { x => x.at == at }
+        if known is .None { s.found.push(Found { at, fit: .Loose, score: 0 }) }
+        s.bring_to_front(known.unwrap_or(s.found.len() - 1))
+    }
+}
+
+priv fn Search.bring_to_front(mut s: Search, n: u64) {
+    let found = s.found[n]
+    for k in 0..n { s.found[n - k] = s.found[n - k - 1] }
+    s.found[0] = found
 }
 
 /// Puts what the user chose for this query first, if it still fits. Queries longer than `up_to` have no pick.
 pub fn Search.prefer(mut s: Search, world: World, picks: Picks, up_to: u32) {
-    if s.query.is_empty() || letters_in(s.query) > up_to.to_u64() { return }
+    if s.is_fixed || s.query.is_empty() || letters_in(s.query) > up_to.to_u64() { return }
     let known = picks.all.find_index { p => p.query == s.query }
     let .Some(pick) = known else { return }
     let first: Option<u64> = .None
@@ -196,23 +224,17 @@ pub fn Search.prefer(mut s: Search, world: World, picks: Picks, up_to: u32) {
             first = .Some(n)
         }
     }
-    let .Some(n) = first else { return }
-    let found = s.found[n]
-    for k in 0..n { s.found[n - k] = s.found[n - k - 1] }
-    s.found[0] = found
+    if first is .Some(n) { s.bring_to_front(n) }
 }
 
 /// Where the query goes at once, without Enter.
 pub fn Search.jump(s: Search, how: Jump) -> Option<Target> {
     if s.no_jump || s.query.is_empty() { return .None }
-    let fixed = false
-    for f in s.fixed {
-        if f.0 != s.query { continue }
-        if f.1 is .Some(at) { return .Some(s.items[at].item.target) }
-        fixed = true
-    }
+    if s.is_fixed { return .Some(s.items[s.found[0].at].item.target) }
     // The app of a fixed letter isn't running. Then the letter goes nowhere by itself.
-    if fixed || how == .Never { return .None }
+    let stays = false
+    for f in s.fixed { if f.0 == s.query { stays = true } }
+    if stays || how == .Never { return .None }
     let count = std.num.max(s.count_starts(false), std.num.min(s.count_starts(true), 1))
     if count == 0 || count > 1 && how == .WhenUnique { return .None }
     let to: Option<u64> = .None
@@ -311,7 +333,7 @@ priv fn Search.score_names(mut s: Search) {
     let query: [u8] = s.query
     let text: [u8] = s.text
     for a in s.apps {
-        for w in s.words { s.in_name.push(fit_word(mut s.matcher, query[w.0..w.1], text[a.start..a.end])) }
+        for w in s.words { s.in_name.push(fit_word(mut s.matcher, query[w.0..w.1], text[a.start..a.end], s.initials[a.initials.0..a.initials.1])) }
     }
 }
 
@@ -323,7 +345,7 @@ priv fn Search.score(mut s: Search, i: SearchItem, one_typo: bool) -> Option<(Fi
         let w = s.words[n]
         let name = s.in_name[i.app * s.words.len() + n]
         let all = if i.end > i.name_end {
-            fit_word(mut s.matcher, s.query[w.0..w.1], s.text[i.start..i.end])
+            fit_word(mut s.matcher, s.query[w.0..w.1], s.text[i.start..i.end], s.initials[i.initials.0..i.initials.1])
         } else { NO_FIT }
         let best = std.num.max(if name == NO_FIT { NO_FIT } else { name + NAME_BONUS }, all)
         if best != NO_FIT {
@@ -332,31 +354,52 @@ priv fn Search.score(mut s: Search, i: SearchItem, one_typo: bool) -> Option<(Fi
         }
         if !one_typo || fit == .Typo || !s.leave_one_out(i, w) { return .None }
         fit = .Typo
-        total += fit_word(mut s.matcher, s.shorter, s.text[i.start..i.end])
+        let without = fit_word(mut s.matcher, s.shorter, s.text[i.start..i.end], s.initials[i.initials.0..i.initials.1])
+        if without == NO_FIT { return .None }
+        total += without
     }
     .Some((fit, total))
 }
 
 /// How well a word of the query fits, or `NO_FIT`.
-priv fn fit_word(mut matcher: fuzzy.Matcher, word: [u8], text: [u8]) -> i64 {
-    let score = matcher.score_only_folded(word, text, .Fold) ?? NO_FIT
-    if score == NO_FIT || word.len() < 2 || !is_acronym(word, text) { return score }
+priv fn fit_word(mut matcher: fuzzy.Matcher, word: [u8], text: [u8], initials: [u8]) -> i64 {
+    let score = matcher.score_only_folded(word, first_part(text), .Fold) ?? NO_FIT
+    if score == NO_FIT && text.len() > QUICK { score = matcher.score_only_folded(word, text, .Fold) ?? NO_FIT }
     // The package prefers letters in a row, wherever they are. Those are worth 28 each, less 12 inside a word and
     // less 4 at the start of one. An acronym goes between the two.
-    std.num.max(score, word.len().to_i64() * 28 - 8)
+    let acronym = word.len().to_i64() * 28 - 8
+    if score == NO_FIT || score >= acronym || word.len() < 2 { return score }
+    let k: u64 = 0
+    for b in initials { if k < word.len() && b == word[k] { k += 1 } }
+    if k == word.len() { acronym } else { score }
 }
 
-/// Whether the letters of `word` start words in `text`, in this order. Capitals count as starts, as in TextEdit.
-priv fn is_acronym(word: [u8], text: [u8]) -> bool {
-    let k: u64 = 0
-    for i in 0..text.len() {
-        if std.text.ascii_lower(text[i]) != word[k] || !in_word(text[i]) { continue }
-        let inside = i > 0 && in_word(text[i - 1]) && !(std.text.is_ascii_upper(text[i]) && !std.text.is_ascii_upper(text[i - 1]))
-        if inside || text[i] >= 128 { continue }
-        k += 1
-        if k == word.len() { return true }
+/// As much as `QUICK` allows, without cutting a character in two.
+priv fn first_part(text: [u8]) -> [u8] from { text } {
+    if text.len() <= QUICK { return text }
+    let end = QUICK
+    while text[end] & 0xC0 == 0x80 { end -= 1 }
+    text[..end]
+}
+
+/// Adds where `word` is in `text`, the way `fit_word` scored it.
+priv fn find_word(mut matcher: fuzzy.Matcher, word: [u8], text: [u8], mut hits: Vec<u64>) {
+    if matcher.match_indices_folded_into(word, first_part(text), .Fold, mut hits) is .None {
+        let _ = matcher.match_indices_folded_into(word, text, .Fold, mut hits)
     }
-    false
+}
+
+/// Adds the first letters of the words in this part of `text`, and says where they went.
+priv fn Search.add_initials(mut s: Search, start: u64, end: u64) -> (u64, u64) {
+    let from = s.initials.len()
+    let text: [u8] = s.text[start..end]
+    for i in 0..text.len() {
+        // Only the letters and digits of ASCII, which is what acronyms are typed with.
+        if !std.text.is_ascii_alnum(text[i]) { continue }
+        if i > 0 && in_word(text[i - 1]) && !(std.text.is_ascii_upper(text[i]) && !std.text.is_ascii_upper(text[i - 1])) { continue }
+        s.initials.push(std.text.ascii_lower(text[i]))
+    }
+    (from, s.initials.len())
 }
 
 /// Puts the word into `shorter` without the one character that keeps it from fitting. That covers a wrong
@@ -405,14 +448,15 @@ priv fn Search.word_hits(mut s: Search, i: SearchItem, n: u64, mut hits: Vec<u64
     let word: [u8] = s.query[w.0..w.1]
     let all: [u8] = s.text[i.start..i.end]
     let name = all[..i.name_end - i.start]
-    let in_name = fit_word(mut s.matcher, word, name)
-    let in_all = fit_word(mut s.matcher, word, all)
+    let app = s.apps[i.app].initials
+    let in_name = fit_word(mut s.matcher, word, name, s.initials[app.0..app.1])
+    let in_all = fit_word(mut s.matcher, word, all, s.initials[i.initials.0..i.initials.1])
     if in_name != NO_FIT && in_name + NAME_BONUS >= in_all {
-        let _ = s.matcher.match_indices_folded_into(word, name, .Fold, mut hits)
+        find_word(mut s.matcher, word, name, mut hits)
     } else if in_all != NO_FIT {
-        let _ = s.matcher.match_indices_folded_into(word, all, .Fold, mut hits)
+        find_word(mut s.matcher, word, all, mut hits)
     } else if s.leave_one_out(i, w) {
-        let _ = s.matcher.match_indices_folded_into(s.shorter, s.text[i.start..i.end], .Fold, mut hits)
+        find_word(mut s.matcher, s.shorter, s.text[i.start..i.end], mut hits)
     }
 }
 

@@ -12,6 +12,9 @@ pub struct Pick {
     priv window: Option<bridge.WindowId> = .None
 }
 
+/// A pick from an earlier run.
+pub fn Pick.saved(move query: str, move app: str, move title: str) -> Pick { Pick { query, app, title } }
+
 pub struct Picks {
     /// The latest is the last.
     pub all: Vec<Pick> = []

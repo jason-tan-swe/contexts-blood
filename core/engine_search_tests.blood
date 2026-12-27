@@ -140,8 +140,12 @@ test "deleting never switches, however few are left" {
         // The same text again isn't typing either.
         d.type_in("n")
         assert d.engine.panel.open
-        // One letter in place of another is.
-        d.type_in("z")
+        // Nor is a space after it.
+        d.type_in("n ")
+        assert d.engine.panel.open
+        // One letter in place of other text is.
+        d.type_in("zzz")
+        assert d.engine.panel.open
         d.type_in("n")
         assert raised() == [3]
     }
@@ -183,6 +187,161 @@ test "in the search, letters are text, and window actions need Command" {
     }
 }
 
+test "Command that is still down from opening turns no letter into a window action" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        for how in 0..4u32 {
+            d.holds(CMD)
+            if how == 2 {
+                d.hotkey("command+tab")
+                d.press("command+s")
+            } else {
+                d.hotkey("command+space")
+            }
+            for key in ["command+q", "command+w", "command+m", "command+h"] { d.press(key) }
+            d.wake()
+            assert d.engine.world.windows.len() == 4 && d.engine.world.apps.len() == 2
+            // The arrows work, and so do window actions once it was up, however the engine learns that.
+            let selected = d.engine.panel.selected
+            d.press("command+down")
+            assert d.engine.panel.selected == selected + 1
+            if how == 0 { d.type_in("i") } else if how == 3 { d.press("up") } else { d.holds(0) }
+            d.press("command+m")
+            d.wake()
+            let minimized: u32 = 0
+            for c in bridge.Mac.FakeControl.sent() { if c is .MinimizeWindow { .. } { minimized += 1 } }
+            assert minimized == how + 1
+            d.press("escape")
+            d.holds(0)
+            for number in 1..=4u32 { bridge.Mac.FakeControl.focus_window(window_id(number)) }
+            d.wake()
+        }
+        assert raised() == []
+    }
+}
+
+test "Enter counts at once, also while Command is still down" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+space")
+        d.press("command+enter")
+        assert raised() == [3]
+    }
+}
+
+test "opening the search catches up on lost events, and ends a gesture that was waiting" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        assert scrolling() == [true]
+        d.search()
+        assert scrolling() == [true, false]
+        d.press("escape")
+        let before = scans()
+        bridge.Mac.FakeControl.fail_next(.TimedOut)
+        bridge.Mac.FakeControl.emit(.Woke)
+        d.wake()
+        assert scans() == before + 1
+        d.search()
+        assert scans() == before + 2
+    }
+}
+
+test "a search shortcut that is held down opens it once, also when it is a claimed one" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s => s.shortcuts = [chord("right-command+space"), chord("control+space")] }))
+        d.holds(bridge.RIGHT_COMMAND)
+        d.claimed("space", " ", bridge.RIGHT_COMMAND)
+        assert d.engine.panel.searching
+        let press = bridge.KeyPress { code: 49, text: " ", held: held(bridge.RIGHT_COMMAND), repeat: true, time_ns: 0 }
+        bridge.Mac.FakeControl.emit(.KeyPressed { press })
+        d.wake()
+        assert d.engine.panel.open
+        d.press("escape")
+        // The keys work while Control is still down, too.
+        d.hotkey("control+space")
+        let selected = d.engine.panel.selected
+        d.press("control+down")
+        assert d.engine.panel.selected == selected + 1
+    }
+}
+
+test "Command-W on a result goes on with the one after it" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s => s.jump = .Never }))
+        d.search()
+        d.press("down")
+        assert d.selected() == window(DRAFT) && d.engine.panel.selected == 2
+        d.press("command+w")
+        d.wake()
+        assert d.selected() == window(IDEAS)
+        d.press("command+w")
+        d.wake()
+        assert d.selected() == window(LIST)
+    }
+}
+
+test "only the search waits for nothing, because the user types into it" {
+    provide { bridge.Mac.Fake() } {
+        let s = with_search({ mut s => s.fast = [FN] })
+        s.show_after_ms = 100
+        let d = Desk.open(move s)
+        d.search()
+        assert d.engine.panel.visible
+        d.press("escape")
+        d.holds(bridge.FN)
+        d.claimed("m", "m", bridge.FN)
+        assert d.engine.panel.open && !d.engine.panel.visible
+        d.wait(100 * MS)
+        assert d.engine.panel.visible
+    }
+}
+
+test "the app in front doesn't count for a letter when its windows are all minimized" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        let _ = bridge.Mac.FakeControl.open_window(bridge.Mac.FakeControl.open_app("Mango"), "x")
+        for id in [DRAFT, INBOX] { bridge.Mac.FakeControl.focus_window(id) }
+        d.wake()
+        // Command-M leaves the app in front.
+        for number in [2u32, 4] {
+            let window = bridge.Window { id: window_id(number), app: d.mail, title: "x", minimized: true }
+            bridge.Mac.FakeControl.emit(.WindowUpdated { window })
+        }
+        d.wake()
+        assert d.current() == .Some(Target.App { id: d.mail })
+        d.search()
+        d.type_in("m")
+        assert raised() == [5]
+    }
+}
+
+test "a switch from the list teaches the search nothing" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s => s.jump = .Never }))
+        d.search()
+        d.type_in("n")
+        d.press("escape")
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert raised() == [3] && d.engine.picks.all.is_empty()
+    }
+}
+
+test "a list key with Control works while searching" {
+    provide { bridge.Mac.Fake() } {
+        let s = with_search({ mut s => s.jump = .Never })
+        s.list_keys.next.push(chord("control+n"))
+        let d = Desk.open(move s)
+        d.search()
+        let selected = d.engine.panel.selected
+        d.press("control+n")
+        assert d.engine.panel.selected == selected + 1
+    }
+}
+
 test "the shortcut closes the search again, and so do Escape and a click elsewhere" {
     provide { bridge.Mac.Fake() } {
         let d = Desk.open(Settings.default())
@@ -221,6 +380,10 @@ test "Command-S in the list turns it into search, with what it lists" {
         assert shown(d.engine.panel.list) == [4, 2]
         d.type_in("notes")
         assert d.engine.panel.list.items.is_empty()
+        // Mail is the only app there, and going to its next window at the first letter would end the search.
+        d.type_in("")
+        d.type_in("m")
+        assert d.engine.panel.open
         d.type_in("")
         let _ = bridge.Mac.FakeControl.open_window(d.mail, "Outbox")
         let _ = bridge.Mac.FakeControl.open_window(d.notes, "More")
@@ -333,7 +496,7 @@ test "search can always type with one input source, and gives the old one back h
         d.search()
         d.engine.use_settings(move s)
         assert typing()[7..] == ["source com.apple.keylayout.ABC", "source "]
-        // Fast Search gets its letters by the place of the key, so it doesn't need that.
+        // Fast Search takes the letters from the keys and leaves the input source alone.
         d.holds(bridge.FN)
         d.claimed("n", "n", bridge.FN)
         assert d.engine.panel.open && typing().len() == 9
@@ -380,6 +543,55 @@ test "Fast Search can move the selection, be cancelled, and find nothing" {
         assert d.engine.panel.open && d.engine.panel.list.items.is_empty()
         d.holds(0)
         assert !d.engine.panel.open && raised() == []
+    }
+}
+
+test "the list keys work while any Fast Search modifier is held" {
+    for held in [OPTION, CONTROL, COMMAND, Mods { bits: bridge.RIGHT_OPTION }] {
+        provide { bridge.Mac.Fake() } {
+            let d = Desk.open(with_search({ mut s => { s.fast = [held]; s.shortcuts = [] } }))
+            let bits = held.states()[0].bits
+            d.holds(bits)
+            d.claimed("n", "n", bits)
+            assert d.selected() == window(LIST)
+            let mods = Mods { bits }
+            for key in ["down", "up", "tab"] { d.engine.step(.Press { key: chord(key).key, mods, repeat: false }, d.now) }
+            assert d.selected() == window(IDEAS)
+            d.engine.step(.Press { key: chord("escape").key, mods, repeat: false }, d.now)
+            assert !d.engine.panel.open
+            d.holds(0)
+            assert raised() == []
+        }
+    }
+}
+
+test "a fixed letter is also what Fast Search finds first" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s =>
+            s.fast = [FN]
+            s.fixed_letters = [always("x", "Notes")]
+        }))
+        d.holds(bridge.FN)
+        d.claimed("x", "x", bridge.FN)
+        assert d.engine.panel.open && d.selected() == window(LIST)
+        d.holds(0)
+        assert raised() == [3]
+    }
+}
+
+test "with a keyboard language for searching, Fast Search reads the keys as on a US keyboard" {
+    provide { bridge.Mac.Fake() } {
+        for source in ["", "com.apple.keylayout.ABC"] {
+            let d = Desk.open(with_search({ mut s =>
+                s.fast = [FN]
+                s.input_source = source.clone()
+            }))
+            d.holds(bridge.FN)
+            // The key N on a Russian layout.
+            d.claimed("n", "т", bridge.FN)
+            assert d.engine.panel.query == (if source.is_empty() { "т" } else { "n" })
+            d.press("escape")
+        }
     }
 }
 
