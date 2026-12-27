@@ -1,0 +1,228 @@
+/// Keys and shortcuts, and how the settings file spells them: `command+tab`, `left-option+f13`, `fn`.
+namespace core
+
+/// A key by its place on the keyboard, numbered as macOS does. Its name is what it types on a US keyboard.
+@derive(Copy, Eq, Hash, Show)
+pub struct Key { pub code: u32 }
+
+priv struct NamedKey {
+    name: str
+    code: u32
+    /// What the key types on a US keyboard, without and with Shift. Empty for keys that type nothing.
+    plain: str = ""
+    shifted: str = ""
+}
+
+priv const NAMED: [NamedKey; 63] = [
+    NamedKey { name: "tab", code: 48 }, NamedKey { name: "space", code: 49 }, NamedKey { name: "enter", code: 36 },
+    NamedKey { name: "escape", code: 53 }, NamedKey { name: "backspace", code: 51 }, NamedKey { name: "forward-delete", code: 117 },
+    NamedKey { name: "left", code: 123 }, NamedKey { name: "right", code: 124 }, NamedKey { name: "down", code: 125 },
+    NamedKey { name: "up", code: 126 }, NamedKey { name: "home", code: 115 }, NamedKey { name: "end", code: 119 },
+    NamedKey { name: "page-up", code: 116 }, NamedKey { name: "page-down", code: 121 }, NamedKey { name: "help", code: 114 },
+    NamedKey { name: "backquote", code: 50, plain: "`", shifted: "~" }, NamedKey { name: "minus", code: 27, plain: "-", shifted: "_" },
+    NamedKey { name: "equal", code: 24, plain: "=", shifted: "+" }, NamedKey { name: "left-bracket", code: 33, plain: "[", shifted: "{" },
+    NamedKey { name: "right-bracket", code: 30, plain: "]", shifted: "}" }, NamedKey { name: "backslash", code: 42, plain: "\\", shifted: "|" },
+    NamedKey { name: "semicolon", code: 41, plain: ";", shifted: ":" }, NamedKey { name: "quote", code: 39, plain: "'", shifted: "\"" },
+    NamedKey { name: "comma", code: 43, plain: ",", shifted: "<" }, NamedKey { name: "period", code: 47, plain: ".", shifted: ">" },
+    NamedKey { name: "slash", code: 44, plain: "/", shifted: "?" }, NamedKey { name: "section", code: 10, plain: "§", shifted: "±" },
+    NamedKey { name: "f1", code: 122 }, NamedKey { name: "f2", code: 120 }, NamedKey { name: "f3", code: 99 },
+    NamedKey { name: "f4", code: 118 }, NamedKey { name: "f5", code: 96 }, NamedKey { name: "f6", code: 97 },
+    NamedKey { name: "f7", code: 98 }, NamedKey { name: "f8", code: 100 }, NamedKey { name: "f9", code: 101 },
+    NamedKey { name: "f10", code: 109 }, NamedKey { name: "f11", code: 103 }, NamedKey { name: "f12", code: 111 },
+    NamedKey { name: "f13", code: 105 }, NamedKey { name: "f14", code: 107 }, NamedKey { name: "f15", code: 113 },
+    NamedKey { name: "f16", code: 106 }, NamedKey { name: "f17", code: 64 }, NamedKey { name: "f18", code: 79 },
+    NamedKey { name: "f19", code: 80 }, NamedKey { name: "f20", code: 90 },
+    NamedKey { name: "keypad-0", code: 82 }, NamedKey { name: "keypad-1", code: 83 }, NamedKey { name: "keypad-2", code: 84 },
+    NamedKey { name: "keypad-3", code: 85 }, NamedKey { name: "keypad-4", code: 86 }, NamedKey { name: "keypad-5", code: 87 },
+    NamedKey { name: "keypad-6", code: 88 }, NamedKey { name: "keypad-7", code: 89 }, NamedKey { name: "keypad-8", code: 91 },
+    NamedKey { name: "keypad-9", code: 92 }, NamedKey { name: "keypad-enter", code: 76 }, NamedKey { name: "keypad-plus", code: 69 },
+    NamedKey { name: "keypad-minus", code: 78 }, NamedKey { name: "keypad-times", code: 67 }, NamedKey { name: "keypad-divide", code: 75 },
+    NamedKey { name: "keypad-period", code: 65 },
+]
+
+/// The key codes of A to Z, then of 0 to 9.
+priv const LETTERS: [u32; 26] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
+priv const DIGITS: [u32; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+/// What the digits type with Shift, from 0.
+priv const DIGITS_SHIFTED: str = ")!@#$%^&*("
+
+/// The key with this name, or `.None`. Any key without a name goes by its number, as in `key-93`.
+pub fn Key.named(name: str) -> Option<Key> {
+    if name.len() == 1 {
+        let b = name.byte(0)
+        if b >= 'a' && b <= 'z' { return .Some(Key { code: LETTERS[b.to_u64() - 'a'] }) }
+        if b >= '0' && b <= '9' { return .Some(Key { code: DIGITS[b.to_u64() - '0'] }) }
+    }
+    for k in NAMED { if k.name == name || !k.plain.is_empty() && k.plain == name { return .Some(Key { code: k.code }) } }
+    if name.starts_with("key-") {
+        let n = std.num.parse_u64(name[4..]) ?? 65535
+        if n < 128 { return .Some(Key { code: n.to_u32() }) }
+    }
+    .None
+}
+
+pub fn Key.name(k: Key) -> str {
+    for i in 0..26u64 { if LETTERS[i] == k.code { return std.text.from_scalar(('a' + i).to_u32()) } }
+    for i in 0..10u64 { if DIGITS[i] == k.code { return std.text.from_scalar(('0' + i).to_u32()) } }
+    for n in NAMED { if n.code == k.code { return n.name.clone() } }
+    "key-${k.code}"
+}
+
+/// The key that types `c` on a US keyboard, with Shift or without. So a binding like `j` works by letter in
+/// the panel, whatever the keyboard language is.
+pub fn Key.typing(c: u32) -> Option<Key> {
+    let lower = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+    if lower >= 'a' && lower <= 'z' { return .Some(Key { code: LETTERS[(lower - 'a').to_u64()] }) }
+    if c >= '0' && c <= '9' { return .Some(Key { code: DIGITS[(c - '0').to_u64()] }) }
+    if c == ' ' { return .Some(Key { code: 49 }) }
+    if c > 127 && c != '§' && c != '±' { return .None }
+    let text = std.text.from_scalar(c)
+    for i in 0..10u64 { if DIGITS_SHIFTED.byte(i).to_u32() == c { return .Some(Key { code: DIGITS[i] }) } }
+    for k in NAMED { if k.plain == text || k.shifted == text { return .Some(Key { code: k.code }) } }
+    .None
+}
+
+/// Which modifier keys a shortcut needs, with the bits of `bridge.Modifiers`. Both bits of a pair mean that
+/// either side will do.
+@derive(Copy, Eq, Hash, Show)
+pub struct Mods { pub bits: u32 = 0 }
+
+pub const COMMAND: Mods = Mods { bits: bridge.LEFT_COMMAND | bridge.RIGHT_COMMAND }
+pub const OPTION: Mods = Mods { bits: bridge.LEFT_OPTION | bridge.RIGHT_OPTION }
+pub const CONTROL: Mods = Mods { bits: bridge.LEFT_CONTROL | bridge.RIGHT_CONTROL }
+pub const SHIFT: Mods = Mods { bits: bridge.LEFT_SHIFT | bridge.RIGHT_SHIFT }
+pub const FN: Mods = Mods { bits: bridge.FN }
+
+/// In the order in which macOS writes them.
+priv const PAIRS: [(str, Mods); 5] = [("fn", FN), ("control", CONTROL), ("option", OPTION), ("shift", SHIFT), ("command", COMMAND)]
+
+priv const LEFTS: u32 = bridge.LEFT_COMMAND | bridge.LEFT_OPTION | bridge.LEFT_CONTROL | bridge.LEFT_SHIFT
+
+pub fn Mods.is_empty(m: Mods) -> bool { m.bits == 0 }
+pub fn Mods.with(m: Mods, more: Mods) -> Mods { Mods { bits: m.bits | more.bits } }
+pub fn Mods.without(m: Mods, less: Mods) -> Mods { Mods { bits: m.bits & ~less.bits } }
+
+/// Whether exactly these are held.
+pub fn Mods.matches(m: Mods, held: bridge.Modifiers) -> bool {
+    for p in PAIRS {
+        let want = m.bits & p.1.bits
+        let have = held.bits & p.1.bits
+        if want == p.1.bits && have != 0 { continue }
+        if want != have { return false }
+    }
+    true
+}
+
+/// Whether each of these is held, whatever else is.
+pub fn Mods.held_in(m: Mods, held: bridge.Modifiers) -> bool {
+    for p in PAIRS { if m.bits & p.1.bits != 0 && m.bits & held.bits & p.1.bits == 0 { return false } }
+    true
+}
+
+/// Whether some state of the keyboard matches both.
+pub fn Mods.overlaps(a: Mods, b: Mods) -> bool {
+    for p in PAIRS {
+        let x = a.bits & p.1.bits
+        let y = b.bits & p.1.bits
+        if x != y && x & y == 0 { return false }
+    }
+    true
+}
+
+/// Whether it tells left from right.
+pub fn Mods.is_sided(m: Mods) -> bool {
+    for p in PAIRS { if m.bits & p.1.bits != 0 && m.bits & p.1.bits != p.1.bits { return true } }
+    false
+}
+
+/// The same modifiers on either side.
+pub fn Mods.either_side(m: Mods) -> Mods {
+    let out = Mods {}
+    for p in PAIRS { if m.bits & p.1.bits != 0 { out = out.with(p.1) } }
+    out
+}
+
+/// Every state of the keyboard that it matches.
+pub fn Mods.states(m: Mods) -> Vec<bridge.Modifiers> {
+    let out: Vec<bridge.Modifiers> = [bridge.Modifiers { bits: 0 }]
+    for p in PAIRS {
+        let want = m.bits & p.1.bits
+        if want == 0 { continue }
+        let left = want & (LEFTS | bridge.FN)
+        let options: Vec<u32> = if want == p.1.bits && p.0 != "fn" { [left, want & ~left, want] } else { [want] }
+        let more: Vec<bridge.Modifiers> = []
+        for held in out { for o in options { more.push(bridge.Modifiers { bits: held.bits | o }) } }
+        out = more
+    }
+    out
+}
+
+/// The modifier that `word` names, or `.None`.
+priv fn modifier(word: str) -> Option<Mods> {
+    let name: str = match word { "cmd" => "command", "opt" | "alt" => "option", "ctrl" => "control", _ => word.clone() }
+    for side in ["", "left-", "right-"] {
+        if !name.starts_with(side) { continue }
+        let bare = match name[side.len()..] { "cmd" => "command", "opt" | "alt" => "option", "ctrl" => "control", other => other.clone() }
+        for p in PAIRS {
+            if p.0 != bare { continue }
+            if side == "" { return .Some(p.1) }
+            if bare == "fn" { return .None }
+            return .Some(Mods { bits: if side == "left-" { p.1.bits & LEFTS } else { p.1.bits & ~LEFTS } })
+        }
+    }
+    .None
+}
+
+/// The words of a shortcut. The plus key itself is `shift+equal`.
+priv fn words(text: str) -> Vec<str> { [std.text.ascii_lower_str(w.trim()) for w in text.split("+")] }
+
+/// Why a shortcut can't be read, in words for the settings file's author.
+@derive(Eq, Show)
+pub struct BadShortcut { pub reason: str }
+
+/// Reads modifiers alone, like `fn` or `left-command`.
+pub fn Mods.parse(text: str) -> Mods fails { BadShortcut } {
+    let out = Mods {}
+    for w in words(text) {
+        let .Some(m) = modifier(w) else { fail BadShortcut { reason: "\"$w\" is not a modifier key" } }
+        if out.bits & m.bits != 0 { fail BadShortcut { reason: "\"$w\" is there twice" } }
+        out = out.with(m)
+    }
+    out
+}
+
+pub fn Mods.text(m: Mods) -> str {
+    let out = ""
+    for p in PAIRS {
+        let want = m.bits & p.1.bits
+        if want == 0 { continue }
+        if !out.is_empty() { out.push("+") }
+        if want != p.1.bits { out.push(if want & LEFTS != 0 { "left-" } else { "right-" }) }
+        out.push(p.0)
+    }
+    out
+}
+
+/// A key with the modifiers held for it.
+@derive(Copy, Eq, Hash, Show)
+pub struct Shortcut {
+    pub mods: Mods
+    pub key: Key
+}
+
+pub fn Shortcut.parse(text: str) -> Shortcut fails { BadShortcut } {
+    let all = words(text)
+    let last = all.pop() ?? ""
+    let .Some(key) = Key.named(last) else {
+        fail BadShortcut { reason: if modifier(last).is_some() { "\"$last\" needs a key after it" } else { "\"$last\" is not a key" } }
+    }
+    let mods = if all.is_empty() { Mods {} } else { Mods.parse(std.text.join(all, "+"))? }
+    Shortcut { mods, key }
+}
+
+pub fn Shortcut.text(s: Shortcut) -> str {
+    if s.mods.is_empty() { s.key.name() } else { "${s.mods.text()}+${s.key.name()}" }
+}
+
+/// Whether one press can mean both.
+pub fn Shortcut.overlaps(a: Shortcut, b: Shortcut) -> bool { a.key == b.key && a.mods.overlaps(b.mods) }

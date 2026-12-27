@@ -296,6 +296,22 @@ test "grouped by app, the groups go by last use or by name" {
     assert w.list(ListOptions {}, .None).groups.is_empty()
 }
 
+test "a list that is brought up to date keeps the places of its items" {
+    let w = desk()
+    let l = w.list(ListOptions { windowless: .LeftOut }, .None)
+    play(mut w, [
+        .WindowClosed { window: window_id(21) }, .WindowFocused { window: window_id(31) }, .WindowUpdated { window: a_window(13, 1, "New") },
+        .WindowUpdated { window: bridge.Window { minimized: true, ..placed(12, 1, "Draft", 52, 1) } },
+    ])
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [31, 11, 41, 13, 12]
+    let now = l.updated(w.list(ListOptions { windowless: .LeftOut }, .None))
+    assert shown(now) == [11, 12, 31, 41, 13]
+    assert now.current == .Some(2) && now.items[1].last
+    // Groups can't keep their places.
+    let grouped = l.updated(w.list(ListOptions { group: .App, windowless: .LeftOut }, .None))
+    assert grouped == w.list(ListOptions { group: .App, windowless: .LeftOut }, .None)
+}
+
 test "an empty Mac gives an empty list" {
     assert World {}.list(ListOptions { group: .Space }, .None) == List {}
 }

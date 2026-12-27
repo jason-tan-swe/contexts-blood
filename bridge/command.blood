@@ -34,6 +34,9 @@ pub enum Command {
 
     /// Switch a macOS shortcut on or off. The Mac layer puts back what it found when the app ends.
     SetSystemShortcut { shortcut: SystemShortcut, enabled: bool }
+    /// Switching the `Modifiers` watch on, also while it is on, always sends `ModifiersChanged` with what is
+    /// held at that moment. The answer comes from macOS and not from the watch, so that the core can ask when
+    /// it may have missed something, and also when the watch can't start.
     SetWatch { watch: Watch, on: bool }
     SetBadges { on: bool }
     /// While exactly these modifiers are held, presses of these keys come to the core as `KeyPressed`

@@ -1,0 +1,84 @@
+/// Everything the user can change. The defaults are what the app does without a settings file.
+namespace core
+
+/// One switcher, such as Command-Tab: its shortcuts and what it lists.
+pub struct Switcher {
+    pub name: str
+    /// Each opens the list, and goes to the next item while it is open.
+    pub shortcuts: Vec<Shortcut>
+    /// Go to the item before. When empty, these are `shortcuts` with Shift.
+    pub back: Vec<Shortcut> = []
+    /// Letting go of the modifiers switches. Without it, the list stays until an item is chosen.
+    pub hold: bool = true
+    pub list: ListOptions = ListOptions {}
+}
+
+/// Where a panel is shown.
+@derive(Copy, Eq, Show)
+pub enum PanelDisplay {
+    All
+    /// The display of the window that the user is in.
+    Active
+    Pointer
+}
+
+/// What keys do in an open list. The modifiers that hold the list open don't count, so `w` is Command-W in the
+/// Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
+pub struct ListKeys {
+    pub next: Vec<Shortcut>
+    pub previous: Vec<Shortcut>
+    pub choose: Vec<Shortcut>
+    pub cancel: Vec<Shortcut>
+    pub close: Vec<Shortcut>
+    pub quit: Vec<Shortcut>
+    /// Minimizes a window, or brings a minimized one back.
+    pub minimize: Vec<Shortcut>
+    /// Hides an app, or shows a hidden one again.
+    pub hide: Vec<Shortcut>
+}
+
+pub struct Settings {
+    pub switchers: Vec<Switcher>
+    pub list_keys: ListKeys
+    /// While one of these apps is in front, no shortcut of the switcher works and macOS has its own back.
+    pub paused_in: Vec<Rule> = []
+    /// Switch off the macOS shortcuts that the switcher's own need, such as Command-Tab.
+    pub replace_macos_shortcuts: bool = true
+    /// How long a list waits before it shows. A switch that is faster shows nothing.
+    pub show_after_ms: u32 = 0
+    pub show_on: PanelDisplay = .Active
+}
+
+priv const TAB: Key = Key { code: 48 }
+priv const DOWN: Key = Key { code: 125 }
+priv const UP: Key = Key { code: 126 }
+priv const ENTER: Key = Key { code: 36 }
+priv const KEYPAD_ENTER: Key = Key { code: 76 }
+priv const ESCAPE: Key = Key { code: 53 }
+priv const BACKQUOTE: Key = Key { code: 50 }
+
+priv fn plain(key: Key) -> Shortcut { Shortcut { mods: Mods {}, key } }
+priv fn letter(c: u32) -> Shortcut { plain(Key.typing(c) ?? Key { code: 0 }) }
+
+pub fn ListKeys.default() -> ListKeys {
+    ListKeys {
+        next: [plain(TAB), plain(DOWN)]
+        previous: [Shortcut { mods: SHIFT, key: TAB }, plain(UP)]
+        choose: [plain(ENTER), plain(KEYPAD_ENTER)]
+        cancel: [plain(ESCAPE)]
+        close: [letter('w')]
+        quit: [letter('q')]
+        minimize: [letter('m')]
+        hide: [letter('h')]
+    }
+}
+
+pub fn Settings.default() -> Settings {
+    Settings {
+        switchers: [
+            Switcher { name: "windows", shortcuts: [Shortcut { mods: COMMAND, key: TAB }] }
+            Switcher { name: "same-app", shortcuts: [Shortcut { mods: COMMAND, key: BACKQUOTE }], list: ListOptions { scope: .CurrentApp } }
+        ]
+        list_keys: ListKeys.default()
+    }
+}

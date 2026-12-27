@@ -226,6 +226,16 @@ priv fn quit(mut s: FakeState, id: AppId) -> Outcome {
     .Ok
 }
 
+/// Says again what is held.
+priv fn tell_modifiers(mut s: FakeState) {
+    let known = s.facts.find_index { f => subject(f) == .Some(.Modifiers) }
+    let now: Event = match known {
+        .Some(i) => s.facts[i].clone()
+        .None => .ModifiersChanged { held: Modifiers { bits: 0 }, time_ns: 0 }
+    }
+    tell(mut s, now)
+}
+
 priv fn scan(mut s: FakeState) -> Outcome {
     s.events.push(.ScanStarted)
     for step in 0..SCAN_STEPS {
@@ -250,6 +260,7 @@ priv fn perform(mut s: FakeState, command: Command) -> Outcome {
         }
         .SetWatch { watch, on } => {
             tell(mut s, .WatchChanged { watch, running: on })
+            if on && watch == .Modifiers { tell_modifiers(mut s) }
             .Ok
         }
         .SetLoginItem { on } => {

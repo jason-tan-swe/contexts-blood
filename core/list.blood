@@ -133,6 +133,23 @@ pub fn List.start(l: List) -> u64 {
     }
 }
 
+/// This list with what `fresh` says now: what is in both stays in its place, and what is new goes to the end.
+/// A list with groups can't keep its places, so there `fresh` counts alone.
+pub fn List.updated(l: List, move fresh: List) -> List {
+    if !fresh.groups.is_empty() { return fresh }
+    let out = List {}
+    for i in l.items {
+        let known = fresh.items.find_index { f => f.target == i.target }
+        if known is .Some(at) { out.items.push(fresh.items[at]) }
+    }
+    for f in fresh.items {
+        let known = out.items.find_index { i => i.target == f.target }
+        if known is .None { out.items.push(f) }
+    }
+    if fresh.current is .Some(at) { out.current = out.items.find_index { i => i.target == fresh.items[at].target } }
+    out
+}
+
 /// The list that `options` describe. `display` is where it is shown, and only matters for `this_display`.
 pub fn World.list(w: World, options: ListOptions, display: Option<bridge.DisplayId>) -> List {
     let current = w.current()

@@ -23,7 +23,7 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 |---|---|---|
 | `app/` | The program and its screens | No |
 | `bridge/` | What the core and the Mac layer say to each other, and a fake Mac for tests | No |
-| `core/` | Everything the switcher decides: what is open and in which order, and what a list shows | No |
+| `core/` | Everything the switcher decides: what is open and in which order, what a list shows, and what keys do | No |
 | `mac/` | The Mac layer: the event queue and the Objective-C, and `mac.Live`, which makes them a `bridge.Mac` | Yes |
 | `mac/wire/` | The flat records that cross between Blood and C | No |
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
@@ -81,6 +81,30 @@ Shortcuts arrive in one of two ways:
 - Blood's UI package reports the ordinary ones: Command, Shift, Option or Control with a key.
 - It has no Fn, can't tell left from right, and takes 32 at most. So Fast Search and one-sided shortcuts
   use `ClaimKeys`, and their presses arrive as `KeyPressed`. The claimed keys never reach the app in front.
+
+## The engine
+
+`core.Engine` is the switcher without its screens. The app gives it everything that happens with `step`, and
+draws `Engine.panel`. It has to do four more things:
+
+- **Wake it** with `Input.Wake` when the bridge's descriptor is readable, and at the time of `wake_at`.
+- **Register** the shortcuts of `hotkeys`, and again when `hotkeys_revision` changes.
+- **Pass on keys** with `Key.typing` for a character. A list that Option holds gets its letters through
+  `ClaimKeys`, because macOS turns Option with a letter into another character.
+- **Pass on the pointer** only when it really moved, so that a panel that opens under it keeps its selection.
+
+How a list that is held open can't get stuck:
+
+- News about the modifier keys and the presses of shortcuts come on different ways, so either can be first.
+  When a list opens and the engine doesn't know that its keys are held, it asks: `SetWatch` for the
+  modifiers, switched on once more, is always answered with what is held.
+- While the list is open it asks again once a second, and 20 times a second while macOS isn't reporting the
+  keys, as in a password field. It never asks while no list is open.
+- A key that arrives without the modifiers shows that they were let go.
+- After a second without an answer the list stays open until something is chosen or cancelled.
+
+Shortcuts that clash, that macOS refuses or that macOS has itself are in `Engine.problems`. Of two that clash,
+the first in the settings works.
 
 ## Staying idle
 

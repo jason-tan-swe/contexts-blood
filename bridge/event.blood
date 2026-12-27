@@ -24,6 +24,7 @@ pub struct DisplayId { pub number: u32 }
 @derive(Copy, Eq, Hash, Show)
 pub struct Ticket { pub number: u64 }
 
+/// A running app. The switcher itself is never sent, nor any of its windows.
 @derive(Eq, Show)
 pub struct App {
     pub id: AppId
@@ -132,6 +133,7 @@ pub struct KeyPress {
     pub code: u32
     /// What the key types without any modifier. Empty for keys such as the arrows.
     pub text: str
+    /// The modifiers held. macOS marks the arrows and function keys with Fn by themselves, which doesn't count.
     pub held: Modifiers
     /// The key is being held down and repeats.
     pub repeat: bool

@@ -1,0 +1,934 @@
+namespace core
+
+const CMD: u32 = bridge.LEFT_COMMAND
+const SECOND: u64 = 1_000_000_000
+
+/// A Mac where the user last used Mail's Inbox, then Notes' List, Mail's Draft and Notes' Ideas, with the
+/// macOS shortcuts on. The windows are 4, 3, 2 and 1 in that order.
+struct Desk {
+    mail: bridge.AppId
+    notes: bridge.AppId
+    engine: Engine
+    now: u64 = 0
+}
+
+const INBOX: bridge.WindowId = bridge.WindowId { number: 4 }
+const LIST: bridge.WindowId = bridge.WindowId { number: 3 }
+const DRAFT: bridge.WindowId = bridge.WindowId { number: 2 }
+const IDEAS: bridge.WindowId = bridge.WindowId { number: 1 }
+
+fn Desk.open(move settings: Settings) -> Desk needs { bridge.Mac, bridge.Mac.FakeControl } {
+    let mail = bridge.Mac.FakeControl.open_app("Mail")
+    let notes = bridge.Mac.FakeControl.open_app("Notes")
+    let _ = bridge.Mac.FakeControl.open_window(notes, "Ideas")
+    let _ = bridge.Mac.FakeControl.open_window(mail, "Draft")
+    let _ = bridge.Mac.FakeControl.open_window(notes, "List")
+    let _ = bridge.Mac.FakeControl.open_window(mail, "Inbox")
+    for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp, .NextWindow, .Spotlight, .PreviousInputSource] {
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true })
+    }
+    let d = Desk { mail, notes, engine: Engine.new(move settings) }
+    d.wake()
+    d
+}
+
+fn Desk.wake(mut d: Desk) needs { bridge.Mac } { d.engine.step(.Wake, d.now) }
+
+/// Lets this much time pass, and wakes the engine whenever it asked for that.
+fn Desk.wait(mut d: Desk, ns: u64) needs { bridge.Mac } {
+    let end = d.now + ns
+    while d.engine.wake_at() is .Some(at) && at <= end {
+        d.now = std.num.max(at, d.now)
+        d.wake()
+    }
+    d.now = end
+}
+
+/// The user now holds exactly these modifiers.
+fn Desk.holds(mut d: Desk, bits: u32) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    bridge.Mac.FakeControl.emit(.ModifiersChanged { held: held(bits), time_ns: d.now })
+    d.wake()
+}
+
+/// Presses a shortcut that the UI package has registered. Whether it has one.
+fn Desk.hotkey(mut d: Desk, text: str) -> bool needs { bridge.Mac } {
+    let s = chord(text)
+    for h in d.engine.hotkeys() {
+        let mods = Mods {}
+        if h.command { mods = mods.with(COMMAND) }
+        if h.option { mods = mods.with(OPTION) }
+        if h.control { mods = mods.with(CONTROL) }
+        if h.shift { mods = mods.with(SHIFT) }
+        if h.code == s.key.code && mods == s.mods {
+            d.engine.step(.Hotkey { id: h.id }, d.now)
+            return true
+        }
+    }
+    false
+}
+
+/// Presses a key in the panel, as the UI package reports it.
+fn Desk.press(mut d: Desk, text: str) needs { bridge.Mac } {
+    let s = chord(text)
+    d.engine.step(.Press { key: s.key, mods: s.mods }, d.now)
+}
+
+/// Presses a key that the Mac layer holds back for the core.
+fn Desk.claimed(mut d: Desk, key: str, text: str, bits: u32) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    let press = bridge.KeyPress { code: chord(key).key.code, text: text.clone(), held: held(bits), repeat: false, time_ns: d.now }
+    bridge.Mac.FakeControl.emit(.KeyPressed { press })
+    d.wake()
+}
+
+fn Desk.current(d: Desk) -> Option<Target> { d.engine.world.current() }
+fn Desk.selected(d: Desk) -> Option<Target> {
+    if d.engine.panel.open { .Some(d.engine.panel.list.items[d.engine.panel.selected].target) } else { .None }
+}
+fn window(id: bridge.WindowId) -> Option<Target> { .Some(.Window { id }) }
+
+/// Every window raised so far.
+fn raised() -> Vec<u32> needs { bridge.Mac.FakeControl } {
+    let out: Vec<u32> = []
+    for c in bridge.Mac.FakeControl.sent() { if c is .RaiseWindow { window } { out.push(window.number) } }
+    out
+}
+
+test "hold Command, press Tab, let go: the window before comes to the front" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        assert d.current() == window(INBOX)
+        d.holds(CMD)
+        assert d.hotkey("command+tab")
+        assert d.engine.panel.open && d.engine.panel.visible
+        assert shown(d.engine.panel.list) == [4, 3, 2, 1]
+        assert d.selected() == window(LIST)
+        assert raised() == []
+        d.holds(0)
+        assert !d.engine.panel.open
+        assert raised() == [3]
+        assert order(d.engine.world) == [3, 4, 2, 1]
+        // And back.
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert raised() == [3, 4]
+    }
+}
+
+test "Tab goes on, Shift-Tab goes back, and both go around the ends" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.hotkey("command+tab")
+        assert d.selected() == window(DRAFT)
+        d.hotkey("command+tab")
+        d.hotkey("command+tab")
+        assert d.selected() == window(INBOX)
+        // Shift comes and goes while Command stays.
+        d.holds(CMD | bridge.LEFT_SHIFT)
+        assert d.hotkey("shift+command+tab")
+        assert d.selected() == window(IDEAS)
+        d.holds(CMD)
+        assert d.engine.panel.open
+        d.holds(0)
+        assert raised() == [1]
+        // Opened backwards, it starts at the end.
+        d.holds(CMD | bridge.LEFT_SHIFT)
+        d.hotkey("shift+command+tab")
+        assert d.selected() == window(DRAFT)
+    }
+}
+
+test "the same-app switcher lists only the app in front, and another switcher's shortcut changes the list" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        assert d.hotkey("command+backquote")
+        assert shown(d.engine.panel.list) == [4, 2]
+        d.hotkey("command+tab")
+        assert shown(d.engine.panel.list) == [4, 3, 2, 1]
+        assert d.selected() == window(LIST)
+    }
+}
+
+test "keys, the wheel and the pointer move the selection, and Enter or a click switches" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.press("command+down")
+        assert d.selected() == window(DRAFT)
+        d.press("command+up")
+        d.press("command+up")
+        assert d.selected() == window(INBOX)
+        // The wheel stops at the ends.
+        d.engine.step(.Scroll { by: 2 }, d.now)
+        assert d.selected() == window(DRAFT)
+        d.engine.step(.Scroll { by: 9 }, d.now)
+        assert d.selected() == window(IDEAS)
+        d.engine.step(.Scroll { by: 0 - 9 }, d.now)
+        assert d.selected() == window(INBOX)
+        d.engine.step(.Point { target: .Window { id: IDEAS } }, d.now)
+        assert d.selected() == window(IDEAS) && d.engine.panel.open
+        d.press("command+enter")
+        assert raised() == [1] && !d.engine.panel.open
+        d.hotkey("command+tab")
+        d.engine.step(.Click { target: .Window { id: DRAFT } }, d.now)
+        assert raised() == [1, 2] && !d.engine.panel.open
+        // Letting go afterwards does nothing more.
+        d.holds(0)
+        assert raised() == [1, 2]
+    }
+}
+
+test "Escape and a click elsewhere cancel" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        for way in 0..2u32 {
+            d.holds(CMD)
+            d.hotkey("command+tab")
+            if way == 0 { d.press("command+escape") } else { d.engine.step(.Dismiss, d.now) }
+            assert !d.engine.panel.open
+            d.holds(0)
+        }
+        assert raised() == []
+        assert d.current() == window(INBOX)
+    }
+}
+
+test "the selected item can be closed, minimized, hidden or quit, and the list follows" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        // A minimized window stays in its place while the list is open, and the same key brings it back.
+        d.press("command+m")
+        assert shown(d.engine.panel.list) == [4, 3, 2, 1] && d.engine.panel.list.items[1].last
+        d.press("command+m")
+        assert !d.engine.panel.list.items[1].last
+        d.press("command+h")
+        let .Some(notes) = d.engine.world.app(d.notes) else { assert false; return }
+        assert notes.app.hidden && shown(d.engine.panel.list) == [4, 3, 2, 1]
+        // The selection stays in its place when its window closes.
+        d.press("command+w")
+        assert shown(d.engine.panel.list) == [4, 2, 1] && d.selected() == window(DRAFT)
+        d.engine.step(.Point { target: .Window { id: IDEAS } }, d.now)
+        d.press("command+q")
+        assert shown(d.engine.panel.list) == [4, 2] && d.selected() == window(DRAFT)
+        // A new window goes to the end, and the selection stays on its item.
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: a_window(9, d.mail.pid, "New") })
+        d.wake()
+        assert shown(d.engine.panel.list) == [4, 2, 9] && d.selected() == window(DRAFT)
+        d.press("command+q")
+        assert !d.engine.panel.open
+        assert raised() == []
+    }
+}
+
+test "an app without a window is activated like a click on its Dock icon, and has nothing to close" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        let finder = bridge.Mac.FakeControl.open_app("Finder")
+        d.holds(CMD | bridge.LEFT_SHIFT)
+        d.hotkey("shift+command+tab")
+        assert d.selected() == .Some(Target.App { id: finder })
+        let before = bridge.Mac.FakeControl.sent().len()
+        d.press("command+w")
+        d.press("command+m")
+        assert bridge.Mac.FakeControl.sent().len() == before
+        d.holds(0)
+        assert bridge.Mac.FakeControl.sent().contains(.ActivateApp { app: finder })
+        assert d.current() == .Some(Target.App { id: finder })
+    }
+}
+
+test "nothing opens when there is nothing to list" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.quit_app(d.mail)
+        bridge.Mac.FakeControl.quit_app(d.notes)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert !d.engine.panel.open && d.engine.wake_at() is .None
+    }
+}
+
+test "the list waits before it shows, and a quick switch never shows it" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings { show_after_ms: 80, ..Settings.default() })
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.engine.panel.open && !d.engine.panel.visible
+        assert d.engine.wake_at() == .Some(80 * MS)
+        d.wait(79 * MS)
+        assert !d.engine.panel.visible
+        d.wait(1 * MS)
+        assert d.engine.panel.visible
+        d.holds(0)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert !d.engine.panel.visible
+        d.holds(0)
+        assert raised() == [3, 4]
+    }
+}
+
+test "a press that arrives after the keys were let go switches at once" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.holds(0)
+        d.hotkey("command+tab")
+        assert !d.engine.panel.open
+        assert raised() == [3]
+    }
+}
+
+test "a press that arrives before the news that Command is held keeps the list open" {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        Mac.LateControl.hold_back(true)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.engine.panel.open && raised() == []
+        Mac.LateControl.hold_back(false)
+        d.wake()
+        assert d.engine.panel.open
+        d.holds(0)
+        assert raised() == [3]
+    }
+}
+
+/// A Mac whose news about modifier keys can come late or not at all.
+service Mac.LateControl {
+    /// Keeps the news about modifier keys back, or hands out what was kept.
+    fn hold_back(on: bool)
+    /// Loses the news about modifier keys, also the answers to questions.
+    fn lose(on: bool)
+    /// Loses something in the middle of the next scan.
+    fn gap_in_scan()
+}
+
+struct LateState {
+    back: bool = false
+    lose: bool = false
+    gap: bool = false
+    kept: Vec<bridge.Event> = []
+}
+
+layer Mac.Late(): bridge.Mac, Mac.LateControl needs { bridge.Mac } {
+    let state: std.sync.Mutex<LateState> = std.sync.Mutex.new(LateState {})
+
+    fn wake_fd() -> i32 { bridge.Mac.wake_fd() }
+    fn send(command: bridge.Command) -> bridge.Ticket { bridge.Mac.send(command) }
+    fn next() -> Option<bridge.Event> {
+        let kept: Option<bridge.Event> = state.with { mut s => if s.back { .None } else { s.kept.try_remove(0) } }
+        if kept.is_some() { return kept }
+        loop {
+            let event = bridge.Mac.next()
+            let .Some(e) = event else { return .None }
+            if e == .ScanStarted {
+                state.with { mut s =>
+                    if s.gap { s.kept.push(.Lost) }
+                    s.gap = false
+                }
+            }
+            if !(e is .ModifiersChanged { .. }) { return .Some(e) }
+            let pass = state.with { mut s =>
+                if s.lose { false } else if s.back {
+                    s.kept.push(e.clone())
+                    false
+                } else { true }
+            }
+            if pass { return .Some(e) }
+        }
+    }
+    fn hold_back(on: bool) { state.with { mut s => s.back = on } }
+    fn gap_in_scan() { state.with { mut s => s.gap = true } }
+    fn lose(on: bool) { state.with { mut s => s.lose = on } }
+}
+
+test "a missed release is found out within a second" {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        Mac.LateControl.lose(true)
+        d.holds(0)
+        Mac.LateControl.lose(false)
+        assert d.engine.panel.open
+        d.wait(SECOND)
+        assert !d.engine.panel.open && raised() == [3]
+        assert d.engine.wake_at() is .None
+    }
+}
+
+test "while the keys really are held, asking doesn't end anything" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.wait(60 * SECOND)
+        assert d.engine.panel.open && d.selected() == window(LIST)
+        d.holds(0)
+        assert raised() == [3]
+    }
+}
+
+test "a key that reaches the panel without Command shows that Command was let go" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.press("x")
+        assert !d.engine.panel.open && raised() == [3]
+    }
+}
+
+test "without any answer the list stays, and the user can still choose or cancel" {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        Mac.LateControl.lose(true)
+        d.holds(0)
+        d.wait(10 * SECOND)
+        assert d.engine.panel.open
+        // And it has stopped asking.
+        assert d.engine.wake_at() is .None
+        d.press("down")
+        assert d.selected() == window(DRAFT)
+        d.press("enter")
+        assert raised() == [2]
+        d.hotkey("command+tab")
+        // The next list gets its full second too.
+        d.wait(SECOND + 100 * MS)
+        assert d.engine.wake_at() is .Some(_)
+        d.wait(10 * SECOND)
+        d.press("escape")
+        assert !d.engine.panel.open && raised() == [2]
+        // Once macOS answers again, a press of the shortcut makes letting go count again.
+        d.hotkey("command+tab")
+        d.wait(10 * SECOND)
+        Mac.LateControl.lose(false)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.engine.panel.open
+        d.holds(0)
+        assert !d.engine.panel.open
+    }
+}
+
+test "when macOS stops the watch, the engine starts it again and finds out what is held" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false })
+        d.wake()
+        assert d.engine.panel.open
+        // The user lets go while macOS isn't watching: the answer to the question says so.
+        bridge.Mac.FakeControl.emit(.ModifiersChanged { held: held(0), time_ns: 0 })
+        d.wake()
+        assert raised() == [3]
+        let on: u64 = 0
+        for c in bridge.Mac.FakeControl.sent() { if c is .SetWatch { watch: .Modifiers, on: true } { on += 1 } }
+        // Once at the start, and once now.
+        assert on == 2
+        // A watch that stays off isn't asked for again and again.
+        for _ in 0..3u32 { bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false }) }
+        d.wake()
+        let after: u64 = 0
+        for c in bridge.Mac.FakeControl.sent() { if c is .SetWatch { watch: .Modifiers, on: true } { after += 1 } }
+        assert after == 3
+    }
+}
+
+test "while a password field blocks the keyboard, a release is found out at once by asking" {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.wait(200 * MS)
+        assert d.engine.panel.open
+        Mac.LateControl.lose(true)
+        d.holds(0)
+        Mac.LateControl.lose(false)
+        d.wait(50 * MS)
+        assert raised() == [3]
+    }
+}
+
+test "a switcher that doesn't hold stays open until something is chosen" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "stay", shortcuts: [chord("command+tab"), chord("f13")], hold: false }]
+        let d = Desk.open(move s)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        assert d.engine.panel.open
+        // The shortcut goes on, and so do Tab and Shift-Tab.
+        d.hotkey("f13")
+        assert d.selected() == window(DRAFT)
+        d.press("tab")
+        d.press("shift+tab")
+        d.press("shift+tab")
+        assert d.selected() == window(LIST)
+        d.press("enter")
+        assert raised() == [3]
+    }
+}
+
+test "a shortcut without modifiers can't be held, so its list stays" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "f", shortcuts: [chord("f13"), chord("shift+f14")] }]
+        let d = Desk.open(move s)
+        d.hotkey("f13")
+        d.wait(10 * SECOND)
+        assert d.engine.panel.open
+        d.press("escape")
+        // With Shift alone, Shift is what holds it.
+        d.holds(bridge.RIGHT_SHIFT)
+        d.hotkey("shift+f14")
+        assert d.engine.panel.open
+        d.holds(0)
+        assert raised() == [3]
+    }
+}
+
+test "every key in the list can be changed" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.list_keys.next = [chord("j"), chord("n")]
+        s.list_keys.previous = [chord("k"), chord("control+p")]
+        s.list_keys.cancel = [chord("period")]
+        let d = Desk.open(move s)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.press("command+j")
+        d.press("command+n")
+        assert d.selected() == window(IDEAS)
+        d.press("command+k")
+        d.press("control+command+p")
+        assert d.selected() == window(LIST)
+        for unbound in ["command+down", "command+escape", "command+p", "shift+command+j"] { d.press(unbound) }
+        assert d.selected() == window(LIST)
+        d.press("command+period")
+        assert !d.engine.panel.open
+    }
+}
+
+test "shortcuts with Fn or one side are claimed from the Mac layer, the others are registered" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [
+            Switcher { name: "a", shortcuts: [chord("left-option+tab")], back: [chord("fn+f13")] }
+            Switcher { name: "b", shortcuts: [chord("option+control+space")], back: [chord("f14")], list: ListOptions { scope: .CurrentApp } }
+        ]
+        let d = Desk.open(move s)
+        assert [h.code for h in d.engine.hotkeys()] == [49, 107]
+        assert d.engine.hotkeys()[0] == Hotkey { id: 3, code: 49, command: false, option: true, control: true, shift: false }
+        let claims: Vec<bridge.Command> = []
+        for c in bridge.Mac.FakeControl.sent() { if c is .ClaimKeys { .. } { claims.push(c.clone()) } }
+        assert claims == [
+            bridge.Command.ClaimKeys { held: held(bridge.LEFT_OPTION), keys: .One { code: 48 }, on: true },
+            .ClaimKeys { held: held(bridge.FN), keys: .One { code: 105 }, on: true },
+        ]
+        d.holds(bridge.LEFT_OPTION)
+        d.claimed("tab", "", bridge.LEFT_OPTION)
+        assert d.selected() == window(LIST)
+        // The other Option key doesn't hold it.
+        d.holds(bridge.RIGHT_OPTION)
+        assert raised() == [3]
+        d.holds(bridge.FN)
+        d.claimed("f13", "", bridge.FN)
+        assert d.selected() == window(IDEAS)
+        d.holds(0)
+        assert raised() == [3, 1]
+    }
+}
+
+test "holding a claimed key down goes through an open list but doesn't open one" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "a", shortcuts: [chord("fn+tab")] }]
+        let d = Desk.open(move s)
+        d.holds(bridge.FN)
+        let again = bridge.Event.KeyPressed { press: bridge.KeyPress { code: 48, text: "", held: held(bridge.FN), repeat: true, time_ns: 0 } }
+        bridge.Mac.FakeControl.emit(again)
+        d.wake()
+        assert !d.engine.panel.open
+        d.claimed("tab", "", bridge.FN)
+        bridge.Mac.FakeControl.emit(again)
+        d.wake()
+        assert d.selected() == window(DRAFT)
+    }
+}
+
+fn letters(on: bool) -> bridge.Command { .ClaimKeys { held: held(bridge.RIGHT_OPTION), keys: .LettersAndDigits, on } }
+
+test "while Option holds a list open, its letters come from the Mac layer" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "a", shortcuts: [chord("option+tab")] }]
+        let d = Desk.open(move s)
+        assert !bridge.Mac.FakeControl.sent().contains(letters(true))
+        d.holds(bridge.RIGHT_OPTION)
+        d.hotkey("option+tab")
+        assert bridge.Mac.FakeControl.sent().contains(letters(true)) && !bridge.Mac.FakeControl.sent().contains(letters(false))
+        // The key's letter counts, not its place: on this keyboard W is where a US one has Z.
+        d.claimed("z", "w", bridge.RIGHT_OPTION)
+        assert shown(d.engine.panel.list) == [4, 2, 1]
+        d.holds(0)
+        assert bridge.Mac.FakeControl.sent().contains(letters(false))
+    }
+}
+
+test "the macOS shortcuts that the switcher needs are switched off, and no others" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        assert switched() == ["NextApp off", "PreviousApp off", "NextWindow off"]
+        assert d.engine.problems() == []
+        // Something switched one on again.
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+        d.wake()
+        assert switched()[3..] == ["NextApp off"]
+    }
+}
+
+/// The macOS shortcuts that were switched, in order.
+fn switched() -> Vec<str> needs { bridge.Mac.FakeControl } {
+    let out: Vec<str> = []
+    for c in bridge.Mac.FakeControl.sent() {
+        if c is .SetSystemShortcut { shortcut, enabled } {
+            let name = match shortcut { .NextApp => "NextApp", .PreviousApp => "PreviousApp", .NextWindow => "NextWindow", .Spotlight => "Spotlight", .PreviousInputSource => "PreviousInputSource" }
+            out.push(if enabled { "$name on" } else { "$name off" })
+        }
+    }
+    out
+}
+
+test "a macOS shortcut that stays on is reported as a clash" {
+    provide { bridge.Mac.Fake() } {
+        let kept = Desk.open(Settings { replace_macos_shortcuts: false, ..Settings.default() })
+        assert switched() == []
+        assert kept.engine.problems().contains(.MacosHasIt { shortcut: chord("command+tab"), by: .NextApp })
+        assert kept.engine.problems().len() == 3
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: false })
+        kept.wake()
+        assert kept.engine.problems().len() == 2
+    }
+    provide { bridge.Mac.Fake() } {
+        // macOS refuses to switch the first one off. The engine doesn't insist.
+        let e = Engine.new(Settings.default())
+        e.step(.Wake, 0)
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+        bridge.Mac.FakeControl.fail_next(.Unsupported)
+        e.step(.Wake, 0)
+        e.step(.Wake, 0)
+        assert switched() == ["NextApp off"]
+        assert e.problems() == [Problem.MacosHasIt { shortcut: chord("command+tab"), by: .NextApp }]
+    }
+}
+
+test "shortcuts that clash or are refused are reported, and the first one works" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [
+            Switcher { name: "a", shortcuts: [chord("command+tab")] }
+            Switcher { name: "b", shortcuts: [chord("command+tab"), chord("left-command+tab"), chord("f13")], list: ListOptions { scope: .CurrentApp } }
+            Switcher { name: "c", shortcuts: [chord("shift+command+tab")] }
+        ]
+        let d = Desk.open(move s)
+        // Shift-Command-Tab was asked for, so it isn't the way back of the first switcher, and that's no clash.
+        assert d.engine.problems() == [
+            Problem.Clash { first: chord("command+tab"), second: chord("command+tab") },
+            .Clash { first: chord("command+tab"), second: chord("left-command+tab") },
+        ]
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.engine.panel.switcher == 0
+        d.holds(0)
+        let id = d.engine.hotkeys()[1].id
+        d.engine.step(.HotkeyRefused { id }, d.now)
+        d.engine.step(.HotkeyRefused { id }, d.now)
+        assert d.engine.problems()[2..] == [Problem.Refused { shortcut: chord("f13") }]
+    }
+}
+
+test "past the 32 shortcuts that can be registered, the rest are claimed" {
+    let shortcuts: Vec<Shortcut> = []
+    for code in 0..40u32 { shortcuts.push(Shortcut { mods: Mods {}, key: Key { code } }) }
+    let b = Bindings.of(Settings { switchers: [Switcher { name: "a", shortcuts, back: [chord("f13")] }], ..Settings.default() })
+    assert b.hotkeys.len() == 32 && b.claims.len() == 9
+}
+
+test "in an app where the switcher is paused, macOS has its shortcuts back" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
+        s.paused_in = [move rule]
+        s.switchers.push(Switcher { name: "f", shortcuts: [chord("fn+a")] })
+        let d = Desk.open(move s)
+        let before = d.engine.hotkeys_revision
+        assert !d.engine.paused && d.engine.hotkeys().len() == 4
+        let id = d.engine.hotkeys()[0].id
+
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.holds(0)
+        // Notes is in front now.
+        assert d.engine.paused && d.engine.hotkeys() == [] && d.engine.hotkeys_revision > before
+        assert switched()[3..] == ["NextApp on", "PreviousApp on", "NextWindow on"]
+        assert bridge.Mac.FakeControl.sent().contains(.ClaimKeys { held: held(bridge.FN), keys: .One { code: 0 }, on: false })
+        // A press that was still on its way does nothing.
+        d.engine.step(.Hotkey { id }, d.now)
+        d.claimed("a", "a", bridge.FN)
+        assert !d.engine.panel.open
+
+        bridge.Mac.FakeControl.focus_window(INBOX)
+        d.wake()
+        assert !d.engine.paused && d.engine.hotkeys().len() == 4
+        assert switched()[6..] == ["NextApp off", "PreviousApp off", "NextWindow off"]
+    }
+}
+
+test "new settings apply at once and close an open list" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "o", shortcuts: [chord("option+tab")] }]
+        d.engine.use_settings(move s)
+        assert !d.engine.panel.open && raised() == []
+        assert !d.hotkey("command+tab")
+        d.wake()
+        assert switched()[3..] == ["NextApp on", "PreviousApp on", "NextWindow on"]
+        d.holds(bridge.LEFT_OPTION)
+        assert d.hotkey("option+tab") && d.engine.panel.open
+    }
+}
+
+test "after lost events the engine scans once, and again if more was lost meanwhile" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.close_window(LIST)
+        bridge.Mac.FakeControl.lose_waiting()
+        bridge.Mac.FakeControl.emit(.Lost)
+        d.wake()
+        assert order(d.engine.world) == [4, 2, 1]
+        let scans: u64 = 0
+        for c in bridge.Mac.FakeControl.sent() { if c == .Rescan { scans += 1 } }
+        assert scans == 1
+        // This scan fails. The next one waits until a list opens.
+        bridge.Mac.FakeControl.emit(.Lost)
+        bridge.Mac.FakeControl.fail_next(.TimedOut)
+        d.wake()
+        assert d.engine.world.outdated
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert !d.engine.world.outdated && d.engine.panel.open
+    }
+}
+
+test "a raise that fails leaves the user where they were" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        bridge.Mac.FakeControl.fail_next(.Gone)
+        d.holds(0)
+        assert d.current() == window(INBOX)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.selected() == window(LIST)
+    }
+}
+
+test "when the permission comes, everything is asked for again" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers.push(Switcher { name: "f", shortcuts: [chord("fn+a")] })
+        let d = Desk.open(move s)
+        let sent = bridge.Mac.FakeControl.sent().len()
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        d.wake()
+        assert bridge.Mac.FakeControl.sent().len() == sent
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        d.wake()
+        let again = bridge.Mac.FakeControl.sent()[sent..].to_vec()
+        assert again.contains(.Rescan) && again.contains(.SetWatch { watch: .Modifiers, on: true })
+        assert again.contains(.ClaimKeys { held: held(bridge.FN), keys: .One { code: 0 }, on: true })
+    }
+}
+
+test "the panel goes to the display of the window that the user is in, or of the pointer" {
+    provide { bridge.Mac.Fake() } {
+        for number in [1u32, 2] { bridge.Mac.FakeControl.emit(.DisplayUpdated { display: a_display(number) }) }
+        let s = Settings { show_on: .Pointer, ..Settings.default() }
+        s.switchers[0].list.this_display = true
+        let d = Desk.open(move s)
+        let two = bridge.DisplayId { number: 2 }
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { display: .Some(two), ..a_window(4, d.mail.pid, "Inbox") } })
+        bridge.Mac.FakeControl.emit(.WindowUpdated { window: bridge.Window { display: .Some(a_display(1).id), ..a_window(2, d.mail.pid, "Draft") } })
+        d.holds(CMD)
+        // Nobody has said where the pointer is.
+        d.hotkey("command+tab")
+        assert d.engine.panel.display == .Some(two)
+        assert shown(d.engine.panel.list) == [4, 3, 1]
+        d.press("command+escape")
+        d.engine.step(.PointerOn { display: a_display(1).id }, d.now)
+        d.hotkey("command+tab")
+        assert d.engine.panel.display == .Some(a_display(1).id)
+        assert shown(d.engine.panel.list) == [3, 2, 1]
+        d.press("command+escape")
+        d.engine.use_settings(Settings.default())
+        d.hotkey("command+tab")
+        assert d.engine.panel.display == .Some(two)
+        // A window on no known display leaves the main one.
+        d.press("command+escape")
+        bridge.Mac.FakeControl.focus_window(LIST)
+        d.hotkey("command+tab")
+        assert d.engine.panel.display == .Some(a_display(1).id)
+    }
+}
+
+test "a gap in a scan leads to another one, and so does waking up" {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        Mac.LateControl.gap_in_scan()
+        bridge.Mac.FakeControl.emit(.Lost)
+        d.wake()
+        assert scans() == 2 && !d.engine.world.outdated
+        bridge.Mac.FakeControl.emit(.Woke)
+        d.wake()
+        assert scans() == 3
+    }
+}
+
+fn scans() -> u64 needs { bridge.Mac.FakeControl } {
+    let n: u64 = 0
+    for c in bridge.Mac.FakeControl.sent() { if c == .Rescan { n += 1 } }
+    n
+}
+
+test "without a running watch, opening a list asks what is held" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false })
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        d.holds(CMD)
+        let before = bridge.Mac.FakeControl.sent().len()
+        d.hotkey("command+tab")
+        assert bridge.Mac.FakeControl.sent()[before] is .SetWatch { watch: .Modifiers, on: true }
+        assert d.engine.panel.open
+    }
+}
+
+test "a second switch right after the first starts from the window that was just asked for" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        // macOS says that it worked, but not yet what has the keyboard now.
+        bridge.Mac.FakeControl.fail_next(.Ok)
+        d.holds(0)
+        assert d.current() == window(LIST)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.selected() == window(INBOX)
+    }
+}
+
+test "an open list closes when an app comes to the front in which the switcher is paused" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        let .Some(rule) = Rule.new(.Some("Notes"), .None) else { assert false; return }
+        s.paused_in = [move rule]
+        let d = Desk.open(move s)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        bridge.Mac.FakeControl.focus_window(IDEAS)
+        d.wake()
+        assert !d.engine.panel.open && raised() == []
+    }
+}
+
+test "new settings, and the permission, give refused shortcuts another chance" {
+    provide { bridge.Mac.Fake() } {
+        let e = Engine.new(Settings.default())
+        e.step(.Wake, 0)
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        e.step(.HotkeyRefused { id: 1 }, 0)
+        assert e.problems().len() == 2
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        e.step(.Wake, 0)
+        assert switched() == ["NextApp off", "NextApp off"]
+        assert e.problems() == [Problem.Refused { shortcut: chord("command+tab") }]
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        e.step(.Wake, 0)
+        assert e.problems().len() == 2
+        e.use_settings(Settings.default())
+        e.step(.Wake, 0)
+        assert e.problems() == []
+    }
+}
+
+/// A random session in which news about the keys comes late, out of order with the presses, or never.
+/// At the end the user lets go, and no list may be left open.
+fn never_stuck(mut t: std.Tape) -> bool {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings { show_after_ms: t.pick(2).to_u32() * 80, ..Settings.default() })
+        let bits: u32 = 0
+        for _ in 0..t.pick(40) {
+            match t.pick(16) {
+                0 | 1 => bits = CMD
+                2 | 3 => bits = 0
+                4 => bits = CMD | bridge.LEFT_SHIFT
+                5 | 6 | 7 => { let _ = d.hotkey("command+tab") }
+                8 => { let _ = d.hotkey("command+backquote") }
+                9 => Mac.LateControl.hold_back(t.bool())
+                10 => Mac.LateControl.lose(t.bool())
+                11 => bridge.Mac.FakeControl.lose_waiting()
+                12 => bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Modifiers, running: false })
+                13 => bridge.Mac.FakeControl.emit(.SecureInputChanged { on: t.bool(), app: .None })
+                14 => { let _ = bridge.Mac.FakeControl.close_window(bridge.WindowId { number: t.pick(4).to_u32() + 1 }) }
+                _ => d.wait(t.pick(1500) * MS)
+            }
+            bridge.Mac.FakeControl.emit(.ModifiersChanged { held: held(bits), time_ns: d.now })
+            if t.bool() { d.wake() }
+            // What the panel needs in order to be drawn holds all along.
+            let p = d.engine.panel
+            if p.open && p.selected >= p.list.items.len() { return false }
+            if p.open && d.engine.wake_at() is .None && !p.hold.is_empty() { return false }
+        }
+        Mac.LateControl.hold_back(false)
+        Mac.LateControl.lose(false)
+        d.wake()
+        // The user really holds the keys: nothing has closed behind their back.
+        bridge.Mac.FakeControl.emit(.ModifiersChanged { held: held(CMD), time_ns: d.now })
+        let opened = d.hotkey("command+tab") && !d.engine.world.windows.is_empty()
+        d.wait(3 * SECOND)
+        if opened && !d.engine.panel.open { return false }
+        // Now they let go, and that news is lost.
+        Mac.LateControl.lose(true)
+        bridge.Mac.FakeControl.emit(.ModifiersChanged { held: held(0), time_ns: d.now })
+        d.wake()
+        Mac.LateControl.lose(false)
+        d.wait(SECOND)
+        !d.engine.panel.open
+    }
+}
+
+test "however the news about the keys arrives, no list stays open once they are let go" {
+    verify.property(name: "never_stuck", seed: 3, trials: 1500) { mut t => never_stuck(mut t) }
+}

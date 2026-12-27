@@ -1,0 +1,94 @@
+namespace core
+
+fn held(bits: u32) -> bridge.Modifiers { bridge.Modifiers { bits } }
+
+/// A shortcut from text that has to be right.
+fn chord(text: str) -> Shortcut { Shortcut.parse(text) catch { BadShortcut { reason } => { assert reason == ""; Shortcut { mods: Mods {}, key: Key { code: 0 } } } } }
+
+fn complaint(text: str) -> str { try { Shortcut.parse(text)?; "" } catch { BadShortcut { reason } => reason } }
+
+test "every key has one name, and the name leads back to it" {
+    for code in 0..128u32 {
+        let k = Key { code }
+        assert Key.named(k.name()) == .Some(k)
+    }
+    let names: Set<str> = Set.new()
+    for code in 0..128u32 { names.insert(Key { code }.name()) }
+    assert names.len() == 128
+}
+
+test "keys have the numbers that macOS gives them" {
+    for k in [("a", 0u32), ("z", 6), ("0", 29), ("1", 18), ("9", 25), ("tab", 48), ("space", 49), ("escape", 53), ("backquote", 50),
+        ("enter", 36), ("left", 123), ("f1", 122), ("f19", 80), ("keypad-9", 92), ("key-93", 93), ("`", 50), ("/", 44)] {
+        assert Key.named(k.0) == .Some(Key { code: k.1 })
+    }
+    for name in ["", "A", "foo", "key-", "key-128", "key-x", "delete"] { assert Key.named(name) is .None }
+}
+
+test "a typed character leads to its key, with Shift or without" {
+    let typed: Vec<(u32, str)> = [('k', "k"), ('K', "k"), ('7', "7"), ('&', "7"), (')', "0"), ('(', "9"), ('?', "slash"), ('~', "backquote"), ('+', "equal"), (' ', "space"), ('"', "quote")]
+    for c in typed {
+        let .Some(k) = Key.typing(c.0) else { assert false; return }
+        assert k.name() == c.1
+    }
+    let none: Vec<u32> = ['é', 'ơ', '日', '\n']
+    for c in none { assert Key.typing(c) is .None }
+}
+
+test "a shortcut is read and written the same way" {
+    for text in ["command+tab", "left-command+space", "fn+a", "control+option+shift+command+k", "f13", "right-option+backquote", "shift+equal", "fn+left-control+key-93"] {
+        assert chord(text).text() == text
+    }
+    assert chord("Cmd + TAB") == chord("command+tab")
+    assert chord("left-alt+right-ctrl+j").text() == "right-control+left-option+j"
+    assert (Mods.parse("fn")?) == FN
+    assert (Mods.parse("right-cmd")?).text() == "right-command"
+}
+
+test "a shortcut that can't be read says why" {
+    assert complaint("") == "\"\" is not a key"
+    assert complaint("command") == "\"command\" needs a key after it"
+    assert complaint("comand+tab") == "\"comand\" is not a modifier key"
+    assert complaint("command+tabb") == "\"tabb\" is not a key"
+    assert complaint("command+left-command+a") == "\"left-command\" is there twice"
+    assert complaint("left-fn+a") == "\"left-fn\" is not a modifier key"
+    assert complaint("a+b") == "\"a\" is not a modifier key"
+}
+
+test "a shortcut matches exactly its modifiers, on either side unless it names one" {
+    let either = chord("command+a").mods
+    for bits in [bridge.LEFT_COMMAND, bridge.RIGHT_COMMAND, bridge.LEFT_COMMAND | bridge.RIGHT_COMMAND] { assert either.matches(held(bits)) }
+    for bits in [0u32, bridge.LEFT_SHIFT, bridge.LEFT_COMMAND | bridge.LEFT_SHIFT, bridge.LEFT_COMMAND | bridge.FN] { assert !either.matches(held(bits)) }
+    let left = chord("left-command+a").mods
+    assert left.matches(held(bridge.LEFT_COMMAND))
+    assert !left.matches(held(bridge.RIGHT_COMMAND)) && !left.matches(held(bridge.LEFT_COMMAND | bridge.RIGHT_COMMAND))
+    assert FN.matches(held(bridge.FN)) && !FN.matches(held(0))
+    assert Mods {}.matches(held(0)) && !Mods {}.matches(held(bridge.RIGHT_SHIFT))
+}
+
+test "the keyboard states of a shortcut are those that match it" {
+    for text in ["a", "command+a", "left-command+a", "fn+a", "fn+shift+right-option+a", "control+option+shift+command+a"] {
+        let mods = chord(text).mods
+        let states = mods.states()
+        let matching: u64 = 0
+        for bits in 0..512u32 {
+            if mods.matches(held(bits)) { matching += 1 }
+            assert mods.matches(held(bits)) == states.contains(held(bits))
+        }
+        assert states.len() == matching
+    }
+}
+
+test "two shortcuts overlap when one press fits both" {
+    let mods = ["a", "command+a", "left-command+a", "right-command+a", "fn+a", "shift+command+a", "left-shift+command+a"]
+    for x in mods {
+        for y in mods {
+            let a = chord(x)
+            let b = chord(y)
+            let both = false
+            for bits in 0..512u32 { if a.mods.matches(held(bits)) && b.mods.matches(held(bits)) { both = true } }
+            assert a.overlaps(b) == both
+        }
+    }
+    assert !chord("command+a").overlaps(chord("command+b"))
+}
