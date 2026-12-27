@@ -89,22 +89,24 @@ draws `Engine.panel`. It has to do four more things:
 
 - **Wake it** with `Input.Wake` when the bridge's descriptor is readable, and at the time of `wake_at`.
 - **Register** the shortcuts of `hotkeys`, and again when `hotkeys_revision` changes.
-- **Pass on keys** with `Key.typing` for a character. A list that Option holds gets its letters through
+- **Pass on keys** with `Key.typing` for a character, and say which are repeats. A list that Option holds gets its letters through
   `ClaimKeys`, because macOS turns Option with a letter into another character.
 - **Pass on the pointer** only when it really moved, so that a panel that opens under it keeps its selection.
 
 How a list that is held open can't get stuck:
 
 - News about the modifier keys and the presses of shortcuts come on different ways, so either can be first.
-  When a list opens and the engine doesn't know that its keys are held, it asks: `SetWatch` for the
-  modifiers, switched on once more, is always answered with what is held.
+  So when a list opens, the engine asks what is held, and until the answer nothing closes it. The question is
+  `SetWatch` for the modifiers: switched on once more, it is always answered with what is held.
 - While the list is open it asks again once a second, and 20 times a second while macOS isn't reporting the
-  keys, as in a password field. It never asks while no list is open.
+  keys, as in a password field. With no list open nothing is asked at intervals.
 - A key that arrives without the modifiers shows that they were let go.
-- After a second without an answer the list stays open until something is chosen or cancelled.
+- After two and a half seconds without an answer it stops asking. The list then stays until macOS says
+  something after all, or something is chosen or cancelled.
 
-Shortcuts that clash, that macOS refuses or that macOS has itself are in `Engine.problems`. Of two that clash,
-the first in the settings works.
+Shortcuts that clash, that macOS refuses, that macOS has itself or that it didn't take back are in
+`Engine.problems`. Of two that clash, the first in the settings works. Checking the keys inside a list for
+clashes is part of reading the settings (C-07).
 
 ## Staying idle
 

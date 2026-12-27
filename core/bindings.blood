@@ -13,6 +13,8 @@ pub enum Action {
 priv struct Binding {
     shortcut: Shortcut
     action: Action
+    /// The modifiers that hold a list open which it opened. Empty when there are none to let go of.
+    holds: Mods
 }
 
 /// A shortcut for Blood's UI package to register. Its press comes back as `Input.Hotkey` with this `id`.
@@ -39,10 +41,12 @@ priv struct Claim {
 pub enum Problem {
     /// Some press fits both. Then only the first of them works.
     Clash { first: Shortcut, second: Shortcut }
-    /// macOS didn't let the app register it. Another app may have it.
+    /// macOS didn't let the app register it or hold back its key. Another app may have it.
     Refused { shortcut: Shortcut }
     /// macOS has this shortcut itself and wasn't told to give it up, or didn't.
     MacosHasIt { shortcut: Shortcut, by: bridge.SystemShortcut }
+    /// The switcher had switched this macOS shortcut off, and macOS didn't switch it on again.
+    MacosLostIt { shortcut: bridge.SystemShortcut }
 }
 
 /// The most shortcuts that Blood's UI package takes.
@@ -50,6 +54,9 @@ priv const MAX_HOTKEYS: u64 = 32
 
 pub struct Bindings {
     priv all: Vec<Binding> = []
+    /// The `Hotkey.id` of the first. Other settings get other numbers, so that a press that is still on its way
+    /// can't mean something else.
+    priv first_id: u32 = 1
     priv hotkeys: Vec<Hotkey> = []
     priv claims: Vec<Claim> = []
     priv clashes: Vec<Problem> = []
@@ -64,12 +71,12 @@ priv const MACOS: [(bridge.SystemShortcut, Shortcut); 5] = [
     (bridge.SystemShortcut.PreviousInputSource, Shortcut { mods: CONTROL, key: Key { code: 49 } }),
 ]
 
-pub fn Bindings.of(settings: Settings) -> Bindings {
-    let b = Bindings {}
+pub fn Bindings.of(settings: Settings, first_id: u32) -> Bindings {
+    let b = Bindings { first_id }
     for i in 0..settings.switchers.len() {
         let s = settings.switchers[i]
-        for shortcut in s.shortcuts { b.add(shortcut, .Switch { switcher: i, back: false }) }
-        for shortcut in s.back { b.add(shortcut, .Switch { switcher: i, back: true }) }
+        for shortcut in s.shortcuts { b.add(shortcut, .Switch { switcher: i, back: false }, holding(shortcut.mods)) }
+        for shortcut in s.back { b.add(shortcut, .Switch { switcher: i, back: true }, holding(shortcut.mods)) }
     }
     // Shift for the other direction is only a default, so it gives way to every shortcut that was asked for.
     for i in 0..settings.switchers.len() {
@@ -77,10 +84,16 @@ pub fn Bindings.of(settings: Settings) -> Bindings {
         if !s.back.is_empty() { continue }
         for shortcut in s.shortcuts {
             let other = Shortcut { mods: shortcut.mods.with(SHIFT), key: shortcut.key }
-            if b.first_like(other) is .None { b.add(other, .Switch { switcher: i, back: true }) }
+            if b.first_like(other) is .None { b.add(other, .Switch { switcher: i, back: true }, shortcut.mods) }
         }
     }
     b
+}
+
+/// Shift only says which way, so letting go of it changes nothing. Alone, it is all there is to let go of.
+priv fn holding(mods: Mods) -> Mods {
+    let without_shift = mods.without(SHIFT)
+    if without_shift.is_empty() { mods } else { without_shift }
 }
 
 /// The first binding that some press shares with `s`.
@@ -89,21 +102,21 @@ priv fn Bindings.first_like(b: Bindings, s: Shortcut) -> Option<Shortcut> {
     .None
 }
 
-priv fn Bindings.add(mut b: Bindings, shortcut: Shortcut, action: Action) {
-    let known = b.first_like(shortcut)
-    if known is .Some(first) {
-        b.clashes.push(.Clash { first, second: shortcut })
-        // The whole of it is taken, so there is nothing left to register.
-        if first == shortcut { return }
-    }
-    b.all.push(Binding { shortcut, action })
+priv fn Bindings.add(mut b: Bindings, shortcut: Shortcut, action: Action, holds: Mods) {
+    if b.first_like(shortcut) is .Some(first) { b.clashes.push(.Clash { first, second: shortcut }) }
+    // When all of it is taken, there is nothing left to register.
+    for known in b.all { if known.shortcut == shortcut { return } }
+    b.all.push(Binding { shortcut, action, holds })
     let mods = shortcut.mods
     if mods.is_sided() || mods.bits & bridge.FN != 0 || b.hotkeys.len() == MAX_HOTKEYS {
-        for held in mods.states() { b.claims.push(Claim { held, keys: .One { code: shortcut.key.code } }) }
+        for held in mods.states() {
+            let claim = Claim { held, keys: .One { code: shortcut.key.code } }
+            if !b.claims.contains(claim) { b.claims.push(claim) }
+        }
         return
     }
     b.hotkeys.push(Hotkey {
-        id: b.all.len().to_u32()
+        id: b.first_id + b.all.len().to_u32() - 1
         code: shortcut.key.code
         command: mods.bits & COMMAND.bits != 0
         option: mods.bits & OPTION.bits != 0
@@ -114,8 +127,8 @@ priv fn Bindings.add(mut b: Bindings, shortcut: Shortcut, action: Action) {
 
 /// The binding of a registered shortcut.
 pub fn Bindings.by_id(b: Bindings, id: u32) -> Option<Binding> {
-    if id == 0 { return .None }
-    b.all.get_cloned(id.to_u64() - 1)
+    if id < b.first_id { return .None }
+    b.all.get_cloned((id - b.first_id).to_u64())
 }
 
 /// The binding that a press of a claimed key means.

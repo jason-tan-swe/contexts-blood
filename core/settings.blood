@@ -22,8 +22,8 @@ pub enum PanelDisplay {
     Pointer
 }
 
-/// What keys do in an open list. The modifiers that hold the list open don't count, so `w` is Command-W in the
-/// Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
+/// What keys do in an open list. The modifiers that the list was opened with may still be held, so `w` is also
+/// Command-W in the Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
 pub struct ListKeys {
     pub next: Vec<Shortcut>
     pub previous: Vec<Shortcut>
@@ -52,6 +52,8 @@ pub struct Settings {
 priv const TAB: Key = Key { code: 48 }
 priv const DOWN: Key = Key { code: 125 }
 priv const UP: Key = Key { code: 126 }
+priv const LEFT: Key = Key { code: 123 }
+priv const RIGHT: Key = Key { code: 124 }
 priv const ENTER: Key = Key { code: 36 }
 priv const KEYPAD_ENTER: Key = Key { code: 76 }
 priv const ESCAPE: Key = Key { code: 53 }
@@ -62,8 +64,8 @@ priv fn letter(c: u32) -> Shortcut { plain(Key.typing(c) ?? Key { code: 0 }) }
 
 pub fn ListKeys.default() -> ListKeys {
     ListKeys {
-        next: [plain(TAB), plain(DOWN)]
-        previous: [Shortcut { mods: SHIFT, key: TAB }, plain(UP)]
+        next: [plain(TAB), plain(DOWN), plain(RIGHT)]
+        previous: [Shortcut { mods: SHIFT, key: TAB }, plain(UP), plain(LEFT)]
         choose: [plain(ENTER), plain(KEYPAD_ENTER)]
         cancel: [plain(ESCAPE)]
         close: [letter('w')]

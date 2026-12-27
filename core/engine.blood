@@ -12,8 +12,9 @@ priv const MS: u64 = 1_000_000
 priv const ASK_EVERY: u64 = 1000 * MS
 /// The same while macOS isn't reporting the modifier keys by itself.
 priv const ASK_EVERY_BLIND: u64 = 50 * MS
-/// When macOS hasn't answered for this long, the list stays open until the user chooses or cancels.
-priv const GIVE_UP_AFTER: u64 = 1000 * MS
+/// When macOS hasn't answered for this long, the engine stops asking. The list then stays open until macOS says
+/// something after all, or the user chooses or cancels.
+priv const GIVE_UP_AFTER: u64 = 2500 * MS
 
 @derive(Copy, Eq, Show)
 pub enum Input {
@@ -23,8 +24,8 @@ pub enum Input {
     Hotkey { id: u32 }
     /// It couldn't be registered.
     HotkeyRefused { id: u32 }
-    /// A key was pressed in the panel, with these modifiers.
-    Press { key: Key, mods: Mods }
+    /// A key was pressed in the panel, with these modifiers. `repeat` when it is held down and comes again.
+    Press { key: Key, mods: Mods, repeat: bool }
     /// The pointer moved onto an item. A panel that opens under a pointer at rest isn't that.
     Point { target: Target }
     Click { target: Target }
@@ -50,6 +51,14 @@ pub struct Panel {
     pub display: Option<bridge.DisplayId> = .None
     /// Letting go of any of these switches. Empty when the list stays until an item is chosen.
     priv hold: Mods = Mods {}
+    /// The modifiers of the shortcut that opened it.
+    priv opened_with: Mods = Mods {}
+    /// The app that the user was in. A same-app list stays with it, also when it hides.
+    priv app: Option<bridge.AppId> = .None
+    /// The question that went out when it opened. What macOS said before the answer may be old news.
+    priv doubt: Option<bridge.Ticket> = .None
+    /// macOS doesn't answer, so nobody knows whether the keys are still held.
+    priv gave_up: bool = false
     priv show_at: u64 = 0
     /// The `World.revision` that `list` was made from.
     priv revision: u64 = 0
@@ -61,8 +70,8 @@ priv struct MacosShortcut {
     enabled: bool
     /// The engine switched it off, so the engine switches it on again.
     ours: bool = false
-    /// The change that is under way.
-    ticket: Option<bridge.Ticket> = .None
+    /// The change that is under way, and what to.
+    change: Option<(bridge.Ticket, bool)> = .None
     /// macOS didn't do it.
     failed: bool = false
 }
@@ -88,6 +97,8 @@ pub struct Engine {
     priv asked: Option<u64> = .None
     priv ask_at: Option<u64> = .None
     priv claims: Vec<Claim> = []
+    /// Claims whose result isn't known yet.
+    priv claiming: Vec<(bridge.Ticket, Shortcut)> = []
     priv raises: Vec<(bridge.Ticket, Target)> = []
     priv rescan: Option<bridge.Ticket> = .None
     priv macos: Vec<MacosShortcut> = []
@@ -97,7 +108,7 @@ pub struct Engine {
     priv seen: u64 = 0
 }
 
-pub fn Engine.new(move settings: Settings) -> Engine { Engine { bindings: Bindings.of(settings), settings } }
+pub fn Engine.new(move settings: Settings) -> Engine { Engine { bindings: Bindings.of(settings, 1), settings } }
 
 /// The shortcuts to register now. None while paused.
 pub fn Engine.hotkeys(e: Engine) -> Vec<Hotkey> { if e.paused { [] } else { e.bindings.hotkeys.clone() } }
@@ -118,8 +129,12 @@ pub fn Engine.problems(e: Engine) -> Vec<Problem> {
     let out = e.bindings.clashes.clone()
     for shortcut in e.refused { out.push(.Refused { shortcut }) }
     for m in e.macos {
-        if e.settings.replace_macos_shortcuts && !m.failed || !m.enabled { continue }
-        if e.bindings.needs(m.which) is .Some(shortcut) { out.push(.MacosHasIt { shortcut, by: m.which }) }
+        if m.enabled {
+            if e.settings.replace_macos_shortcuts && !m.failed { continue }
+            if e.bindings.needs(m.which) is .Some(shortcut) { out.push(.MacosHasIt { shortcut, by: m.which }) }
+        } else if m.ours && m.failed {
+            out.push(.MacosLostIt { shortcut: m.which })
+        }
     }
     out
 }
@@ -127,13 +142,17 @@ pub fn Engine.problems(e: Engine) -> Vec<Problem> {
 /// Goes on with other settings. An open list closes.
 pub fn Engine.use_settings(mut e: Engine, move settings: Settings) needs { bridge.Mac } {
     e.close()
-    e.bindings = Bindings.of(settings)
+    e.bindings = Bindings.of(settings, e.bindings.first_id + e.bindings.all.len().to_u32())
     e.settings = settings
+    e.paused = e.is_paused()
+    e.renew()
+}
+
+/// The shortcuts that should work have changed, so all of them get another chance.
+priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
+    e.hotkeys_revision += 1
     e.refused.clear()
     for m in mut e.macos { m.failed = false }
-    e.hotkeys_revision += 1
-    e.seen = 0
-    e.notice_pause()
     e.sync()
 }
 
@@ -144,10 +163,11 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
         .Wake => {}
         .Hotkey { id } => if !e.paused && e.bindings.by_id(id) is .Some(b) { e.act(b, now) }
         .HotkeyRefused { id } => if e.bindings.by_id(id) is .Some(b) && !e.refused.contains(b.shortcut) { e.refused.push(b.shortcut) }
-        .Press { key, mods } => if e.panel.open {
+        .Press { key, mods, repeat } => if e.panel.open {
             // The panel sees the modifiers itself, except Fn. Without the ones that hold it, they were let go.
-            let hold = e.panel.hold.either_side().without(FN)
-            if hold.held_in(bridge.Modifiers { bits: mods.bits }) { e.press(key, mods) } else { e.choose() }
+            let hold = e.panel.hold.without(FN)
+            let held = e.panel.gave_up || hold.held_in(bridge.Modifiers { bits: mods.bits })
+            if held || bound(e.settings.list_keys.cancel, key, mods) { e.press(key, mods, repeat) } else { e.choose() }
         }
         .Point { target } => if e.find(target) is .Some(i) { e.panel.selected = i }
         .Click { target } => if e.find(target) is .Some(i) {
@@ -175,17 +195,25 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
                 e.world.apply(event)
                 e.scan()
             }
-            .Woke => e.scan()
+            .Woke => {
+                // Much can have changed. If the scan fails, the next list that opens asks for another.
+                e.world.outdated = true
+                e.scan()
+            }
             .Done { ticket, outcome } => e.done(ticket, outcome == .Ok)
-            .ModifiersChanged { held, .. } => e.hold(held)
+            .ModifiersChanged { held, .. } => e.hold(held, now)
             .KeyPressed { press } => e.claimed(press, now)
             .WatchChanged { watch: .Modifiers, running } => {
                 let stopped = e.watching && !running
                 e.watching = running
                 // What is held now, only macOS can say.
-                if stopped { e.ask(now) }
+                if stopped { let _ = e.ask(now) }
             }
-            .SecureInputChanged { on, .. } => e.secure_input = on
+            .SecureInputChanged { on, .. } => {
+                let news = on && !e.secure_input
+                e.secure_input = on
+                if news && e.panel.open { let _ = e.ask(now) }
+            }
             .PermissionChanged { granted } => {
                 let news = granted && e.denied
                 e.denied = !granted
@@ -215,15 +243,20 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
 /// Asks for all that the engine needs from the Mac layer to be switched on.
 priv fn Engine.start(mut e: Engine, now: u64) needs { bridge.Mac } {
     e.claims.clear()
-    for m in mut e.macos { m.failed = false }
-    e.ask(now)
-    e.sync()
+    let _ = e.ask(now)
+    e.renew()
 }
 
 /// Asks what is held. That also switches the watch on again if macOS had stopped it.
-priv fn Engine.ask(mut e: Engine, now: u64) needs { bridge.Mac } {
-    let _ = bridge.Mac.send(.SetWatch { watch: .Modifiers, on: true })
+priv fn Engine.ask(mut e: Engine, now: u64) -> bridge.Ticket needs { bridge.Mac } {
+    let ticket = bridge.Mac.send(.SetWatch { watch: .Modifiers, on: true })
     if e.asked is .None { e.asked = .Some(now) }
+    e.ask_later(now)
+    ticket
+}
+
+/// Plans the next question, if letting go of the keys means anything now.
+priv fn Engine.ask_later(mut e: Engine, now: u64) {
     let every = if e.watching && !e.secure_input { ASK_EVERY } else { ASK_EVERY_BLIND }
     e.ask_at = if e.panel.open && !e.panel.hold.is_empty() { .Some(now + every) } else { .None }
 }
@@ -246,24 +279,49 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, ok: bool) needs { brid
         e.world.raised(target, ok)
         return
     }
-    let change = e.macos.find_index { m => m.ticket == .Some(ticket) }
-    if change is .Some(i) {
-        e.macos[i].ticket = .None
-        if !ok { e.macos[i].failed = true }
-        e.sync()
+    if e.panel.doubt == .Some(ticket) {
+        e.settle()
+        return
     }
+    let claim = e.claiming.find_index { c => c.0 == ticket }
+    if claim is .Some(i) {
+        let shortcut = e.claiming[i].1
+        let _ = e.claiming.try_remove(i)
+        if !ok && !e.refused.contains(shortcut) { e.refused.push(shortcut) }
+        return
+    }
+    for m in mut e.macos {
+        let .Some(change) = m.change else { continue }
+        if change.0 != ticket { continue }
+        m.change = .None
+        if !ok { m.failed = true }
+        // Until macOS has it back, it stays the engine's to give back.
+        if ok && change.1 { m.ours = false }
+    }
+    e.sync()
 }
 
 /// macOS said which modifiers are held.
-priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers) needs { bridge.Mac } {
+priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bridge.Mac } {
     e.held = held
     e.asked = .None
-    if e.panel.open && !e.panel.hold.held_in(held) { e.choose() }
+    if e.panel.gave_up {
+        e.panel.gave_up = false
+        e.ask_later(now)
+    }
+    if e.panel.doubt is .None { e.settle() }
+}
+
+/// What macOS last said about the keys is true now.
+priv fn Engine.settle(mut e: Engine) needs { bridge.Mac } {
+    e.panel.doubt = .None
+    // Without an answer it says nothing.
+    if e.panel.open && e.asked is .None && !e.panel.hold.held_in(e.held) { e.choose() }
 }
 
 /// A claimed key was pressed, so no app and no panel gets it.
 priv fn Engine.claimed(mut e: Engine, press: bridge.KeyPress, now: u64) needs { bridge.Mac } {
-    e.hold(press.held)
+    e.hold(press.held, now)
     let bound: Option<Binding> = if e.paused { .None } else { e.bindings.by_press(Key { code: press.code }, press.held) }
     if bound is .Some(b) {
         // Holding the key down goes through an open list, but opens nothing.
@@ -272,29 +330,27 @@ priv fn Engine.claimed(mut e: Engine, press: bridge.KeyPress, now: u64) needs { 
     }
     if !e.panel.open { return }
     let typed: Option<Key> = if press.text.is_empty() { .None } else { Key.typing(std.text.decode_char(press.text, 0).c) }
-    e.press(typed.unwrap_or(Key { code: press.code }), Mods { bits: press.held.bits })
+    e.press(typed.unwrap_or(Key { code: press.code }), Mods { bits: press.held.bits }, press.repeat)
 }
 
 priv fn Engine.act(mut e: Engine, b: Binding, now: u64) needs { bridge.Mac } {
     match b.action {
         .Switch { switcher, back } => if e.panel.open && e.panel.switcher == switcher {
             e.advance(back)
-            // If the engine had given up on the keys, this press shows that they are held again.
-            if e.panel.hold.is_empty() {
-                e.hold_open(b.shortcut.mods, now)
-                e.sync()
-            }
+            // This press shows that they are held again.
+            if e.panel.gave_up { e.hold_open(now) }
         } else {
-            e.open(switcher, back, b.shortcut.mods, now)
+            e.open(switcher, back, b, now)
         }
     }
 }
 
-priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, mods: Mods, now: u64) needs { bridge.Mac } {
+priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, b: Binding, now: u64) needs { bridge.Mac } {
     if e.world.outdated { e.scan() }
     let display = e.display()
     let options = e.settings.switchers[switcher].list
-    let list = e.world.list(options, display)
+    let app = e.world.current_app()
+    let list = e.world.list_for(options, display, app)
     if list.items.is_empty() {
         e.close()
         return
@@ -303,25 +359,23 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, mods: Mods, now: u
     let selected = if back { (list.current.unwrap_or(0) + count - 1) % count } else { list.start() }
     e.panel = Panel {
         open: true, visible: e.settings.show_after_ms == 0, switcher, selected, display, list
-        show_at: now + e.settings.show_after_ms.to_u64() * MS, revision: e.world.revision
+        app, opened_with: b.shortcut.mods.either_side(), revision: e.world.revision
+        hold: if e.settings.switchers[switcher].hold { b.holds } else { Mods {} }
+        show_at: now + e.settings.show_after_ms.to_u64() * MS
     }
-    e.hold_open(mods, now)
+    e.hold_open(now)
     // Also takes back what the last list had claimed.
     e.sync()
 }
 
-/// The modifiers of the shortcut that was pressed hold the open list, if its switcher works that way.
-priv fn Engine.hold_open(mut e: Engine, mods: Mods, now: u64) needs { bridge.Mac } {
+/// The keys hold the open list from now on. The press of the shortcut can arrive ahead of the news that they are
+/// held, or after they were let go, so macOS has to say which it is.
+priv fn Engine.hold_open(mut e: Engine, now: u64) needs { bridge.Mac } {
+    e.panel.gave_up = false
     e.ask_at = .None
-    // Shift only says which way, so letting go of it changes nothing. Alone, it is all there is to let go of.
-    let without_shift = mods.without(SHIFT)
-    let hold = if without_shift.is_empty() { mods } else { without_shift }
-    if hold.is_empty() || !e.settings.switchers[e.panel.switcher].hold { return }
-    e.panel.hold = hold
+    if e.panel.hold.is_empty() { return }
     e.asked = .None
-    // The press can arrive ahead of the news that the modifiers are held, or after they were let go. Then
-    // macOS has to say which it is.
-    if hold.held_in(e.held) && e.watching && !e.secure_input { e.ask_at = .Some(now + ASK_EVERY) } else { e.ask(now) }
+    e.panel.doubt = .Some(e.ask(now))
 }
 
 priv fn Engine.close(mut e: Engine) needs { bridge.Mac } {
@@ -354,28 +408,59 @@ priv fn Engine.find(e: Engine, target: Target) -> Option<u64> {
     if e.panel.open { e.panel.list.items.find_index { i => i.target == target } } else { .None }
 }
 
-/// A key in the open list.
-priv fn Engine.press(mut e: Engine, key: Key, mods: Mods) needs { bridge.Mac } {
-    let more = mods.either_side().without(e.panel.hold.either_side())
+/// A key in the open list. The modifiers that the list was opened with may still be held, and so may Shift from
+/// going back, so a key that means nothing with them is tried without.
+priv fn Engine.press(mut e: Engine, key: Key, mods: Mods, repeat: bool) needs { bridge.Mac } {
+    let all = mods.either_side()
+    let without = all.without(e.panel.opened_with)
+    for m in [all, without, all.without(SHIFT), without.without(SHIFT)] { if e.key_means(key, m, repeat) { return } }
+}
+
+/// Does what the key with exactly these modifiers is for. Whether it is for anything.
+priv fn Engine.key_means(mut e: Engine, key: Key, mods: Mods, repeat: bool) -> bool needs { bridge.Mac } {
     let k = e.settings.list_keys
-    if bound(k.choose, key, more) { e.choose() }
-    else if bound(k.cancel, key, more) { e.close() }
-    else if bound(k.next, key, more) { e.advance(false) }
-    else if bound(k.previous, key, more) { e.advance(true) }
-    else {
-        let item = e.panel.list.items[e.panel.selected]
-        let window: Option<bridge.WindowId> = match item.target { .Window { id } => .Some(id), .App { .. } => .None }
-        if bound(k.quit, key, more) {
-            let _ = bridge.Mac.send(.QuitApp { app: item.app })
-        } else if bound(k.hide, key, more) {
-            if e.world.app(item.app) is .Some(a) { let _ = bridge.Mac.send(.HideApp { app: item.app, on: !a.app.hidden }) }
-        } else if window is .Some(id) {
-            if bound(k.close, key, more) { let _ = bridge.Mac.send(.CloseWindow { window: id }) }
-            else if bound(k.minimize, key, more) {
-                if e.world.window(id) is .Some(w) { let _ = bridge.Mac.send(.MinimizeWindow { window: id, on: !w.window.minimized }) }
-            }
-        }
+    if bound(k.next, key, mods) {
+        e.advance(false)
+        return true
     }
+    if bound(k.previous, key, mods) {
+        e.advance(true)
+        return true
+    }
+    let action: Option<ItemAction> = if bound(k.choose, key, mods) { .Some(.Choose) }
+        else if bound(k.cancel, key, mods) { .Some(.Cancel) }
+        else if bound(k.close, key, mods) { .Some(.Close) }
+        else if bound(k.quit, key, mods) { .Some(.Quit) }
+        else if bound(k.minimize, key, mods) { .Some(.Minimize) }
+        else if bound(k.hide, key, mods) { .Some(.Hide) }
+        else { .None }
+    // Holding such a key down would go on with the next item, which nobody asked for.
+    if action is .Some(a) && !repeat { e.on_item(a) }
+    action.is_some()
+}
+
+@derive(Copy)
+priv enum ItemAction { Choose, Cancel, Close, Quit, Minimize, Hide }
+
+/// Does something with the selected item.
+priv fn Engine.on_item(mut e: Engine, action: ItemAction) needs { bridge.Mac } {
+    let item = e.panel.list.items[e.panel.selected]
+    let window: Option<view WindowEntry> = match item.target { .Window { id } => e.world.window(id), .App { .. } => .None }
+    let command: bridge.Command = match action {
+        .Choose => {
+            e.choose()
+            return
+        }
+        .Cancel => {
+            e.close()
+            return
+        }
+        .Close => match window { .Some(w) => .CloseWindow { window: w.window.id }, .None => return }
+        .Minimize => match window { .Some(w) => .MinimizeWindow { window: w.window.id, on: !w.window.minimized }, .None => return }
+        .Quit => .QuitApp { app: item.app }
+        .Hide => match e.world.app(item.app) { .Some(a) => .HideApp { app: item.app, on: !a.app.hidden }, .None => return }
+    }
+    let _ = bridge.Mac.send(command)
 }
 
 priv fn bound(shortcuts: Vec<Shortcut>, key: Key, mods: Mods) -> bool {
@@ -389,11 +474,12 @@ priv fn Engine.on_time(mut e: Engine, now: u64) needs { bridge.Mac } {
     if now >= e.panel.show_at { e.panel.visible = true }
     if e.ask_at is .Some(at) && now >= at {
         if e.asked is .Some(since) && now - since >= GIVE_UP_AFTER {
-            // Nobody can say when the keys are let go. The list stays, and Enter, a click or Escape ends it.
-            e.panel.hold = Mods {}
+            e.panel.gave_up = true
             e.ask_at = .None
         } else {
-            e.ask(now)
+            // The result of the first question should have come long ago, so go by what macOS has said.
+            if e.panel.doubt.is_some() { e.settle() }
+            if e.panel.open { let _ = e.ask(now) }
         }
     }
 }
@@ -404,7 +490,7 @@ priv fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open || e.panel.revision == e.world.revision { return }
     let selected = e.panel.list.items[e.panel.selected].target
     let options = e.settings.switchers[e.panel.switcher].list
-    let list = e.panel.list.updated(e.world.list(options, e.panel.display))
+    let list = e.panel.list.updated(e.world.list_for(options, e.panel.display, e.panel.app))
     if list.items.is_empty() {
         e.close()
         return
@@ -425,15 +511,18 @@ priv fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
 
 priv fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
     e.seen = e.world.revision
-    let paused = match e.world.front {
+    let paused = e.is_paused()
+    if paused == e.paused { return }
+    e.paused = paused
+    if paused { e.close() }
+    e.renew()
+}
+
+priv fn Engine.is_paused(e: Engine) -> bool {
+    match e.world.front {
         .Some(id) => match e.world.app(id) { .Some(a) => ignores_app(e.settings.paused_in, a), .None => false }
         .None => false
     }
-    if paused == e.paused { return }
-    e.paused = paused
-    e.hotkeys_revision += 1
-    if paused { e.close() }
-    e.sync()
 }
 
 /// Makes the claimed keys and the macOS shortcuts what they should be now.
@@ -444,18 +533,21 @@ priv fn Engine.sync(mut e: Engine) needs { bridge.Mac } {
         for held in e.panel.hold.states() { wanted.push(Claim { held, keys: .LettersAndDigits }) }
     }
     for c in e.claims { if !wanted.contains(c) { let _ = bridge.Mac.send(.ClaimKeys { held: c.held, keys: c.keys, on: false }) } }
-    for c in wanted { if !e.claims.contains(c) { let _ = bridge.Mac.send(.ClaimKeys { held: c.held, keys: c.keys, on: true }) } }
+    for c in wanted {
+        if e.claims.contains(c) { continue }
+        let ticket = bridge.Mac.send(.ClaimKeys { held: c.held, keys: c.keys, on: true })
+        if c.keys is .One { code } && e.bindings.by_press(Key { code }, c.held) is .Some(b) { e.claiming.push((ticket, b.shortcut)) }
+    }
     e.claims = wanted
 
     for m in mut e.macos {
-        if m.ticket.is_some() || m.failed { continue }
+        if m.change.is_some() || m.failed { continue }
         let off = !e.paused && e.settings.replace_macos_shortcuts && e.bindings.needs(m.which).is_some()
         if off && m.enabled {
             m.ours = true
-            m.ticket = .Some(bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: false }))
+            m.change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: false }), false))
         } else if !off && !m.enabled && m.ours {
-            m.ours = false
-            m.ticket = .Some(bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: true }))
+            m.change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: true }), true))
         }
     }
 }

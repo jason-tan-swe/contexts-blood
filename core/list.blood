@@ -152,8 +152,12 @@ pub fn List.updated(l: List, move fresh: List) -> List {
 
 /// The list that `options` describe. `display` is where it is shown, and only matters for `this_display`.
 pub fn World.list(w: World, options: ListOptions, display: Option<bridge.DisplayId>) -> List {
+    w.list_for(options, display, w.current_app())
+}
+
+/// The same, with the app that `Scope.CurrentApp` means.
+pub fn World.list_for(w: World, options: ListOptions, display: Option<bridge.DisplayId>, app: Option<bridge.AppId>) -> List {
     let current = w.current()
-    let current_app = w.current_app()
     let items: Vec<Item> = []
     let tabs: Vec<bridge.WindowId> = []
 
@@ -173,7 +177,7 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
             tabs.push(group)
         }
         let .Some(a) = w.app(e.window.app) else { continue }
-        if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
+        if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
         if !on_space(w, e.window, options.spaces) { continue }
         if options.this_display && e.window.display is .Some(d) && display is .Some(here) && d != here { continue }
         if ignores_window(options.ignore, a, e) { continue }
@@ -185,7 +189,7 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
         items.push(Item { target, app: a.app.id, last: place == .Last && current != .Some(target) })
     }
 
-    if options.windowless != .LeftOut { w.add_windowless(options, mut items) }
+    if options.windowless != .LeftOut { w.add_windowless(options, app, mut items) }
     w.arrange(options, move items)
 }
 
@@ -207,13 +211,12 @@ priv fn on_space(w: World, window: bridge.Window, filter: SpaceFilter) -> bool {
 }
 
 /// Puts the apps without a window among the windows, by when they were last used.
-priv fn World.add_windowless(w: World, options: ListOptions, mut items: Vec<Item>) {
+priv fn World.add_windowless(w: World, options: ListOptions, app: Option<bridge.AppId>, mut items: Vec<Item>) {
     let current = w.current()
-    let current_app = w.current_app()
     let apps: Vec<(u64, Item)> = []
     for a in w.apps {
         if a.app.background { continue }
-        if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
+        if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
         if has_windows(w, a.app.id) || ignores_app(options.ignore, a) { continue }
         let place = options.windowless
         if a.app.hidden { place = place.or_later(options.hidden) }
