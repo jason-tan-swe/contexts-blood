@@ -1,6 +1,6 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -3250,6 +3250,12 @@ static uint64_t blood_ui_poll_impl(
+@@ -3248,6 +3248,12 @@ static uint64_t blood_ui_poll_impl(
                          }
                      } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
                          bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;

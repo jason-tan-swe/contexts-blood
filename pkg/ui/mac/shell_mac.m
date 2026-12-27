@@ -1543,7 +1543,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
     BORROW_SHELL(s, self.shellHandle);
-    if (!s || !s->metal || newSize.width < 10 || newSize.height < 10) return;
+    if (!s || !s->metal || newSize.width < 1 || newSize.height < 1) return;
+    if (!s->is_panel && (newSize.width < 10 || newSize.height < 10)) return;
     float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     if (s->window) {
         float bs = (float)s->window.backingScaleFactor;
@@ -4023,7 +4024,8 @@ static bool mac_frame_intersects_visible_screens(NSRect want, const NSRect *visi
 
 static bool mac_frame_on_any_screen(NSRect want) {
     for (NSScreen *scr in [NSScreen screens]) {
-        NSRect vf = scr.visibleFrame;
+        // The menu bar and the Dock count too, so that a panel can be at the edge that the Dock is on.
+        NSRect vf = scr.frame;
         if (mac_frame_intersects_visible_screens(want, &vf, 1u)) {
             return true;
         }
@@ -4371,7 +4373,8 @@ float blood_ui_ui_scale(uint64_t host) {
 
 void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
     BORROW_SHELL(s, host);
-    if (!s || w_pt < 10u || h_pt < 10u) return;
+    if (!s || w_pt < 1u || h_pt < 1u) return;
+    if (!s->is_panel && (w_pt < 10u || h_pt < 10u)) return;
     uint32_t min_w_u = s->min_w_pt > 0.0f ? (uint32_t)ceilf(s->min_w_pt) : 0u;
     uint32_t min_h_u = s->min_h_pt > 0.0f ? (uint32_t)ceilf(s->min_h_pt) : 0u;
     if (w_pt < min_w_u) w_pt = min_w_u;

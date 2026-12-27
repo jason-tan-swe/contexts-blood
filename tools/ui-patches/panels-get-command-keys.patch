@@ -1,6 +1,6 @@
 --- a/pkg/ui/mac/shell_mac.m
 +++ b/pkg/ui/mac/shell_mac.m
-@@ -3275,8 +3275,9 @@ static uint64_t blood_ui_poll_impl(
+@@ -3276,8 +3276,9 @@ static uint64_t blood_ui_poll_impl(
                          // A Cmd chord the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there
                          // and nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                          // Release borrow before menu dispatch and re-borrow afterward in case the window closed.

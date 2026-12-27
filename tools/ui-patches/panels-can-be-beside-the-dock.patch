@@ -1,0 +1,12 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -4013,7 +4013,8 @@ static bool mac_frame_intersects_visible_screens(NSRect want, const NSRect *visi
+ 
+ static bool mac_frame_on_any_screen(NSRect want) {
+     for (NSScreen *scr in [NSScreen screens]) {
+-        NSRect vf = scr.visibleFrame;
++        // The menu bar and the Dock count too, so that a panel can be at the edge that the Dock is on.
++        NSRect vf = scr.frame;
+         if (mac_frame_intersects_visible_screens(want, &vf, 1u)) {
+             return true;
+         }
