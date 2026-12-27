@@ -39,9 +39,11 @@ core.
 - A window that is missing from its app's list but still exists is kept for a second, because it may be on its
   way to full screen.
 - **Raising** follows [probe.md](probe.md): the private calls, then the Accessibility action, then a look at
-  what is in front. A window with a sheet counts as having the keyboard when its sheet has it. If it is the wrong window, it pushes again after 0.3, 1 and 2 seconds, and gives up after 3.
+  what is in front. If it is the wrong window, it pushes again after 0.3, 1 and 2 seconds, and gives up after 3.
   It stops as soon as the user or the core goes elsewhere, and then says `Ok`. In the first quarter of a second
   another app that comes to the front doesn't count, because macOS may still be telling about an earlier switch.
+- A window with a sheet counts as having the keyboard when its sheet has it. One that its app keeps behind a window
+  of its own counts as in front after a second push. Behind a modal dialog the answer can be `Refused`.
 
 ## Keys
 

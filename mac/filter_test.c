@@ -182,7 +182,13 @@ static void scrolling_goes_on_when_it_was_no_gesture(void) {
     CHECK(!begins(&filter));
     filter_hold_scroll(&filter, false, 2);
     filter_lifted(&filter);
-    CHECK(filter.hold == SCROLL_FREE);
+    CHECK(!scrolls(&filter) && begins(&filter));
+    // It ended while it was held, and one finger is still down. Its momentum is part of it.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!rests(&filter) && !ends(&filter));
+    filter_hold_scroll(&filter, false, 1);
+    CHECK(!scrolls(&filter));
+    CHECK(begins(&filter));
     filter_hold_scroll(&filter, true, 2);
     CHECK(!begins(&filter));
     filter_hold_scroll(&filter, false, 2);

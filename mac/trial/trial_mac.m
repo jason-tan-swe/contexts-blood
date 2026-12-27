@@ -235,7 +235,11 @@ void trial_wake(void) {
     NSWindow *window = [self find:first];
     if ([what isEqual:@"open"]) [[self make:first] makeKeyAndOrderFront:nil];
     else if ([what isEqual:@"behind"]) [[self make:first] orderBack:nil];
-    else if ([what isEqual:@"flash"]) {
+    else if ([what isEqual:@"everywhere"]) {
+        NSWindow *everywhere = [self make:first];
+        everywhere.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces;
+        [everywhere makeKeyAndOrderFront:nil];
+    } else if ([what isEqual:@"flash"]) {
         // Windows that are gone again before anyone had a good look at them.
         for (int i = 0; i < first.intValue; i++) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, i * 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{

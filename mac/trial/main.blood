@@ -416,6 +416,17 @@ fn raising(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let dialog = number(w, pid, "Ask")
     let right = if is_ok(behind) { is_front(w, two) } else { behind == .Some(.Refused) && w.focused == .Some(dialog) }
     note(mut w, "raising a window behind a modal dialog says what came of it ($ms ms)", unless(asks && right && ms < 2000, "listed $asks, $behind, focus ${w.focused}, in front ${Trial.front_window()}, wanted $two, the dialog is $dialog"))
+    // Its app is in front already, and no push arrives.
+    let _ = send(mut w, .ActivateApp { app: helper })
+    let asked = until(mut w, 2000, { x => x.focused == .Some(dialog) })
+    if asked {
+        let _ = Trial.pretend(NEVER)
+        let stuck = send(mut w, .RaiseWindow { window: two })
+        let _ = Trial.pretend(NOTHING)
+        note(mut w, "a raise that can't get past the dialog says so", unless(stuck == .Some(.Refused) && w.focused == .Some(dialog), "$stuck, focus ${w.focused}, the dialog is $dialog"))
+    } else {
+        note(mut w, "a raise that can't get past the dialog says so", "the dialog has no keyboard: ${w.focused}, the dialog is $dialog")
+    }
     say(pid, "unmodal Ask")
     let _ = until(mut w, 3000, { x => only(x, pid, "One, Two") })
 
@@ -496,6 +507,19 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
     let gone_there = until(mut w, 5000, { x => x.front == .Some(bridge.AppId { pid: other }) || x.done.contains(ticket) })
     let ended = until(mut w, 300, { x => x.done.contains(ticket) })
     note(mut w, "a raise ends when the user goes elsewhere", unless(gone_there && w.front == .Some(bridge.AppId { pid: other }) && ended && is_ok(w.done.lookup(ticket)), "${w.done.lookup(ticket)} ${w.front}"))
+    let undone = bridge.Mac.send(.RaiseWindow { window: one }).number
+    wait(mut w, 100)
+    let _ = send(mut w, .MinimizeWindow { window: one, on: true })
+    let given_up = until(mut w, 1000, { x => x.done.contains(undone) })
+    let _ = Trial.pretend(NOTHING)
+    let down = is_minimized(mut w, pid, "One", true)
+    wait(mut w, 1500)
+    let still = if titled(w, pid, "One") is .Some(t) { t.minimized } else { false }
+    note(mut w, "a raise doesn't undo a minimize that comes after it", unless(given_up && down && still, "ended $given_up, minimized $down, and still $still"))
+    let _ = send(mut w, .MinimizeWindow { window: one, on: false })
+    let _ = is_minimized(mut w, pid, "One", false)
+    leave(mut w)
+    let _ = Trial.pretend(NEVER)
     let refused = send(mut w, .RaiseWindow { window: one })
     note(mut w, "a raise that never works says so", unless(refused == .Some(.Refused), "$refused"))
     let _ = Trial.pretend(NOTHING)
@@ -504,6 +528,9 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
 
 /// Leaves window One full screen and in front, and two Mac tabs on the Space behind it.
 fn full_screen(mut w: World, pid: i32, other: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
+    say(other, "everywhere Sticky")
+    let _ = until(mut w, 3000, { x => titled(x, other, "Sticky").is_some() })
+    let sticky = number(w, other, "Sticky")
     say(pid, "open Tab1")
     let _ = until(mut w, 3000, { x => titled(x, pid, "Tab1").is_some() })
     say(pid, "tab Tab1 Tab2")
@@ -521,6 +548,9 @@ fn full_screen(mut w: World, pid: i32, other: i32) needs { Trial, bridge.Mac, st
     say(other, "behind Behind")
     let behind = until(mut w, 4000, { x => titled(x, other, "Behind").is_some() })
     note(mut w, "a window that opens out of sight is listed", unless(behind && space_of(w, other, "Behind") == before, "${titles(w, other)} ${titled(w, other, "Behind")}, the Space is $before"))
+    // Opening Behind made the layer look at that app again.
+    wait(mut w, 1500)
+    note(mut w, "a window on every Space stays listed", unless(sticky.number != 0 && !w.closed.contains(sticky) && titled(w, other, "Sticky").is_some(), "${titled(w, other, "Sticky")}, closed ${w.closed.contains(sticky)}"))
     let _ = Trial.pretend(FIND_NOTHING)
     say(other, "behind Later")
     wait(mut w, 1500)
@@ -893,6 +923,8 @@ fn every_check() -> u8 needs { Trial, mac.Shim, std.sys.Stdio } {
     try {
         provide { mac.Live() } {
             first_scan(mut w, pid)
+            let one = number(w, pid, "One")
+            let two = number(w, pid, "Two")
             spaces(mut w, pid)
             changes(mut w, pid)
             tabs(mut w, pid)
@@ -902,8 +934,7 @@ fn every_check() -> u8 needs { Trial, mac.Shim, std.sys.Stdio } {
             shortcuts(mut w)
             let other = two_apps(mut w, pid)
             full_screen(mut w, pid, other)
-            let stayed = !w.closed.contains(number(w, pid, "One")) && !w.closed.contains(number(w, pid, "Two"))
-            note(mut w, "windows that stay open are never said to be closed", unless(stayed, "${w.closed}, One is ${number(w, pid, "One")}, Two is ${number(w, pid, "Two")}"))
+            note(mut w, "windows that stay open are never said to be closed", unless(!w.closed.contains(one) && !w.closed.contains(two), "${w.closed}, One is $one, Two is $two"))
             Trial.helper_stop(other)
         }
         steady(mut w)

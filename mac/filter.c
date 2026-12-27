@@ -61,29 +61,35 @@ void filter_hold_scroll(ScrollFilter *filter, bool on, uint32_t fingers) {
     if (on && fingers) {
         // What is still dropped after an earlier hold isn't news to any app.
         if (filter->hold == SCROLL_FREE) filter->app_waits = true;
-        if (filter->hold != SCROLL_HELD) filter->dropped_begin = filter->hold == SCROLL_RESUMING;
+        if (filter->hold != SCROLL_HELD) {
+            filter->dropped_begin = filter->hold == SCROLL_RESUMING;
+            filter->over = false;
+        }
         filter->hold = SCROLL_HELD;
     } else if (!on && filter->hold == SCROLL_HELD) {
         // It wasn't a gesture after all, so the fingers scroll whatever is below them.
-        filter->hold = filter->dropped_begin ? SCROLL_RESUMING : SCROLL_FREE;
+        filter->hold = filter->over ? SCROLL_ENDING : filter->dropped_begin ? SCROLL_RESUMING : SCROLL_FREE;
     }
 }
 
 void filter_lifted(ScrollFilter *filter) {
-    if (filter->hold == SCROLL_HELD) filter->hold = SCROLL_ENDING;
-    else if (filter->hold == SCROLL_RESUMING) filter->hold = SCROLL_FREE;
+    if (filter->hold != SCROLL_FREE) filter->hold = SCROLL_ENDING;
 }
 
 ScrollVerdict filter_scroll(ScrollFilter *filter, ScrollEvent event) {
     bool begins = event.may_begin || event.began;
     if (begins && filter->hold != SCROLL_HELD) filter->hold = SCROLL_FREE;
     if (filter->hold == SCROLL_FREE) return SCROLL_PASSES;
-    if (begins) filter->dropped_begin = true;
+    if (begins) {
+        filter->dropped_begin = true;
+        filter->over = false;
+    }
     // The app won't see this gesture begin. After `began` alone it may have seen `may_begin` before the hold.
     if (event.may_begin) filter->app_waits = false;
     if (event.ended) {
         bool waits = filter->app_waits;
         filter->app_waits = filter->dropped_begin = false;
+        filter->over = true;
         if (filter->hold == SCROLL_RESUMING) filter->hold = SCROLL_ENDING;
         return waits ? SCROLL_PASSES : SCROLL_DROPPED;
     }

@@ -98,6 +98,8 @@ static void read_hidden_windows(void) {
     NSMutableArray *out_of_sight = [NSMutableArray array];
     for (NSNumber *space in spaces)
         if (![visible containsObject:space]) [out_of_sight addObject:space];
+    for (NSNumber *tile in tiles)
+        if (![visible containsObject:tiles[tile]]) [out_of_sight addObject:tile];
     NSArray<NSNumber *> *(^windows)(uint32_t) = ^NSArray<NSNumber *> *(uint32_t options) {
         uint64_t set = 0, clear = 0;
         if (!out_of_sight.count) return @[];
@@ -215,23 +217,26 @@ void spaces_place(NSArray<Window *> *windows) {
         // 7 asks about every kind of Space.
         NSArray<NSNumber *> *on = !SLSCopySpacesForWindows ? nil
             : CFBridgingRelease(SLSCopySpacesForWindows(connection(), 7, (__bridge CFArrayRef)@[@(window->number)]));
-        window->everywhere = on.count > 1;
-        window->out_of_sight = on.count > 0;
+        NSMutableSet<NSNumber *> *mine = [NSMutableSet set];
+        for (NSNumber *part in on) [mine addObject:tiles[part] ?: part];
+        window->everywhere = mine.count > 1;
+        window->space = mine.count == 1 ? mine.allObjects.firstObject.unsignedLongLongValue : 0;
+        window->out_of_sight = mine.count > 0;
         window->strange = NO;
-        for (NSNumber *part in on) {
-            NSNumber *space = tiles[part] ?: part;
-            window->space = window->everywhere ? 0 : space.unsignedLongLongValue;
+        for (NSNumber *space in mine) {
             window->out_of_sight = window->out_of_sight && ![visible containsObject:space];
             window->strange = window->strange || !spaces[space];
         }
-        if (!on.count) window->space = 0;
         strange = strange || window->strange;
     }
     // A Space that the user just made, which macOS announces only when it shows.
-    if (strange && uptime() - spaces_read > 0.5) spaces_refresh();
+    if (strange && uptime() - spaces_read > 0.5) {
+        spaces_refresh();
+        spaces_place(windows);
+    }
 }
 
-BOOL spaces_hide(Window *window) { return window->out_of_sight && (window->strange || !spaces_tab_behind(window, NO)); }
+BOOL spaces_hide(Window *window) { return window->out_of_sight && (window->strange || window->everywhere || !spaces_tab_behind(window, NO)); }
 
 NSSet<NSNumber *> *spaces_existing(NSSet<NSNumber *> *numbers) {
     NSMutableSet *existing = [NSMutableSet set];

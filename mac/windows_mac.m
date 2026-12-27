@@ -79,6 +79,9 @@ static CGWindowID told_focus;
 // For raising and the other actions, which must not wait behind a slow app.
 static dispatch_queue_t actions;
 static uint32_t last_raise;
+// What that raise is for.
+static CGWindowID raised_window;
+static pid_t raised_app;
 
 // MARK: Asking an app
 
@@ -761,7 +764,7 @@ void window_close(CGWindowID number, Finish finish) {
 static void end_raise(void) { __atomic_add_fetch(&last_raise, 1, __ATOMIC_ACQ_REL); }
 
 void window_minimize(CGWindowID number, BOOL on, Finish finish) {
-    if (on) end_raise();
+    if (on && number == raised_window) end_raise();
     act(number, finish, ^(id element) { return outcome_of(set(element, kAXMinimizedAttribute, on)); });
 }
 
@@ -832,7 +835,7 @@ static const NSTimeInterval OLD_NEWS_SECONDS = 0.25;
 static OutcomeCode raise_until_front(App *app, id element, CGWindowID number, BOOL minimized, NSTimeInterval start, uint32_t mine) {
     AXError raised = kAXErrorSuccess;
     BOOL had_keyboard = NO;
-    int with_keyboard = 0, without_keyboard = 0;
+    int with_keyboard = 0, without_keyboard = 0, behind_dialog = 0;
     // A newer switch wins, whether the core asked for it or the user made it.
     BOOL (^over)(void) = ^{ return (BOOL)(__atomic_load_n(&last_raise, __ATOMIC_ACQUIRE) != mine || left_since(app->pid, start + OLD_NEWS_SECONDS)); };
     for (int pushes = 0;; usleep(LOOK_SECONDS * USEC_PER_SEC)) {
@@ -851,10 +854,11 @@ static OutcomeCode raise_until_front(App *app, id element, CGWindowID number, BO
         id focused = focused_window(app->element, NULL);
         BOOL has_keyboard = number_of(focused) == number;
         with_keyboard = has_keyboard ? with_keyboard + 1 : 0;
-        // An app may keep a window of its own in front of the one that has the keyboard.
-        if (has_keyboard && in_front(number, app, with_keyboard >= 5)) return OutcomeCode_Ok;
+        // An app may keep a window of its own in front of the one that has the keyboard. Pushing once more tells.
+        if (has_keyboard && in_front(number, app, pushes > 1 && with_keyboard >= 5)) return OutcomeCode_Ok;
         // The app is in front and lets nobody past a dialog of its own.
-        if (pushes && focused && !has_keyboard && [copy(focused, kAXModalAttribute, NULL) boolValue]) return OutcomeCode_Refused;
+        behind_dialog = focused && !has_keyboard && [copy(focused, kAXModalAttribute, NULL) boolValue] ? behind_dialog + 1 : 0;
+        if (behind_dialog >= 5) return OutcomeCode_Refused;
         // The user went on to another window of the same app.
         had_keyboard = had_keyboard || has_keyboard;
         without_keyboard = has_keyboard ? 0 : without_keyboard + 1;
@@ -870,6 +874,8 @@ void window_raise(CGWindowID number, Finish finish) {
     id element = window->element;
     BOOL minimized = window->minimized;
     NSTimeInterval start = uptime();
+    raised_window = number;
+    raised_app = app->pid;
     uint32_t mine = __atomic_add_fetch(&last_raise, 1, __ATOMIC_ACQ_REL);
     dispatch_async(actions, ^{
         OutcomeCode outcome;
@@ -907,7 +913,7 @@ void app_activate(pid_t pid, Finish finish) {
 void app_hide(pid_t pid, BOOL on, Finish finish) {
     App *app = apps[@(pid)];
     if (!app) return finish(OutcomeCode_Gone);
-    if (on) end_raise();
+    if (on && pid == raised_app) end_raise();
     id element = app->element;
     dispatch_async(actions, ^{ finish(outcome_of(set(element, kAXHiddenAttribute, on))); });
 }

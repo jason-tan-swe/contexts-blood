@@ -52,8 +52,8 @@ enum { SCROLL_PASSES = 0, SCROLL_DROPPED = 1, SCROLL_PASSES_AS_BEGIN = 2 };
 
 typedef struct {
     uint32_t hold;
-    // A beginning was dropped since the hold started.
-    bool dropped_begin;
+    // Since the hold started: the last scrolling's beginning was dropped, and it has ended.
+    bool dropped_begin, over;
     // The scrolling that is dropped now began before the hold, so an app is still waiting for its end.
     bool app_waits;
 } ScrollFilter;

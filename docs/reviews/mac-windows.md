@@ -79,3 +79,14 @@ Turned down:
   request for that to one copy.
 - An app that is opened just before another window is raised could come forward last. It can't be withdrawn, and the
   core learns what is in front.
+
+## Round 4: approved
+
+Four new checkers with the same models, on commit `9040041`. None had a major finding, and all four confirmed the fixes
+and the change to scrolling. These minor ones were fixed afterwards: a raise accepted a window of the same app in front too
+early, one look at a modal dialog was enough to refuse a raise, minimizing or hiding one window ended the raise of
+another, both halves of Split View could count as two Spaces, and momentum could reach an app that saw no scroll begin.
+The trial now also has a window on every Space, a minimize during a raise, and a raise that can't get past a dialog.
+
+Turned down: a window that one search missed and that is minimized when its Space shows turns up only at its app's next
+report. Searching for it at every change of Spaces is what round 3 took out.
