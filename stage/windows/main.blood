@@ -44,6 +44,8 @@ priv fn thin_sidebar() -> Vec<str> needs { ui.WindowHost } {
             if step.1 > 2.0 { say(mut r, mut m, win, .Side { display: display.id, hand: .At { row: .Some(1) } }) }
             if step.0.starts_with("at rest ") { say(mut r, mut m, win, .Side { display: display.id, hand: .Left }) }
             let x = left_edge(mut r, win)
+            let w = match r.window(win) { .Some(w) => w.w, .None => 0.0 }
+            if w != step.1 { wrong.push("The sidebar ${step.0} is $w wide and not ${step.1}.") }
             if x != right - step.1 { wrong.push("The sidebar ${step.0} starts at $x and not at ${right - step.1}.") }
         }
     }

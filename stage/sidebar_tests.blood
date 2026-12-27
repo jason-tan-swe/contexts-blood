@@ -84,6 +84,15 @@ test "only a whole click on one item switches, and headings do nothing" {
         s.button(LEFT, false, 10.0, row(3))
         s.button(LEFT, true, 10.0, row(2))
         s.button(LEFT, false, 400.0, row(2))
+        // The right button in between is a change of mind too.
+        s.button(LEFT, true, 10.0, row(2))
+        s.right_click(LEFT, 10.0, row(2))
+        s.click(LEFT, 10.0, row(0))
+        s.button(LEFT, true, 10.0, row(2))
+        s.event(LEFT, ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 160, (row(2) * 16.0).to_i32())
+        s.event(LEFT, ui.engine.EV_DOWN, 1 << ui.engine.BUTTON_SHIFT, 160, (row(3) * 16.0).to_i32())
+        assert s.on(LEFT).len() == 6
+        s.button(LEFT, false, 10.0, row(2))
         assert orders() == []
     }
 }
@@ -339,6 +348,12 @@ test "shortcuts can be paused in an app, and work again after" {
         assert s.on(LEFT)[7] == "* Resume shortcuts in Mail"
         s.click(LEFT, 10.0, row(7))
         assert DeskControl.registered() == all
+        // Where the settings pause them, the menu can't change it.
+        let settings = core.Settings.default()
+        if core.Rule.new(.Some("Mail"), .None) is .Some(r) { settings.paused_in.push(r) }
+        s.use_settings(move settings)
+        s.right_click(LEFT, 10.0, row(1))
+        assert s.on(LEFT).len() == 7 && s.on(LEFT)[6] == "* Don't list Mail"
     }
 }
 
@@ -460,6 +475,48 @@ test "what is above a window that closes doesn't move, and nothing does while a 
     }
 }
 
+test "a sidebar that gets shorter than the pointer is low closes" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let windows: Vec<(str, str)> = [("Mail", "Inbox")]
+        for i in 0..6u64 { windows.push(("Safari", "Page $i")) }
+        let ids = open_windows(windows)
+        let settings = core.Settings.default()
+        settings.sidebar.list.group = .None
+        let s = Stage.open(move settings)
+        // Its last row is gone.
+        s.point(LEFT, 10.0, row(6))
+        assert s.frame(LEFT)[2] == 260.0
+        bridge.Mac.FakeControl.close_window(ids[1])
+        s.turn()
+        assert s.frame(LEFT)[2] == 36.0
+        // What was chosen in a menu takes most rows away.
+        s.right_click(LEFT, 10.0, row(1))
+        assert s.on(LEFT)[6] == "* Don't list Safari"
+        s.click(LEFT, 10.0, row(6))
+        assert s.icons(LEFT) == ["Mail"] && s.frame(LEFT)[2] == 36.0
+    }
+}
+
+test "a list that grows under the pointer ends where the display does" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows(numbered(3))
+        let settings = core.Settings.default()
+        settings.sidebar.list.group = .None
+        let s = Stage.open(move settings)
+        s.point(LEFT, 10.0, row(1))
+        let top = s.frame(LEFT)[1] + s.frame(LEFT)[3]
+        let _ = open_windows(numbered(50))
+        s.turn()
+        assert s.frame(LEFT)[1] >= 0.0 && s.frame(LEFT)[1] < ROW && s.frame(LEFT)[1] + s.frame(LEFT)[3] == top
+        // On a display that got much lower, it starts anew.
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: bridge.Display { height: 420.0, ..MAIN_DISPLAY } })
+        s.turn()
+        assert s.frame(LEFT)[2] == 36.0 && s.icons(LEFT).len() > 5
+    }
+}
+
 test "the only app that is listed can't be left out" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
@@ -467,6 +524,24 @@ test "the only app that is listed can't be left out" {
         let s = Stage.open(core.Settings.default())
         s.right_click(LEFT, 10.0, row(1))
         for line in s.on(LEFT) { assert !line.contains("list") }
+    }
+}
+
+test "the sidebar that the pointer left for another display's is up to date" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: SECOND_DISPLAY })
+        let _ = open_windows([("Notes", "Shopping"), ("Safari", "News"), ("Mail", "Inbox")])
+        let settings = core.Settings.default()
+        settings.sidebar.list.group = .None
+        let s = Stage.open(move settings)
+        s.right_click(LEFT, 10.0, row(0))
+        bridge.Mac.FakeControl.quit_app(bridge.AppId { pid: 102 })
+        s.turn()
+        assert s.icons(SECOND) == ["Mail", "Notes"]
+        s.point(SECOND, 10.0, row(0))
+        s.leave(LEFT)
+        assert s.icons(LEFT) == ["Mail", "Notes"] && s.frame(LEFT) == [0.0, 416.0, 36.0, 68.0]
     }
 }
 
@@ -502,7 +577,7 @@ test "a long list that gets shorter under the pointer stays inside its rows" {
         s.wheel(LEFT, -5)
         assert s.on(LEFT) == menu
         s.right_click(LEFT, 10.0, row(5))
-        assert s.on(LEFT)[27] == "Note 60" && s.on(LEFT)[5] == "> Note 38"
+        assert s.on(LEFT)[27] == "Note 60" && s.on(LEFT)[5] == "> Note 38" && s.on(LEFT)[6] == "Note 39"
         for i in 0u64..40 { bridge.Mac.FakeControl.close_window(ids[i]) }
         s.turn()
         assert s.on(LEFT).len() == 20 && s.on(LEFT)[3] == "Note 4"

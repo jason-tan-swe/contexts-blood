@@ -20,3 +20,19 @@ Of the minor findings, these were fixed:
 - After a choice low in a menu, the sidebar closes by itself, because the pointer is outside then.
 - Tests now cover menus with two displays, displays of different heights, a list that gets shorter, a small
   display, the sidebar switched off under the pointer, and pausing two apps.
+
+## Round 2
+
+Four new checkers on commit `fca1007`. One had a major finding, which two others also saw and called minor:
+
+| Major finding | Fix |
+|---|---|
+| When windows closed under a pointer low in the sidebar, or a choice in the menu took rows away, the sidebar stayed open with the pointer outside it | Whenever the list changes, the sidebar closes if the pointer is below its last row |
+
+These minor findings were fixed too:
+
+- The sidebar that the pointer left for another display's stayed out of date until the next change.
+- A display that got much lower under the pointer hid its sidebar until the next change.
+- The menu offered "Pause shortcuts" for an app that the settings pause already.
+- The UI package still took a panel for 10 points wide after macOS had made it thinner.
+- Tests for a list that grows down to the end of the display, and for the right button on a menu.

@@ -118,7 +118,16 @@ fn Model.follow_sides(mut m: Model) {
         sides.push(Side { display: d.id, y, list, rows: all, top, count, hidden: count == 0 || full })
     }
     m.sides = sides
-    if m.over.display is .Some(d) && (match m.side(d) { .Some(x) => x.hidden, .None => true }) { m.over = Over {} }
+    let .Some(d) = m.over.display else { return }
+    let outside = match m.side(d) {
+        // macOS doesn't say so when a window gets shorter and leaves the pointer behind.
+        .Some(x) => x.hidden || m.over.menu.is_none() && m.over.row is .Some(k) && k >= x.count
+        .None => true
+    }
+    if outside {
+        m.over = Over {}
+        m.follow_sides()
+    }
 }
 
 fn Model.has_menu(m: Model, d: bridge.DisplayId) -> bool { m.is_over(d) && m.over.menu.is_some() }
@@ -144,6 +153,8 @@ fn Model.on_hand(mut m: Model, display: bridge.DisplayId, hand: Hand) needs { br
         m.follow_sides()
         return
     }
+    // From one display's straight to the next one's.
+    let moved = !m.is_over(display) && m.over.display.is_some()
     if !m.is_over(display) { m.over = Over { display: .Some(display) } }
     let had_menu = m.over.menu.is_some()
     let action: Option<(core.Target, core.ItemAction)> = .None
@@ -182,15 +193,7 @@ fn Model.on_hand(mut m: Model, display: bridge.DisplayId, hand: Hand) needs { br
         }
         .Left => {}
     }
-    let row = m.over.row
-    if had_menu && !m.has_menu(display) {
-        m.follow_sides()
-        // Without the menu, the sidebar can end above the pointer.
-        if row is .Some(k) && m.side(display) is .Some(x) && k >= x.count {
-            m.over = Over {}
-            m.follow_sides()
-        }
-    }
+    if moved || had_menu && !m.has_menu(display) { m.follow_sides() }
     if action is .Some(a) { m.step(.On { target: a.0, action: a.1 }) }
 }
 
@@ -230,7 +233,7 @@ priv fn Model.menu_for(m: Model, display: bridge.DisplayId, row: u64) -> Option<
     let others = m.side(display)?.list.items.find_index { x => x.app != item.app }
     if others.is_some() { lines.push((.Ignore, "Don't list $name")) }
     if !m.engine.world.ignored.is_empty() { lines.push((.ListIgnored, "List all apps again")) }
-    lines.push((.Pause, "${if m.engine.paused_in(item.app) { "Resume" } else { "Pause" }} shortcuts in $name"))
+    if !m.engine.always_paused_in(item.app) { lines.push((.Pause, "${if m.engine.paused_in(item.app) { "Resume" } else { "Pause" }} shortcuts in $name")) }
     // Below the item, or above it where the display ends too soon.
     let place = display_of(m.engine.world, display)?
     let side = m.side(display)?

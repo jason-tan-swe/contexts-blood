@@ -58,3 +58,8 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
 pub fn Engine.paused_in(e: Engine, app: bridge.AppId) -> bool {
     match e.world.app(app) { .Some(a) => e.paused_apps.contains(a.key()), .None => false }
 }
+
+/// Whether the settings say so. Then `ItemAction.Pause` changes nothing.
+pub fn Engine.always_paused_in(e: Engine, app: bridge.AppId) -> bool {
+    match e.world.app(app) { .Some(a) => ignores_app(e.settings.paused_in, a), .None => false }
+}
