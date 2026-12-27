@@ -1,0 +1,18 @@
+# contexts-blood
+
+A window switcher for the Mac, written in Blood. For Jason only.
+
+- What it must do: `docs/requirements.md`. Tasks and what counts as done: `docs/backlog.md`.
+- How it is built: `docs/architecture.md`. Pinned versions: `docs/toolchain.md`.
+- **Every piece of work goes through `docs/review-cycle.md`**: four checker agents, one on Fable 5.2 and
+  three on Opus 5.6, all at medium effort, until none has a major finding.
+
+## Working here
+
+- `tools/install-blood.sh` installs the pinned compiler. `tools/check.sh` runs everything that needs no Mac.
+- `blood guide list` shows the language guides. `blood test FILE -k TEXT` is the fast inner loop.
+- Work on a branch. CI doesn't run on `main`, which only moves to a commit that has passed.
+- The repository is private, so hosted Macs use up Jason's GitHub minutes at about ten times the Linux
+  rate. Get `tools/check.sh` passing first, and push once for a batch of changes.
+- Don't edit `pkg/` or `mac/shim_types.h` by hand. Both are generated.
+- Copy no code from AltTab. It is under the GPL.

@@ -7,6 +7,7 @@
 #import <Carbon/Carbon.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
+#include <signal.h>
 #include <sys/sysctl.h>
 #include "probe.h"
 
@@ -236,11 +237,13 @@ static BOOL is_front(pid_t helper, NSNumber *window) {
     return NO;
 }
 
-// Raises the helper's back window with the private calls alone, which need no permission.
+// Raises the helper's back window: the private calls name the window and give it the keyboard, and the
+// Accessibility action moves it to the front. The detail says how far the private calls got alone.
 static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
     USE(CGError, _SLPSSetFrontProcessWithOptions, ProcessSerialNumber *, uint32_t, uint32_t);
     USE(CGError, SLPSPostEventRecordTo, ProcessSerialNumber *, uint8_t *);
     USE(OSStatus, GetProcessForPID, pid_t, ProcessSerialNumber *);
+    USE(AXError, _AXUIElementGetWindow, AXUIElementRef, CGWindowID *);
     NSNumber *back = window_numbers(helper).lastObject;
     uint32_t number = back.unsignedIntValue;
     ProcessSerialNumber process = {0, 0};
@@ -254,9 +257,22 @@ static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
         record[0x08] = press;
         SLPSPostEventRecordTo(&process, record);
     }
+    BOOL alone = back && wait_for(1, ^{ return is_front(helper, back); });
+    [detail appendFormat:@"window %u, errors %d and %d, in front without Accessibility %d", number, (int)status, error, alone];
+    NEED_PERMISSION();
+
+    AXError raised = kAXErrorFailure;
+    CGWindowID focused = 0;
+    for (id window in app_windows(helper)) {
+        CGWindowID each = 0;
+        _AXUIElementGetWindow((__bridge AXUIElementRef)window, &each);
+        if (each == number) raised = AXUIElementPerformAction((__bridge AXUIElementRef)window, kAXRaiseAction);
+    }
     BOOL front = back && wait_for(3, ^{ return is_front(helper, back); });
-    [detail appendFormat:@"window %u, errors %d and %d", number, (int)status, error];
-    return front ? WORKS : FAILS;
+    id focus = copy_attribute((__bridge AXUIElementRef)app_element(helper), kAXFocusedWindowAttribute);
+    if (focus) _AXUIElementGetWindow((__bridge AXUIElementRef)focus, &focused);
+    [detail appendFormat:@", with it %d (error %d), keyboard in window %u", front, raised, focused];
+    return front && focused == number ? WORKS : FAILS;
 }
 
 // The public way: bring the app forward, then raise the window through Accessibility.
@@ -323,27 +339,33 @@ static int32_t windows_of_space(pid_t helper, NSMutableString *detail) {
 
 // MARK: macOS shortcuts
 
+static const struct { const char *name; int number; uint16_t key; uint32_t flags; } shortcuts[] = {
+    {"Command-Tab", 1, kVK_Tab, NSEventModifierFlagCommand},
+    {"Command-Shift-Tab", 2, kVK_Tab, NSEventModifierFlagCommand | NSEventModifierFlagShift},
+    {"Command-Backquote", 27, kVK_ANSI_Grave, NSEventModifierFlagCommand},
+    {"Command-Space", 64, kVK_Space, NSEventModifierFlagCommand},
+};
+enum { SHORTCUTS = sizeof shortcuts / sizeof *shortcuts, HIGHEST_NUMBER = 500 };
+
+// Looks each shortcut up by its keys, so a number that moved in a new macOS shows where it went.
 static int32_t shortcut_numbers(pid_t helper, NSMutableString *detail) {
     (void)helper;
     USE(CGError, CGSGetSymbolicHotKeyValue, int, uint16_t *, uint16_t *, uint32_t *);
-    USE(bool, CGSIsSymbolicHotKeyEnabled, int);
-    const uint32_t command = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
-    const struct { const char *name; int number; uint16_t key; uint32_t flags; } expected[] = {
-        {"Command-Tab", 1, kVK_Tab, command},
-        {"Command-Shift-Tab", 2, kVK_Tab, command | shift},
-        {"Command-Backquote", 6, kVK_ANSI_Grave, command},
-        {"Command-Space", 64, kVK_Space, command},
-    };
     int32_t verdict = WORKS;
-    for (size_t i = 0; i < sizeof expected / sizeof *expected; i++) {
-        uint16_t character[4] = {0}, key[4] = {0};
-        uint32_t flags[4] = {0};
-        CGError error = CGSGetSymbolicHotKeyValue(expected[i].number, character, key, flags);
-        BOOL same = error == kCGErrorSuccess && key[0] == expected[i].key && flags[0] == expected[i].flags;
-        if (!same) verdict = FAILS;
-        [detail appendFormat:@"%s is %d: %s (error %d, key %u, flags 0x%x, %s). ", expected[i].name, expected[i].number,
-                             same ? "yes" : "no", error, key[0], flags[0],
-                             CGSIsSymbolicHotKeyEnabled(expected[i].number) ? "on" : "off"];
+    for (int i = 0; i < SHORTCUTS; i++) {
+        BOOL expected = NO;
+        [detail appendFormat:@"%s is", shortcuts[i].name];
+        for (int number = 0; number <= HIGHEST_NUMBER; number++) {
+            // More room than each value should need, in case the private call writes more.
+            uint16_t character[4] = {0}, key[4] = {0};
+            uint32_t flags[4] = {0};
+            if (CGSGetSymbolicHotKeyValue(number, character, key, flags) != kCGErrorSuccess) continue;
+            if (key[0] != shortcuts[i].key || flags[0] != shortcuts[i].flags) continue;
+            [detail appendFormat:@" %d", number];
+            if (number == shortcuts[i].number) expected = YES;
+        }
+        [detail appendFormat:@" (expected %d). ", shortcuts[i].number];
+        if (!expected) verdict = FAILS;
     }
     return verdict;
 }
@@ -353,15 +375,15 @@ static int32_t switch_shortcuts(pid_t helper, NSMutableString *detail) {
     USE(CGError, CGSSetSymbolicHotKeyEnabled, int, bool);
     USE(bool, CGSIsSymbolicHotKeyEnabled, int);
     int32_t verdict = WORKS;
-    const int numbers[] = {1, 2, 6, 64};
-    for (size_t i = 0; i < 4; i++) {
-        bool before = CGSIsSymbolicHotKeyEnabled(numbers[i]);
-        CGError error = CGSSetSymbolicHotKeyEnabled(numbers[i], !before);
-        bool changed = CGSIsSymbolicHotKeyEnabled(numbers[i]) != before;
-        CGSSetSymbolicHotKeyEnabled(numbers[i], before);
-        bool restored = CGSIsSymbolicHotKeyEnabled(numbers[i]) == before;
+    for (int i = 0; i < SHORTCUTS; i++) {
+        int number = shortcuts[i].number;
+        bool before = CGSIsSymbolicHotKeyEnabled(number);
+        CGError error = CGSSetSymbolicHotKeyEnabled(number, !before);
+        bool changed = CGSIsSymbolicHotKeyEnabled(number) != before;
+        CGSSetSymbolicHotKeyEnabled(number, before);
+        bool restored = CGSIsSymbolicHotKeyEnabled(number) == before;
         if (!changed || !restored) verdict = FAILS;
-        [detail appendFormat:@"%d: error %d, changed %d, restored %d. ", numbers[i], error, changed, restored];
+        [detail appendFormat:@"%d: error %d, changed %d, restored %d. ", number, error, changed, restored];
     }
     return verdict;
 }
@@ -451,20 +473,22 @@ static int32_t gesture_watch(pid_t helper, NSMutableString *detail) {
     return WORKS;
 }
 
+// The helper turns Secure Input on, as an app does while a password field has the keyboard.
 static int32_t secure_input(pid_t helper, NSMutableString *detail) {
-    (void)helper;
     BOOL before = IsSecureEventInputEnabled();
-    EnableSecureEventInput();
-    BOOL on = IsSecureEventInputEnabled();
     __block NSNumber *owner = nil;
-    wait_for(1, ^{
+    BOOL (^helper_owns)(void) = ^{
         NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
         owner = session[@"kCGSSessionSecureInputPID"];
-        return (BOOL)(owner.intValue == getpid());
-    });
-    DisableSecureEventInput();
-    [detail appendFormat:@"before %d, on %d, owner %@ of %d", before, on, owner, getpid()];
-    return on && owner.intValue == getpid() ? WORKS : FAILS;
+        return (BOOL)(owner.intValue == helper);
+    };
+    kill(helper, SIGUSR1);
+    BOOL named = wait_for(3, helper_owns);
+    BOOL on = IsSecureEventInputEnabled();
+    kill(helper, SIGUSR2);
+    BOOL off = wait_for(3, ^{ return (BOOL)!IsSecureEventInputEnabled(); });
+    [detail appendFormat:@"on before %d, on %d, owner %@ of %d, off again %d", before, on, owner, helper, off];
+    return named && on && off ? WORKS : FAILS;
 }
 
 // MARK: What main.blood calls
@@ -542,6 +566,16 @@ void probe_helper(void) {
             [window makeKeyAndOrderFront:nil];
             [windows addObject:window];
         }
+        // The Secure Input check asks for it on and off by signal.
+        static dispatch_source_t on, off;
+        signal(SIGUSR1, SIG_IGN);
+        signal(SIGUSR2, SIG_IGN);
+        on = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
+        off = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR2, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(on, ^{ EnableSecureEventInput(); });
+        dispatch_source_set_event_handler(off, ^{ DisableSecureEventInput(); });
+        dispatch_resume(on);
+        dispatch_resume(off);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             puts("ready");
             fflush(stdout);
