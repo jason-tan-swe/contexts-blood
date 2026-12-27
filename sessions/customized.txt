@@ -84,9 +84,9 @@ list for
   Safari | News
   > Mail | Inbox
   Mail | Draft
-type fin
-list for fin
-delete 3
+type finder
+list for finder
+delete 6
 type dra
 press enter
 front Mail | Draft

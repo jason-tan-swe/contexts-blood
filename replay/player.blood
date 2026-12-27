@@ -157,7 +157,7 @@ priv fn Player.wait(mut p: Player, ns: u64) needs { bridge.Mac, bridge.Mac.FakeC
 /// `open App` or `open App | Title`.
 priv fn Player.open(p: Player, text: str) needs { bridge.Mac.FakeControl } fails { Wrong } {
     let parts = text.split(" | ")
-    if parts.len() > 2 || parts[0].is_empty() || parts[parts.len() - 1].is_empty() { p.wrong("what opens is \"App\" or \"App | Title\"")? }
+    if parts.len() > 2 || text.is_empty() || text.starts_with("|") || text.ends_with("|") { p.wrong("what opens is \"App\" or \"App | Title\"")? }
     let running = app_named(parts[0])
     if parts.len() == 1 && running.is_some() { p.wrong("\"$text\" is open already")? }
     let id = running ?? bridge.Mac.FakeControl.open_app(parts[0])
