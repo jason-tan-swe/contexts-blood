@@ -50,6 +50,8 @@ Turned down:
 
 - Word of an earlier switch that takes longer than a quarter of a second still ends a raise, and a click elsewhere within
   that time doesn't. Any limit has both sides, and a person can't click that soon after asking for a switch.
+- An app that hangs while it is asked to bring a window back from the Dock does so when it recovers, and the window then
+  covers the newer one. The keyboard stays where it belongs. The request can't be taken back.
 - Reading what is out of sight costs a little for each look at an app. The speed targets are measured in H-02.
 - An app that is only introduced because it owns Secure Input stays known to the core until the next scan. It has no
   windows, so nothing shows it.

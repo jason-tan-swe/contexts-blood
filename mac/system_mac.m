@@ -393,7 +393,13 @@ void system_login_item(BOOL on, Finish finish) {
 static id input_source_before;
 
 void system_input_source_back(void) {
-    if (NSThread.isMainThread && input_source_before) TISSelectInputSource((__bridge TISInputSourceRef)input_source_before);
+    // It can lose to a switch that macOS is still busy with.
+    for (int tries = 0; tries < 5 && NSThread.isMainThread && input_source_before; tries++) {
+        TISSelectInputSource((__bridge TISInputSourceRef)input_source_before);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+        id now = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
+        if ([now isEqual:input_source_before]) break;
+    }
     input_source_before = nil;
 }
 

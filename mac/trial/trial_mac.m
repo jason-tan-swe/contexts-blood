@@ -275,6 +275,7 @@ void trial_wake(void) {
         sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 80) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [window beginSheet:sheet completionHandler:nil];
     } else if ([what isEqual:@"unsheet"]) [window endSheet:sheet];
+    else if ([what isEqual:@"regular"]) [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     else if ([what isEqual:@"accessory"]) [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     else if ([what isEqual:@"badge"]) NSApp.dockTile.badgeLabel = first;
     else if ([what isEqual:@"secure"]) [first isEqual:@"on"] ? EnableSecureEventInput() : DisableSecureEventInput();

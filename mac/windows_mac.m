@@ -43,8 +43,8 @@ static const NSTimeInterval DOUBT_SECONDS = 1;
     NSMutableSet<NSNumber *> *buried;
     CGWindowID focused;
     NSArray *told;
-    // Counts the retries set, so that only the newest one happens.
-    uint32_t retries;
+    // Count the retries set and the moves heard of, so that only the newest one leads to something.
+    uint32_t retries, moves;
 }
 @end
 @implementation App
@@ -457,10 +457,10 @@ static void refresh(App *app, dispatch_group_t group) {
 }
 
 // Looks at one window again after a moment, once for all the reports that come until then.
-static void look_soon(App *app, Window *window, NSTimeInterval seconds) {
+static void look_soon(App *app, Window *window) {
     if (!window || window->due) return;
     window->due = YES;
-    on_hub_after(seconds, ^{
+    on_hub_after(0.05, ^{
         window->due = NO;
         id element = window->element;
         dispatch_async(app->queue, ^{
@@ -493,9 +493,15 @@ static void hear(pid_t pid, CGWindowID number, NSString *what) {
             [app->buried addObject:@(number)];
             app->again = YES;
         }
-    } else if ([what isEqual:(id)kAXTitleChangedNotification]) look_soon(app, window, 0.05);
-    // These come for every step while a window is dragged.
-    else if ([what isEqual:(id)kAXWindowMovedNotification] || [what isEqual:(id)kAXWindowResizedNotification]) look_soon(app, window, 0.2);
+    } else if ([what isEqual:(id)kAXTitleChangedNotification]) look_soon(app, window);
+    else if ([what isEqual:(id)kAXWindowMovedNotification] || [what isEqual:(id)kAXWindowResizedNotification]) {
+        // These come for every step while a window is dragged, so this waits for the last one. It may also have become
+        // a Mac tab of another window, and that isn't reported in any other way.
+        uint32_t move = ++app->moves;
+        on_hub_after(0.2, ^{
+            if (move == app->moves) refresh(app, nil);
+        });
+    }
     else refresh(app, nil);
 }
 

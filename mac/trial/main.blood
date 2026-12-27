@@ -428,7 +428,7 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
     let meanwhile = send(mut w, .RaiseWindow { window: one })
     let _ = until(mut w, 6000, { x => x.done.contains(slow) })
     wait(mut w, 1500)
-    note(mut w, "a switch to an app that hangs doesn't come after a newer one", unless(is_ok(meanwhile) && is_front(w, one), "$meanwhile ${w.focused}, in front ${Trial.front_window()}"))
+    note(mut w, "a switch to an app that hangs doesn't come after a newer one", unless(is_ok(meanwhile) && w.focused == .Some(one) && w.front == .Some(bridge.AppId { pid }), "$meanwhile ${w.focused} ${w.front}"))
 
     leave(mut w)
     let activated = send(mut w, .ActivateApp { app: bridge.AppId { pid: other } })
@@ -436,7 +436,9 @@ fn two_apps(mut w: World, pid: i32) -> i32 needs { Trial, bridge.Mac, std.sys.St
     note(mut w, "of two copies of an app, the right one comes to the front", unless(is_ok(activated) && right_copy, "$activated ${w.front}"))
     say(other, "accessory")
     let background = until(mut w, 3000, { x => if app(x, other) is .Some(a) { a.background } else { false } })
-    note(mut w, "an app that leaves the Dock is a background app", unless(background, "${app(w, other)}"))
+    say(other, "regular")
+    let regular = until(mut w, 3000, { x => if app(x, other) is .Some(a) { !a.background } else { false } })
+    note(mut w, "an app that leaves the Dock is a background app until it returns", unless(background && regular, "$background ${app(w, other)}"))
 
     leave(mut w)
     let _ = Trial.pretend(NEVER)
@@ -800,12 +802,11 @@ fn system(mut w: World, pid: i32) needs { Trial, bridge.Mac, std.sys.Stdio } {
     let back = send(mut w, .UseInputSource { id: "" })
     note(mut w, "an input source that is, and back", unless(is_ok(german) && uses && is_ok(back) && !Trial.types_german(), "$german $uses $back ${Trial.types_german()}"))
 
-    let last = ""
-    for page in [bridge.SettingsPage.Permission, bridge.SettingsPage.KeyboardShortcuts] {
+    // The first page's title depends on the macOS version.
+    for (page, title) in [(bridge.SettingsPage.Permission, ""), (bridge.SettingsPage.KeyboardShortcuts, "Keyboard")] {
         let opened = send(mut w, .OpenSettings { page })
-        let there = until(mut w, 10000, { x => settings_title(x) != "" && settings_title(x) != last })
-        last = settings_title(w)
-        note(mut w, "System Settings opens at $page, titled '$last'", unless(is_ok(opened) && there, "$opened"))
+        let there = until(mut w, 10000, { x => if title == "" { settings_title(x) != "" } else { settings_title(x) == title } })
+        note(mut w, "System Settings opens at $page, titled '${settings_title(w)}'", unless(is_ok(opened) && there, "$opened"))
     }
 
     let quit = send(mut w, .QuitApp { app: helper })
@@ -878,7 +879,7 @@ fn every_check() -> u8 needs { Trial, mac.Shim, std.sys.Stdio } {
         press(S, 0)
         Trial.pump(300)
         let typed = Trial.passed_keys()
-        note(mut w, "after a stop nothing is left of a claim or an input source", unless(typed == 2 && !Trial.types_german(), "$typed ${Trial.types_german()}"))
+        note(mut w, "after a stop nothing is left of a claim or an input source", unless(typed == 2 && !Trial.types_german(), "$typed keys, German ${Trial.types_german()}"))
         Trial.allow_german(false)
         steady(mut w)
     } catch {
