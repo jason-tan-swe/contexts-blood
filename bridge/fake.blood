@@ -39,6 +39,8 @@ pub service Mac.FakeControl {
     fn fail_next(outcome: Outcome)
     /// Every command so far, oldest first.
     fn sent() -> Vec<Command>
+    /// Whether events wait, so whether the descriptor would wake the app.
+    fn waiting() -> bool
 }
 
 /// What a lasting event is about. A later event about the same subject replaces it. The order is the
@@ -336,5 +338,6 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         }
     }
     fn fail_next(outcome: Outcome) { state.with { mut s => s.failure = .Some(outcome) } }
+    fn waiting() -> bool { state.with { mut s => !s.events.is_empty() } }
     fn sent() -> Vec<Command> { state.with { mut s => s.sent.clone() } }
 }

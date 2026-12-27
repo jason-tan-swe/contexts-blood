@@ -87,6 +87,8 @@ pub struct Engine {
     pub paused: bool = false
     /// The first scan is complete, so `world` is what is open.
     pub ready: bool = false
+    /// What the Mac layer was last asked to do about badges.
+    priv badges: Option<bool> = .None
     /// Goes up when `hotkeys` changes.
     pub hotkeys_revision: u64 = 0
 
@@ -172,10 +174,16 @@ priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
     e.unclaimed.clear()
     for m in mut e.macos { m.failed = false }
     e.sync()
+    if e.badges != .Some(e.settings.badges) {
+        e.badges = .Some(e.settings.badges)
+        let _ = bridge.Mac.send(.SetBadges { on: e.settings.badges })
+    }
 }
 
 /// Takes in one thing that happened, after everything that the Mac has said before it.
 pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
+    // A shortcut can wait among the events, and its list opens where the pointer is.
+    if input is .PointerOn { display } { e.pointer = .Some(display) }
     e.hear(now)
     match input {
         .Wake => {}
@@ -194,7 +202,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
         }
         .Scroll { by } => e.scroll(by)
         .Dismiss => e.close()
-        .PointerOn { display } => e.pointer = .Some(display)
+        .PointerOn { .. } => {}
     }
     e.on_time(now)
     // What the commands of this step led to.
@@ -272,6 +280,7 @@ priv fn Engine.start(mut e: Engine, now: u64) needs { bridge.Mac } {
     e.claims.clear()
     e.touches = false
     e.watch_touches()
+    e.badges = .None
     let _ = e.ask(now)
     e.renew()
 }
