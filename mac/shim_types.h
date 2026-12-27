@@ -6,17 +6,17 @@
 #include <stdint.h>
 
 typedef uint32_t EventCode;
-enum { EventCode_Started = 0, EventCode_Ready = 1, EventCode_Lost = 2, EventCode_AppUpdated = 3, EventCode_AppClosed = 4, EventCode_AppFocused = 5, EventCode_AppStalled = 6, EventCode_AppBadge = 7, EventCode_WindowUpdated = 8, EventCode_WindowClosed = 9, EventCode_WindowFocused = 10, EventCode_SpaceUpdated = 11, EventCode_SpaceClosed = 12, EventCode_DisplayUpdated = 13, EventCode_DisplayClosed = 14, EventCode_ModifiersChanged = 15, EventCode_Touched = 16, EventCode_WatchChanged = 17, EventCode_PermissionChanged = 18, EventCode_SecureInputChanged = 19, EventCode_SystemShortcutChanged = 20, EventCode_LoginItemChanged = 21, EventCode_Slept = 22, EventCode_Woke = 23, EventCode_Done = 24 };
+enum { EventCode_Started = 0, EventCode_ScanStarted = 1, EventCode_ScanEnded = 2, EventCode_Lost = 3, EventCode_AppUpdated = 4, EventCode_AppClosed = 5, EventCode_AppFocused = 6, EventCode_AppStalled = 7, EventCode_AppBadge = 8, EventCode_WindowUpdated = 9, EventCode_WindowClosed = 10, EventCode_WindowFocused = 11, EventCode_SpaceUpdated = 12, EventCode_SpaceClosed = 13, EventCode_DisplayUpdated = 14, EventCode_DisplayClosed = 15, EventCode_KeyPressed = 16, EventCode_ModifiersChanged = 17, EventCode_Touched = 18, EventCode_WatchChanged = 19, EventCode_PermissionChanged = 20, EventCode_SecureInputChanged = 21, EventCode_SystemShortcutChanged = 22, EventCode_LoginItemChanged = 23, EventCode_Slept = 24, EventCode_Woke = 25, EventCode_Done = 26 };
 _Static_assert(sizeof(EventCode) == 4, "EventCode: size");
 _Static_assert(_Alignof(EventCode) == 4, "EventCode: align");
 
 typedef uint32_t CommandCode;
-enum { CommandCode_Rescan = 0, CommandCode_RaiseWindow = 1, CommandCode_CloseWindow = 2, CommandCode_MinimizeWindow = 3, CommandCode_ActivateApp = 4, CommandCode_HideApp = 5, CommandCode_QuitApp = 6, CommandCode_SetSystemShortcut = 7, CommandCode_SetWatch = 8, CommandCode_SetBadges = 9, CommandCode_HoldScroll = 10, CommandCode_HoldKeys = 11, CommandCode_UseInputSource = 12, CommandCode_SetLoginItem = 13, CommandCode_OpenPermissionSettings = 14 };
+enum { CommandCode_Rescan = 0, CommandCode_RaiseWindow = 1, CommandCode_CloseWindow = 2, CommandCode_MinimizeWindow = 3, CommandCode_ActivateApp = 4, CommandCode_HideApp = 5, CommandCode_QuitApp = 6, CommandCode_SetSystemShortcut = 7, CommandCode_SetWatch = 8, CommandCode_SetBadges = 9, CommandCode_ClaimKeys = 10, CommandCode_HoldScroll = 11, CommandCode_HoldKeys = 12, CommandCode_UseInputSource = 13, CommandCode_SetLoginItem = 14, CommandCode_OpenSettings = 15 };
 _Static_assert(sizeof(CommandCode) == 4, "CommandCode: size");
 _Static_assert(_Alignof(CommandCode) == 4, "CommandCode: align");
 
 typedef uint32_t ShortcutCode;
-enum { ShortcutCode_NextApp = 0, ShortcutCode_PreviousApp = 1, ShortcutCode_NextWindow = 2, ShortcutCode_Spotlight = 3 };
+enum { ShortcutCode_NextApp = 0, ShortcutCode_PreviousApp = 1, ShortcutCode_NextWindow = 2, ShortcutCode_Spotlight = 3, ShortcutCode_PreviousInputSource = 4 };
 _Static_assert(sizeof(ShortcutCode) == 4, "ShortcutCode: size");
 _Static_assert(_Alignof(ShortcutCode) == 4, "ShortcutCode: align");
 
@@ -24,6 +24,11 @@ typedef uint32_t WatchCode;
 enum { WatchCode_Modifiers = 0, WatchCode_Touches = 1 };
 _Static_assert(sizeof(WatchCode) == 4, "WatchCode: size");
 _Static_assert(_Alignof(WatchCode) == 4, "WatchCode: align");
+
+typedef uint32_t PageCode;
+enum { PageCode_Permission = 0, PageCode_KeyboardShortcuts = 1 };
+_Static_assert(sizeof(PageCode) == 4, "PageCode: size");
+_Static_assert(_Alignof(PageCode) == 4, "PageCode: align");
 
 typedef uint32_t TouchCode;
 enum { TouchCode_Began = 0, TouchCode_Moved = 1, TouchCode_Ended = 2, TouchCode_Cancelled = 3 };
@@ -35,9 +40,9 @@ enum { OutcomeCode_Ok = 0, OutcomeCode_Gone = 1, OutcomeCode_TimedOut = 2, Outco
 _Static_assert(sizeof(OutcomeCode) == 4, "OutcomeCode: size");
 _Static_assert(_Alignof(OutcomeCode) == 4, "OutcomeCode: align");
 
-enum { FLAG_ON = 1, FLAG_HIDDEN = 2, FLAG_MINIMIZED = 4, FLAG_FULLSCREEN = 8, FLAG_EVERY_SPACE = 16 };
+enum { FLAG_ON = 1, FLAG_HIDDEN = 2, FLAG_MINIMIZED = 4, FLAG_FULLSCREEN = 8, FLAG_EVERY_SPACE = 16, FLAG_BACKGROUND = 32 };
 
-enum { TEXT_MAX = 4096, MAX_HOLD_KEYS_MS = 1000 };
+enum { TEXT_MAX = 4096, ANY_CHARACTER = 65535, MAX_HOLD_KEYS_MS = 1000 };
 
 enum { LEFT_COMMAND = 1, RIGHT_COMMAND = 2, LEFT_OPTION = 4, RIGHT_OPTION = 8, LEFT_CONTROL = 16, RIGHT_CONTROL = 32, LEFT_SHIFT = 64, RIGHT_SHIFT = 128, FN_KEY = 256 };
 

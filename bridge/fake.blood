@@ -6,99 +6,204 @@
 namespace bridge
 
 priv struct FakeState {
-    apps: Vec<App> = []
-    windows: Vec<Window> = []
+    /// What is true now, as the event that last said it. Windows are front to back.
+    facts: Vec<Event> = []
+    /// Everything ever sent, and the index of the next one to hand out.
     events: Vec<Event> = []
-    /// Index in `events` of the next one to hand out.
     next: u64 = 0
     sent: Vec<Command> = []
-    refusals: Vec<Outcome> = []
+    failure: Option<Outcome> = .None
     last_pid: i32 = 100
     last_window: u32 = 0
 }
 
 /// The test's side of `Mac.Fake`.
 pub service Mac.FakeControl {
+    /// An ordinary app with a Dock icon. For any other kind, `emit` an `AppUpdated`.
     fn open_app(name: str) -> AppId
+    /// Opens in front, with the keyboard.
     fn open_window(app: AppId, title: str) -> WindowId
     fn close_window(window: WindowId)
     fn focus_window(window: WindowId)
     fn quit_app(app: AppId)
-    /// Sends any event as it is. For what the fake doesn't act out, such as keys and touches.
+    /// Makes any event true and sends it. For what the fake doesn't act out, such as keys, touches,
+    /// Spaces, and windows with unusual details.
     fn emit(event: Event)
+    /// Loses the events that wait, as when the core falls behind. The core sees `Lost` instead, and then
+    /// the command results, which are never lost.
+    fn lose_waiting()
     /// The next command changes nothing and ends with `outcome`.
     fn fail_next(outcome: Outcome)
     /// Every command so far, oldest first.
     fn sent() -> Vec<Command>
 }
 
-priv fn app_index(s: FakeState, app: AppId) -> Option<u64> { s.apps.find_index { a => a.id == app } }
-priv fn window_index(s: FakeState, window: WindowId) -> Option<u64> { s.windows.find_index { w => w.id == window } }
+/// What a lasting event is about. A later event about the same subject replaces it. The order is the
+/// order of a scan.
+@derive(Copy, Eq)
+priv enum Subject {
+    Display { id: DisplayId }
+    Space { id: SpaceId }
+    App { id: AppId }
+    Stalled { id: AppId }
+    Badge { id: AppId }
+    Window { id: WindowId }
+    FrontApp
+    FocusedWindow
+    Modifiers
+    Watch { watch: Watch }
+    Permission
+    SecureInput
+    Shortcut { shortcut: SystemShortcut }
+    LoginItem
+}
 
-priv fn focus(mut s: FakeState, window: WindowId) -> Outcome {
-    let .Some(at) = window_index(s, window) else { return .Gone }
-    if s.windows[at].minimized {
-        s.windows[at].minimized = false
-        s.events.push(.WindowUpdated { window: s.windows[at].clone() })
+priv const SCAN_STEPS: u32 = 14
+
+priv fn scan_step(s: Subject) -> u32 {
+    match s {
+        .Display { .. } => 0
+        .Space { .. } => 1
+        .App { .. } => 2
+        .Stalled { .. } => 3
+        .Badge { .. } => 4
+        .Window { .. } => 5
+        .FrontApp => 6
+        .FocusedWindow => 7
+        .Modifiers => 8
+        .Watch { .. } => 9
+        .Permission => 10
+        .SecureInput => 11
+        .Shortcut { .. } => 12
+        .LoginItem => 13
     }
-    let app = s.windows[at].app
+}
+
+/// `.None` for an event that is over once it is sent.
+priv fn subject(e: Event) -> Option<Subject> {
+    match e {
+        .DisplayUpdated { display } => .Some(.Display { id: display.id })
+        .SpaceUpdated { space } => .Some(.Space { id: space.id })
+        .AppUpdated { app } => .Some(.App { id: app.id })
+        .AppStalled { app, .. } => .Some(.Stalled { id: app })
+        .AppBadge { app, .. } => .Some(.Badge { id: app })
+        .WindowUpdated { window } => .Some(.Window { id: window.id })
+        .AppFocused { .. } => .Some(.FrontApp)
+        .WindowFocused { .. } => .Some(.FocusedWindow)
+        .ModifiersChanged { .. } => .Some(.Modifiers)
+        .WatchChanged { watch, .. } => .Some(.Watch { watch })
+        .PermissionChanged { .. } => .Some(.Permission)
+        .SecureInputChanged { .. } => .Some(.SecureInput)
+        .SystemShortcutChanged { shortcut, .. } => .Some(.Shortcut { shortcut })
+        .LoginItemChanged { .. } => .Some(.LoginItem)
+        .DisplayClosed { .. } | .SpaceClosed { .. } | .AppClosed { .. } | .WindowClosed { .. } => .None
+        .Started { .. } | .ScanStarted | .ScanEnded | .Lost | .KeyPressed { .. } | .Touched { .. } | .Slept | .Woke | .Done { .. } => .None
+    }
+}
+
+/// Whether `gone` makes the fact `f` untrue.
+priv fn ends(gone: Event, f: Event) -> bool {
+    match gone {
+        .DisplayClosed { display } => subject(f) == .Some(.Display { id: display })
+        .SpaceClosed { space } => subject(f) == .Some(.Space { id: space })
+        .WindowClosed { window } => subject(f) == .Some(.Window { id: window }) || f == .WindowFocused { window }
+        .AppClosed { app } => subject(f) == .Some(.App { id: app }) || subject(f) == .Some(.Stalled { id: app })
+            || subject(f) == .Some(.Badge { id: app }) || f == .AppFocused { app }
+        _ => false
+    }
+}
+
+/// Makes `event` true and sends it.
+priv fn tell(mut s: FakeState, move event: Event) {
+    s.facts.retain { f => !ends(event, f) }
+    if subject(event) is .Some(about) {
+        let known = s.facts.find_index { f => subject(f) == .Some(about) }
+        match known {
+            .Some(at) => s.facts[at] = event.clone()
+            .None => s.facts.push(event.clone())
+        }
+    }
+    if event is .WindowFocused { window } {
+        // Its window is now in front of the others.
+        let front: Vec<Event> = []
+        for f in s.facts { if subject(f) == .Some(.Window { id: window }) { front.push(f.clone()) } }
+        s.facts.retain { f => subject(f) != .Some(.Window { id: window }) }
+        for f in s.facts { front.push(f.clone()) }
+        s.facts = front
+    }
+    s.events.push(move event)
+}
+
+priv fn app(s: FakeState, id: AppId) -> Option<App> {
+    for f in s.facts { if f is .AppUpdated { app } && app.id == id { return .Some(app.clone()) } }
+    .None
+}
+
+priv fn window(s: FakeState, id: WindowId) -> Option<Window> {
+    for f in s.facts { if f is .WindowUpdated { window } && window.id == id { return .Some(window.clone()) } }
+    .None
+}
+
+priv fn focus(mut s: FakeState, id: WindowId) -> Outcome {
+    let .Some(w) = window(s, id) else { return .Gone }
+    let app = w.app
+    if w.minimized { let _ = minimize(mut s, id, false) }
     let _ = hide(mut s, app, false)
-    s.events.push(.AppFocused { app })
-    s.events.push(.WindowFocused { window })
+    tell(mut s, .AppFocused { app })
+    tell(mut s, .WindowFocused { window: id })
     .Ok
 }
 
-priv fn close(mut s: FakeState, window: WindowId) -> Outcome {
-    if window_index(s, window) is .None { return .Gone }
-    s.windows.retain { w => w.id != window }
-    s.events.push(.WindowClosed { window })
+priv fn close(mut s: FakeState, id: WindowId) -> Outcome {
+    if window(s, id) is .None { return .Gone }
+    tell(mut s, .WindowClosed { window: id })
     .Ok
 }
 
-priv fn minimize(mut s: FakeState, window: WindowId, on: bool) -> Outcome {
-    let .Some(at) = window_index(s, window) else { return .Gone }
-    s.windows[at].minimized = on
-    s.events.push(.WindowUpdated { window: s.windows[at].clone() })
+priv fn minimize(mut s: FakeState, id: WindowId, on: bool) -> Outcome {
+    let .Some(w) = window(s, id) else { return .Gone }
+    w.minimized = on
+    tell(mut s, .WindowUpdated { window: move w })
     .Ok
 }
 
-priv fn hide(mut s: FakeState, app: AppId, on: bool) -> Outcome {
-    let .Some(at) = app_index(s, app) else { return .Gone }
-    if s.apps[at].hidden != on {
-        s.apps[at].hidden = on
-        s.events.push(.AppUpdated { app: s.apps[at].clone() })
+priv fn hide(mut s: FakeState, id: AppId, on: bool) -> Outcome {
+    let .Some(a) = app(s, id) else { return .Gone }
+    if a.hidden != on {
+        a.hidden = on
+        tell(mut s, .AppUpdated { app: move a })
     }
     .Ok
 }
 
-priv fn quit(mut s: FakeState, app: AppId) -> Outcome {
-    if app_index(s, app) is .None { return .Gone }
-    let i: u64 = 0
-    while i < s.windows.len() {
-        if s.windows[i].app == app { let _ = close(mut s, s.windows[i].id) } else { i += 1 }
+priv fn activate(mut s: FakeState, id: AppId) -> Outcome {
+    if app(s, id) is .None { return .Gone }
+    let _ = hide(mut s, id, false)
+    tell(mut s, .AppFocused { app: id })
+    .Ok
+}
+
+priv fn quit(mut s: FakeState, id: AppId) -> Outcome {
+    if app(s, id) is .None { return .Gone }
+    let ids: Vec<WindowId> = []
+    for f in s.facts { if f is .WindowUpdated { window } && window.app == id { ids.push(window.id) } }
+    for w in ids { let _ = close(mut s, w) }
+    tell(mut s, .AppClosed { app: id })
+    .Ok
+}
+
+priv fn scan(mut s: FakeState) -> Outcome {
+    s.events.push(.ScanStarted)
+    for step in 0..SCAN_STEPS {
+        for f in s.facts { if subject(f) is .Some(about) && scan_step(about) == step { s.events.push(f.clone()) } }
     }
-    s.apps.retain { a => a.id != app }
-    s.events.push(.AppClosed { app })
-    .Ok
-}
-
-priv fn activate(mut s: FakeState, app: AppId) -> Outcome {
-    if app_index(s, app) is .None { return .Gone }
-    let _ = hide(mut s, app, false)
-    s.events.push(.AppFocused { app })
-    .Ok
-}
-
-priv fn rescan(mut s: FakeState) -> Outcome {
-    for a in s.apps { s.events.push(.AppUpdated { app: a.clone() }) }
-    for w in s.windows { s.events.push(.WindowUpdated { window: w.clone() }) }
-    s.events.push(.Ready)
+    s.events.push(.ScanEnded)
     .Ok
 }
 
 priv fn perform(mut s: FakeState, command: Command) -> Outcome {
     match command {
-        .Rescan => rescan(mut s)
+        .Rescan => scan(mut s)
         .RaiseWindow { window } => focus(mut s, window)
         .CloseWindow { window } => close(mut s, window)
         .MinimizeWindow { window, on } => minimize(mut s, window, on)
@@ -106,25 +211,25 @@ priv fn perform(mut s: FakeState, command: Command) -> Outcome {
         .HideApp { app, on } => hide(mut s, app, on)
         .QuitApp { app } => quit(mut s, app)
         .SetSystemShortcut { shortcut, enabled } => {
-            s.events.push(.SystemShortcutChanged { shortcut, enabled })
+            tell(mut s, .SystemShortcutChanged { shortcut, enabled })
             .Ok
         }
         .SetWatch { watch, on } => {
-            s.events.push(.WatchChanged { watch, running: on })
+            tell(mut s, .WatchChanged { watch, running: on })
             .Ok
         }
         .SetLoginItem { on } => {
-            s.events.push(.LoginItemChanged { on })
+            tell(mut s, .LoginItemChanged { on })
             .Ok
         }
-        .SetBadges { .. } | .HoldScroll { .. } | .HoldKeys { .. } | .UseInputSource { .. } | .OpenPermissionSettings => .Ok
+        .SetBadges { .. } | .ClaimKeys { .. } | .HoldScroll { .. } | .HoldKeys { .. } | .UseInputSource { .. } | .OpenSettings { .. } => .Ok
     }
 }
 
-/// Starts like a Mac with no apps: `Started`, then `Ready`.
+/// Starts like a Mac with no apps: `Started`, then an empty scan.
 pub layer Mac.Fake(): Mac, Mac.FakeControl {
     let state: std.sync.Mutex<FakeState> = std.sync.Mutex.new(FakeState {
-        events: [.Started { os: OsVersion { major: 26, minor: 0, patch: 0 } }, .Ready]
+        events: [.Started { os: OsVersion { major: 26, minor: 0, patch: 0 } }, .ScanStarted, .ScanEnded]
     })
 
     /// There is nothing to sleep on: a test calls `next` when it wants the next event.
@@ -142,9 +247,10 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         state.with { mut s =>
             s.sent.push(command.clone())
             let ticket = Ticket { number: s.sent.len() }
-            let refusal = try s.refusals.pop()
-            let outcome = match refusal { .Ok(o) => o, .Err(_) => perform(mut s, command) }
-            s.events.push(.Done { ticket, outcome })
+            let failure = s.failure
+            s.failure = .None
+            let outcome = match failure { .Some(o) => o, .None => perform(mut s, command) }
+            tell(mut s, .Done { ticket, outcome })
             ticket
         }
     }
@@ -153,9 +259,7 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         state.with { mut s =>
             s.last_pid += 1
             let id = AppId { pid: s.last_pid }
-            let app = App { id, name: name.clone(), bundle_id: "test.$name", path: "/Applications/$name.app" }
-            s.events.push(.AppUpdated { app: app.clone() })
-            s.apps.push(move app)
+            tell(mut s, .AppUpdated { app: App { id, name: name.clone(), bundle_id: "test.$name", path: "/Applications/$name.app" } })
             id
         }
     }
@@ -164,9 +268,7 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
         state.with { mut s =>
             s.last_window += 1
             let id = WindowId { number: s.last_window }
-            let window = Window { id, app, title: title.clone() }
-            s.events.push(.WindowUpdated { window: window.clone() })
-            s.windows.push(move window)
+            tell(mut s, .WindowUpdated { window: Window { id, app, title: title.clone() } })
             let _ = focus(mut s, id)
             id
         }
@@ -175,7 +277,15 @@ pub layer Mac.Fake(): Mac, Mac.FakeControl {
     fn close_window(window: WindowId) { state.with { mut s => let _ = close(mut s, window) } }
     fn focus_window(window: WindowId) { state.with { mut s => let _ = focus(mut s, window) } }
     fn quit_app(app: AppId) { state.with { mut s => let _ = quit(mut s, app) } }
-    fn emit(event: Event) { state.with { mut s => s.events.push(event.clone()) } }
-    fn fail_next(outcome: Outcome) { state.with { mut s => s.refusals = [outcome] } }
+    fn emit(event: Event) { state.with { mut s => tell(mut s, event.clone()) } }
+    fn lose_waiting() {
+        state.with { mut s =>
+            let kept: Vec<Event> = [.Lost]
+            for i in s.next..s.events.len() { if s.events[i] is .Done { .. } { kept.push(s.events[i].clone()) } }
+            s.events.truncate(s.next)
+            s.events.append_move(move kept)
+        }
+    }
+    fn fail_next(outcome: Outcome) { state.with { mut s => s.failure = .Some(outcome) } }
     fn sent() -> Vec<Command> { state.with { mut s => s.sent.clone() } }
 }

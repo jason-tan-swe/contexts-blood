@@ -15,7 +15,8 @@ blood test mac/live_tests.blood --release --asan 2>&1 | grep -v "ld.lld: warning
 blood build app.main -o build/contexts-blood
 blood build probe.main -o build/probe
 # Off macOS the probe has three made-up checks. One of them crashes on purpose.
-build/probe 2>/dev/null > build/probe.md
+build/probe 2> build/probe.log > build/probe.md
+grep -q "shortcuts put back" build/probe.log
 diff - build/probe.md <<'EXPECTED'
 ## not a Mac
 
@@ -27,4 +28,7 @@ diff - build/probe.md <<'EXPECTED'
 | Crashes | **crashes** |  |
 | Needs a permission | needs the permission |  |
 EXPECTED
+for pid in 0 -1 x 4294967295; do
+    if build/probe --check 0 "$pid" 2>/dev/null; then echo "the probe accepted process $pid" >&2; exit 1; fi
+done
 echo "all checks passed"

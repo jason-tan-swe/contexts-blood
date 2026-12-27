@@ -6,10 +6,13 @@ Jason's own Mac.
 
 ## Changes since the plan
 
-Milestone 0 found two things that version 1 needs and no task named. They belong to these tasks:
+Milestone 0 found things that version 1 needs and no task named. They belong to these tasks:
 
 - **N-04** also drops the letters typed after a jump (`HoldKeys`). That takes a watch that may change
   events, which the probe showed to work.
+- **N-04** also takes the keys that Blood's UI package can't: Fast Search, Fn, and left or right modifiers
+  (`ClaimKeys`). It uses the same watch.
+- **U-01** keeps one hidden window, without which the app would poll. See [architecture.md](architecture.md).
 - **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard
   language" feature.
 

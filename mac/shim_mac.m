@@ -11,7 +11,8 @@ void shim_platform_start(void) {
         NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
         shim_post((RawEvent){.kind = EventCode_Started, .x = os.majorVersion, .y = os.minorVersion, .width = os.patchVersion},
                   NULL, NULL, NULL);
-        shim_post((RawEvent){.kind = EventCode_Ready}, NULL, NULL, NULL);
+        shim_post((RawEvent){.kind = EventCode_ScanStarted}, NULL, NULL, NULL);
+        shim_post((RawEvent){.kind = EventCode_ScanEnded}, NULL, NULL, NULL);
     });
 }
 

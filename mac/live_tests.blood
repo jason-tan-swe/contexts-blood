@@ -6,6 +6,16 @@ priv extern service Platform {
     fn post(move event: mac.wire.RawEvent, text0: Option<std.ffi.CStr>, text1: Option<std.ffi.CStr>, text2: Option<std.ffi.CStr>) = "shim_post"
 }
 
+/// What the stand-in for macOS got last.
+@target(os: "linux")
+priv extern service StandIn {
+    fn last(mut command: mac.wire.RawCommand, mut text: [u8]) = "shim_none_last"
+}
+
+/// The number of a kind of event, as C has it.
+priv const APP_UPDATED: u32 = 4
+priv const WINDOW_FOCUSED: u32 = 11
+
 /// How long to sleep on the wake descriptor before giving up.
 const PATIENCE_NS: u64 = 5000000000
 
@@ -28,7 +38,8 @@ fn next_event() -> bridge.Event needs { bridge.Mac, std.sys.Poll } fails { std.s
 test "an event posted on another thread wakes Blood" {
     provide { std.sys.Poll.Live, Shim, Live() } {
         assert next_event()? is .Started { .. }
-        assert next_event()? is .Ready
+        assert next_event()? is .ScanStarted
+        assert next_event()? is .ScanEnded
         assert bridge.Mac.next() is .None
         assert !wakes(0)?
     }
@@ -37,7 +48,8 @@ test "an event posted on another thread wakes Blood" {
 test "each command ends once, with its own ticket" {
     provide { std.sys.Poll.Live, Shim, Live() } {
         assert next_event()? is .Started { .. }
-        assert next_event()? is .Ready
+        assert next_event()? is .ScanStarted
+        assert next_event()? is .ScanEnded
         let first = bridge.Mac.send(.Rescan)
         let second = bridge.Mac.send(.UseInputSource { id: "vi" })
         assert first != second
@@ -55,7 +67,8 @@ test "the Mac layer can start again after it stops, but not twice at once" {
         }
         provide { Live() } {
             assert next_event()? is .Started { .. }
-            assert next_event()? is .Ready
+            assert next_event()? is .ScanStarted
+            assert next_event()? is .ScanEnded
         }
     }
 }
@@ -63,11 +76,12 @@ test "the Mac layer can start again after it stops, but not twice at once" {
 test "text arrives whole, and long text is cut between characters" {
     provide { std.sys.Poll.Live, Shim, Platform, Live() } {
         assert next_event()? is .Started { .. }
-        assert next_event()? is .Ready
+        assert next_event()? is .ScanStarted
+        assert next_event()? is .ScanEnded
         provide { std.mem.Arena } {
             // 1023 bytes, then a 3-byte character that would cross the limit of 1024.
             let long = std.ffi.CStr.from_str("${"a".repeat(1023)}ư")?
-            Platform.post(mac.wire.RawEvent { kind: 3, id: 5 }, .Some(long), .Some(c"com.a.b"), .Some(c"/M.app"))
+            Platform.post(mac.wire.RawEvent { kind: APP_UPDATED, id: 5 }, .Some(long), .Some(c"com.a.b"), .Some(c"/M.app"))
         }
         let .AppUpdated { app } = next_event()? else { assert false; return }
         assert app.name == "a".repeat(1023)
@@ -76,36 +90,81 @@ test "text arrives whole, and long text is cut between characters" {
     }
 }
 
-/// Queues more than fits, then a command, and reads it all back.
-fn fall_behind_once() needs { bridge.Mac, Platform, std.sys.Poll } fails { std.sys.IoError } {
-    for i in 0..5000u64 { Platform.post(mac.wire.RawEvent { kind: 10, id: i }, .None, .None, .None) }
-    let ticket = bridge.Mac.send(.SetBadges { on: true })
-    let focused: u64 = 0
-    let lost: u64 = 0
-    let done: u64 = 0
-    while bridge.Mac.next() is .Some(event) {
-        match event {
-            .WindowFocused { window } => {
-                assert window.number.to_u64() == focused && lost == 0
-                focused += 1
-            }
-            .Lost => lost += 1
-            .Done { ticket: t, .. } => {
-                assert t == ticket && lost == 1
-                done += 1
-            }
-            _ => { assert false }
-        }
+@target(os: "linux")
+test "a command and its text reach the C side as they were sent" {
+    provide { Shim, StandIn, Live() } {
+        let command = mac.wire.RawCommand { kind: .Rescan }
+        let text: [u8; 16] = [0; 16]
+        let _ = bridge.Mac.send(.MinimizeWindow { window: bridge.WindowId { number: 4000000000 }, on: true })
+        StandIn.last(mut command, mut text)
+        assert command == mac.wire.RawCommand { kind: .MinimizeWindow, id: 4000000000, on: 1 }
+        let _ = bridge.Mac.send(.UseInputSource { id: "Tiếng Việt" })
+        StandIn.last(mut command, mut text)
+        assert command == mac.wire.RawCommand { kind: .UseInputSource }
+        assert std.text.from_utf8_lossy(text[0..14]) == "Tiếng Việt"
+        assert text[14] == 0
     }
-    assert focused == 4096 && lost == 1 && done == 1
-    assert !wakes(0)?
 }
 
-test "each time Blood falls behind, it gets one Lost where the gap is, and no command result goes missing" {
+fn focus_events(from: u64, to: u64) needs { Platform } {
+    for i in from..to { Platform.post(mac.wire.RawEvent { kind: WINDOW_FOCUSED, id: i }, .None, .None, .None) }
+}
+
+/// Reads until a gap or the end. Checks that the events between `from` and the return value all came.
+fn read_run(from: u64) -> u64 needs { bridge.Mac } {
+    let expected = from
+    while bridge.Mac.next() is .Some(event) {
+        let .WindowFocused { window } = event else {
+            assert event is .Lost
+            return expected
+        }
+        assert window.number.to_u64() == expected
+        expected += 1
+    }
+    expected
+}
+
+test "each gap is marked where it is, also one that opens before the last was read" {
     provide { std.sys.Poll.Live, Shim, Platform, Live() } {
         assert next_event()? is .Started { .. }
-        assert next_event()? is .Ready
-        fall_behind_once()?
-        fall_behind_once()?
+        assert next_event()? is .ScanStarted
+        assert next_event()? is .ScanEnded
+        // The queue holds 4096. Events 4096 to 4999 are dropped.
+        focus_events(0, 5000)
+        let ticket = bridge.Mac.send(.Rescan)
+        for i in 0..10u64 { assert bridge.Mac.next() == .Some(bridge.Event.WindowFocused { window: bridge.WindowId { number: i.to_u32() } }) }
+        // There is room again behind the first gap, and then a second gap opens.
+        focus_events(5000, 6000)
+        assert read_run(10) == 4096
+        assert bridge.Mac.next() is .Some(.Done { ticket: t, .. }) && t == ticket
+        let end = read_run(5000)
+        assert end > 5000 && end < 6000
+        assert bridge.Mac.next() is .None
+        assert !wakes(0)?
+
+        // Once it is empty, it works as before.
+        focus_events(0, 5000)
+        assert read_run(0) == 4096
+        assert bridge.Mac.next() is .None
+    }
+}
+
+test "stopping with events unread leaves nothing behind for the next start" {
+    provide { std.sys.Poll.Live, Shim, Platform } {
+        provide { Live() } {
+            focus_events(0, 5000)
+            let _ = bridge.Mac.send(.Rescan)
+        }
+        focus_events(0, 10)
+        provide { Live() } {
+            assert next_event()? is .Started { .. }
+            assert next_event()? is .ScanStarted
+            assert next_event()? is .ScanEnded
+            assert bridge.Mac.next() is .None
+            assert bridge.Mac.send(.Rescan) == bridge.Ticket { number: 1 }
+            assert next_event()? is .Done { .. }
+            focus_events(0, 5000)
+            assert read_run(0) == 4096
+        }
     }
 }

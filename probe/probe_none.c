@@ -5,9 +5,15 @@
 #include <string.h>
 #include <unistd.h>
 
-static const char *names[] = {"Finds the helper", "Crashes", "Needs a permission"};
-
 static void put(uint8_t *text, size_t cap, const char *value) { snprintf((char *)text, cap, "%s", value); }
+
+// Stands for macOS's own setting, which outlives the process. The checks here never change it.
+void probe_shortcuts(uint8_t *text, size_t cap) { put(text, cap, "10"); }
+void probe_set_shortcuts(const uint8_t *text, size_t length) {
+    if (length == 2 && memcmp(text, "10", 2) == 0) fputs("shortcuts put back\n", stderr);
+}
+
+static const char *names[] = {"Finds the helper", "Crashes", "Needs a permission"};
 
 void probe_program(uint8_t *text, size_t cap) {
     ssize_t n = readlink("/proc/self/exe", (char *)text, cap - 1);

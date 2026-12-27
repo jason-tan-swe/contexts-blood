@@ -33,6 +33,9 @@ pub struct App {
     /// Path of the app bundle, which the UI package draws the icon from.
     pub path: str = ""
     pub hidden: bool = false
+    /// It has no Dock icon, like a menu bar app. Its windows are listed, but it is never listed without
+    /// one.
+    pub background: bool = false
 }
 
 @derive(Eq, Show)
@@ -110,11 +113,26 @@ pub enum SystemShortcut {
     NextWindow
     /// Command-Space
     Spotlight
+    /// Control-Space
+    PreviousInputSource
 }
 
 /// The input watches that macOS can cut off.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 pub enum Watch { Modifiers, Touches }
+
+/// A press of a claimed key. See `Command.ClaimKeys`.
+@derive(Eq, Show)
+pub struct KeyPress {
+    /// The key's place on the keyboard, as macOS numbers it. The same for every keyboard language.
+    pub code: u32
+    /// What the key types without any modifier. Empty for keys such as the arrows.
+    pub text: str
+    pub held: Modifiers
+    /// The key is being held down and repeats.
+    pub repeat: bool
+    pub time_ns: u64
+}
 
 @derive(Copy, Eq, Show)
 pub struct OsVersion { pub major: u32, pub minor: u32, pub patch: u32 }
@@ -137,9 +155,10 @@ pub enum Outcome {
 pub enum Event {
     /// The first event of a run.
     Started { os: OsVersion }
-    /// The first scan is complete. Before this, windows arrive front to back.
-    Ready
-    /// Events were dropped because the core fell behind. It sends `Rescan` to catch up.
+    /// Everything that is true now follows, up to `ScanEnded`. What isn't sent again by then is gone.
+    ScanStarted
+    ScanEnded
+    /// Events were dropped here because the core fell behind. It sends `Rescan` to catch up.
     Lost
 
     /// A new app, or a known one that changed.
@@ -162,6 +181,7 @@ pub enum Event {
     DisplayUpdated { display: Display }
     DisplayClosed { display: DisplayId }
 
+    KeyPressed { press: KeyPress }
     ModifiersChanged { held: Modifiers, time_ns: u64 }
     Touched { touch: Touch }
     /// A watch started or stopped, whether or not the core asked. After a stop, the core treats every
@@ -170,7 +190,8 @@ pub enum Event {
 
     /// Whether the Accessibility permission is granted.
     PermissionChanged { granted: bool }
-    /// A password field is blocking the keyboard, and which app owns it when macOS says.
+    /// A password field is blocking the keyboard, and which app owns it when macOS says. That app is
+    /// sent as `AppUpdated` first if the core doesn't know it.
     SecureInputChanged { on: bool, app: Option<AppId> }
     SystemShortcutChanged { shortcut: SystemShortcut, enabled: bool }
     LoginItemChanged { on: bool }

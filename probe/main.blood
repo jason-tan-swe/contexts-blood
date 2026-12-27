@@ -6,6 +6,10 @@
 ///     probe                    the whole report
 ///     probe --check N PID      one check, against the helper with that process ID
 ///     probe --helper           the helper
+///     probe --shortcuts [STATES]   whether each macOS shortcut that the checks touch is on, or sets them
+///
+/// Two checks switch macOS shortcuts off for a moment. The report notes their state first and puts it
+/// back at the end, in case one of those checks died halfway.
 namespace probe
 
 /// The C functions of `probe.h`.
@@ -15,11 +19,13 @@ priv extern service Checks {
     fn count() -> i32 = "probe_count"
     fn name(check: i32, mut text: [u8]) = "probe_name"
     fn check(check: i32, helper: i32, mut detail: [u8]) -> i32 = "probe_check"
+    fn shortcuts(mut text: [u8]) = "probe_shortcuts"
+    fn set_shortcuts(text: [u8]) = "probe_set_shortcuts"
     fn helper() = "probe_helper"
 }
 
 @derive(Copy, Eq, Show)
-enum Verdict { Works, Fails, NeedsPermission, Crashed, TimedOut }
+enum Verdict { Works, Fails, NeedsPermission, CantTell, Crashed, TimedOut }
 
 @derive(Eq, Show)
 struct Row { name: str, verdict: Verdict, detail: str = "" }
@@ -37,6 +43,7 @@ fn words(v: Verdict) -> str {
         .Works => "works"
         .Fails => "**fails**"
         .NeedsPermission => "needs the permission"
+        .CantTell => "can't tell here"
         .Crashed => "**crashes**"
         .TimedOut => "**hangs**"
     }
@@ -64,6 +71,7 @@ fn row(name: str, exit: Option<std.sys.Exit>, detail: str) -> Row {
         .Some(.Code { code: 0 }) => .Works
         .Some(.Code { code: 1 }) => .Fails
         .Some(.Code { code: 2 }) => .NeedsPermission
+        .Some(.Code { code: 3 }) => .CantTell
         .Some(_) => .Crashed
         .None => .TimedOut
     }
@@ -86,6 +94,15 @@ fn run_check(program: str, check: i32, helper: u32) -> Row needs { Checks, std.s
     row(name, exit, std.text.from_utf8_lossy(output.stdout))
 }
 
+/// Runs this program again to read the state of the shortcuts, or with `states`, to set it.
+fn shortcuts(program: str, states: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    std.sys.arg(mut command, "--shortcuts")
+    if states != "" { std.sys.arg(mut command, states) }
+    let child = std.sys.spawn_io(command, quiet())?
+    std.text.from_utf8_lossy(child.close()?.stdout)
+}
+
 fn whole_report(program: str) -> str needs { Checks, std.sys.Process } fails { std.sys.IoError } {
     let buffer: [u8; 128] = [0; 128]
     Checks.system(mut buffer)
@@ -95,8 +112,10 @@ fn whole_report(program: str) -> str needs { Checks, std.sys.Process } fails { s
     defer std.sys.IoChild.abort(move helper)
     let ready = std.bytes.Bytes.new()
     let _ = helper.read_stdout_within(mut ready, HELPER_NS)?
+    let before = shortcuts(program, "")?
     let rows: Vec<Row> = []
     for i in 0..Checks.count() { rows.push(run_check(program, i, helper.pid())?) }
+    if before != "" { let _ = shortcuts(program, before)? }
     report(c_text(buffer), rows)
 }
 
@@ -113,17 +132,25 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails 
             Checks.helper()
             return 0
         }
+        if args[0] == "--shortcuts" {
+            if args.len() == 2 { Checks.set_shortcuts(std.bytes.of_str(args[1])) }
+            let buffer: [u8; 64] = [0; 64]
+            Checks.shortcuts(mut buffer)
+            std.sys.Stdio.write_out(c_text(buffer))?
+            return 0
+        }
         if args[0] == "--check" && args.len() == 3 {
             let check = std.num.parse_u64(args[1]) ?? std.u64.MAX
             let helper = std.num.parse_u64(args[2]) ?? 0
-            if check < Checks.count().to_u64() {
+            // Some checks signal the helper, and 0 or a negative number would signal many processes.
+            if check < Checks.count().to_u64() && helper > 1 && helper <= 0x7FFFFFFF {
                 let buffer: [u8; 512] = [0; 512]
                 let verdict = Checks.check(check.to_i32(), helper.to_i32(), mut buffer)
                 std.sys.Stdio.write_out(c_text(buffer))?
                 return verdict.to_u8()
             }
         }
-        std.sys.Stdio.eprintln("usage: probe [--helper | --check N PID]")
+        std.sys.Stdio.eprintln("usage: probe [--helper | --check N PID | --shortcuts [STATES]]")
         64
     }
 }

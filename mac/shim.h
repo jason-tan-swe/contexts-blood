@@ -16,7 +16,7 @@ void shim_stop(void);
 
 // The platform file calls these from any thread. Neither blocks on Blood.
 
-// Queues one event. Text may be NULL. Past the limit, events are dropped and Blood gets one Lost.
+// Queues one event. Text may be NULL. Past the limit, events are dropped and Blood gets one Lost for each gap.
 void shim_post(RawEvent event, const char *text0, const char *text1, const char *text2);
 // Ends a command. Call it exactly once for each ticket. It is never dropped.
 void shim_done(uint64_t ticket, OutcomeCode outcome);

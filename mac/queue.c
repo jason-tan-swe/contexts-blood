@@ -18,7 +18,7 @@ typedef struct Node {
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static Node *head, *tail;
 static uint32_t waiting;
-static bool running, lost;
+static bool running;
 static uint64_t last_ticket;
 static int wake[2] = {-1, -1};
 
@@ -56,14 +56,12 @@ void shim_post(RawEvent event, const char *text0, const char *text1, const char 
 
     pthread_mutex_lock(&lock);
     bool full = waiting >= MAX_WAITING && event.kind != EventCode_Done;
-    if (!running || (full && lost)) {
+    bool gap_marked = tail && tail->event.kind == EventCode_Lost;
+    if (!running || (full && gap_marked)) {
         free(node);
     } else {
-        if (full) {
-            // The first dropped event becomes the Lost marker, in the place where the gap is.
-            node->event = (RawEvent){.kind = EventCode_Lost};
-            lost = true;
-        }
+        // The first event dropped in a gap becomes the Lost that marks it.
+        if (full) node->event = (RawEvent){.kind = EventCode_Lost};
         waiting++;
         append(node);
     }
@@ -90,7 +88,6 @@ int32_t shim_start(void) {
         fcntl(wake[i], F_SETFL, O_NONBLOCK);
     }
     running = true;
-    lost = false;
     last_ticket = 0;
     pthread_mutex_unlock(&lock);
     shim_platform_start();
@@ -103,7 +100,6 @@ int32_t shim_next(RawEvent *event, uint8_t *text, size_t text_cap) {
     if (node) {
         head = node->next;
         waiting--;
-        if (node->event.kind == EventCode_Lost) lost = false;
         if (!head) {
             tail = NULL;
             char byte;

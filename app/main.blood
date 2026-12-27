@@ -23,7 +23,7 @@ fn update(mut s: Status) needs { bridge.Mac } {
     while bridge.Mac.next() is .Some(event) {
         match event {
             .Started { os } => s.os = .Some(os)
-            .Ready => s.ready = true
+            .ScanEnded => s.ready = true
             _ => {}
         }
     }

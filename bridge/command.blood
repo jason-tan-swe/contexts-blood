@@ -1,9 +1,23 @@
 /// Everything the core can ask macOS to do.
 namespace bridge
 
+/// Which keys a claim covers.
+@derive(Copy, Eq, Show)
+pub enum Keys {
+    /// One key, by its place on the keyboard.
+    One { code: u32 }
+    /// Every key that types a letter or a digit.
+    LettersAndDigits
+}
+
+@derive(Copy, Eq, Show)
+pub enum SettingsPage { Permission, KeyboardShortcuts }
+
 @derive(Eq, Show)
 pub enum Command {
-    /// Send everything known again, ending with `Ready`.
+    /// Send everything that is true now, between `ScanStarted` and `ScanEnded`: displays, Spaces, apps,
+    /// their windows front to back, what is focused, the modifiers held, and the state of the watches,
+    /// the permission, Secure Input, the macOS shortcuts and the login item.
     Rescan
 
     /// Bring this exact window to the front and give it the keyboard.
@@ -20,7 +34,12 @@ pub enum Command {
     SetSystemShortcut { shortcut: SystemShortcut, enabled: bool }
     SetWatch { watch: Watch, on: bool }
     SetBadges { on: bool }
-    /// Keep scrolling away from other apps while a gesture is being followed.
+    /// While exactly these modifiers are held, presses of these keys come to the core as `KeyPressed`
+    /// and don't reach the app in front. Stays until it is switched off. It is for what the UI package's
+    /// shortcuts can't do: Fn, one side of a modifier, and typing while a modifier is held.
+    ClaimKeys { held: Modifiers, keys: Keys, on: bool }
+    /// Keep scrolling away from other apps while a gesture is being followed. The Mac layer lets go by
+    /// itself when the last finger lifts, in case the core is stuck.
     HoldScroll { on: bool }
     /// Drop key presses for this long, so that letters typed after a jump don't reach the app.
     /// The Mac layer caps it at `MAX_HOLD_KEYS_MS`.
@@ -29,7 +48,7 @@ pub enum Command {
     /// Type with this input source. An empty `id` goes back to the one before.
     UseInputSource { id: str }
     SetLoginItem { on: bool }
-    OpenPermissionSettings
+    OpenSettings { page: SettingsPage }
 }
 
 /// The longest that `HoldKeys` can block the keyboard.

@@ -7,9 +7,10 @@ namespace mac.wire
 pub enum EventCode {
     /// `x`, `y`, `width`: macOS version
     Started
-    Ready
+    ScanStarted
+    ScanEnded
     Lost
-    /// `id`: pid. `flags`: `FLAG_HIDDEN`. Text: name, bundle ID, bundle path
+    /// `id`: pid. `flags`: `FLAG_HIDDEN`, `FLAG_BACKGROUND`. Text: name, bundle ID, bundle path
     AppUpdated
     /// `id`: pid
     AppClosed
@@ -34,6 +35,8 @@ pub enum EventCode {
     DisplayUpdated
     /// `id`: display
     DisplayClosed
+    /// `id`: key code. `code`: `bridge.Modifiers` bits. `flags`: `FLAG_ON` for a repeat. `time_ns`. Text
+    KeyPressed
     /// `code`: `bridge.Modifiers` bits. `time_ns`
     ModifiersChanged
     /// `id`: finger. `code`: `TouchCode`. `x`, `y`, `time_ns`
@@ -75,6 +78,8 @@ pub enum CommandCode {
     SetWatch
     /// `on`
     SetBadges
+    /// `code`: `bridge.Modifiers` bits. `id`: key code, or `ANY_CHARACTER`. `on`
+    ClaimKeys
     /// `on`
     HoldScroll
     /// `code`: milliseconds
@@ -83,11 +88,15 @@ pub enum CommandCode {
     UseInputSource
     /// `on`
     SetLoginItem
-    OpenPermissionSettings
+    /// `code`: `PageCode`
+    OpenSettings
 }
 
 @repr(u32) @derive(abi.C, Copy, Eq, Show)
-pub enum ShortcutCode { NextApp, PreviousApp, NextWindow, Spotlight }
+pub enum ShortcutCode { NextApp, PreviousApp, NextWindow, Spotlight, PreviousInputSource }
+
+@repr(u32) @derive(abi.C, Copy, Eq, Show)
+pub enum PageCode { Permission, KeyboardShortcuts }
 
 @repr(u32) @derive(abi.C, Copy, Eq, Show)
 pub enum WatchCode { Modifiers, Touches }
@@ -103,6 +112,10 @@ pub const FLAG_HIDDEN: u32 = 2
 pub const FLAG_MINIMIZED: u32 = 4
 pub const FLAG_FULLSCREEN: u32 = 8
 pub const FLAG_EVERY_SPACE: u32 = 16
+pub const FLAG_BACKGROUND: u32 = 32
+
+/// Stands for every letter and digit in a `ClaimKeys` command. No key has this code.
+pub const ANY_CHARACTER: u64 = 0xFFFF
 
 /// The most text one event carries. The Mac layer cuts longer text at a character boundary.
 pub const TEXT_MAX: u64 = 4096
@@ -142,12 +155,12 @@ pub struct RawCommand {
 
 /// The contents of `mac/shim_types.h`.
 pub fn types_header() -> str {
-    let flags = "enum { FLAG_ON = $FLAG_ON, FLAG_HIDDEN = $FLAG_HIDDEN, FLAG_MINIMIZED = $FLAG_MINIMIZED, FLAG_FULLSCREEN = $FLAG_FULLSCREEN, FLAG_EVERY_SPACE = $FLAG_EVERY_SPACE };\n"
-    let limits = "enum { TEXT_MAX = $TEXT_MAX, MAX_HOLD_KEYS_MS = ${bridge.MAX_HOLD_KEYS_MS} };\n"
+    let flags = "enum { FLAG_ON = $FLAG_ON, FLAG_HIDDEN = $FLAG_HIDDEN, FLAG_MINIMIZED = $FLAG_MINIMIZED, FLAG_FULLSCREEN = $FLAG_FULLSCREEN, FLAG_EVERY_SPACE = $FLAG_EVERY_SPACE, FLAG_BACKGROUND = $FLAG_BACKGROUND };\n"
+    let limits = "enum { TEXT_MAX = $TEXT_MAX, ANY_CHARACTER = $ANY_CHARACTER, MAX_HOLD_KEYS_MS = ${bridge.MAX_HOLD_KEYS_MS} };\n"
     let held = "enum { LEFT_COMMAND = ${bridge.LEFT_COMMAND}, RIGHT_COMMAND = ${bridge.RIGHT_COMMAND}, LEFT_OPTION = ${bridge.LEFT_OPTION}, RIGHT_OPTION = ${bridge.RIGHT_OPTION}, LEFT_CONTROL = ${bridge.LEFT_CONTROL}, RIGHT_CONTROL = ${bridge.RIGHT_CONTROL}, LEFT_SHIFT = ${bridge.LEFT_SHIFT}, RIGHT_SHIFT = ${bridge.RIGHT_SHIFT}, FN_KEY = ${bridge.FN} };\n"
     let decls: Vec<str> = [
         abi.C.c_decl(Option<EventCode>.None), abi.C.c_decl(Option<CommandCode>.None),
-        abi.C.c_decl(Option<ShortcutCode>.None), abi.C.c_decl(Option<WatchCode>.None),
+        abi.C.c_decl(Option<ShortcutCode>.None), abi.C.c_decl(Option<WatchCode>.None), abi.C.c_decl(Option<PageCode>.None),
         abi.C.c_decl(Option<TouchCode>.None), abi.C.c_decl(Option<OutcomeCode>.None),
         flags, limits, held,
         abi.C.c_decl(Option<RawEvent>.None), abi.C.c_decl(Option<RawCommand>.None),
@@ -155,13 +168,13 @@ pub fn types_header() -> str {
     "// Generated from mac/wire/wire.blood. To change it, edit that file and run: blood run mac.header.main\n${abi.c_header("SHIM_TYPES_H", decls)}"
 }
 
-priv const EVENTS: [EventCode; 25] = [
-    .Started, .Ready, .Lost, .AppUpdated, .AppClosed, .AppFocused, .AppStalled, .AppBadge, .WindowUpdated,
+priv const EVENTS: [EventCode; 27] = [
+    .Started, .ScanStarted, .ScanEnded, .Lost, .AppUpdated, .AppClosed, .AppFocused, .AppStalled, .AppBadge, .WindowUpdated,
     .WindowClosed, .WindowFocused, .SpaceUpdated, .SpaceClosed, .DisplayUpdated, .DisplayClosed,
-    .ModifiersChanged, .Touched, .WatchChanged, .PermissionChanged, .SecureInputChanged,
+    .KeyPressed, .ModifiersChanged, .Touched, .WatchChanged, .PermissionChanged, .SecureInputChanged,
     .SystemShortcutChanged, .LoginItemChanged, .Slept, .Woke, .Done,
 ]
-priv const SHORTCUTS: [bridge.SystemShortcut; 4] = [.NextApp, .PreviousApp, .NextWindow, .Spotlight]
+priv const SHORTCUTS: [bridge.SystemShortcut; 5] = [.NextApp, .PreviousApp, .NextWindow, .Spotlight, .PreviousInputSource]
 priv const WATCHES: [bridge.Watch; 2] = [.Modifiers, .Touches]
 priv const PHASES: [bridge.TouchPhase; 4] = [.Began, .Moved, .Ended, .Cancelled]
 priv const OUTCOMES: [bridge.Outcome; 5] = [.Ok, .Gone, .TimedOut, .Refused, .Unsupported]
@@ -190,7 +203,8 @@ pub fn decode(raw: RawEvent, text: [u8]) -> bridge.Event {
     let .Some(kind) = at(EVENTS, raw.kind) else { return .Lost }
     match kind {
         .Started => .Started { os: bridge.OsVersion { major: raw.x.to_u32(), minor: raw.y.to_u32(), patch: raw.width.to_u32() } }
-        .Ready => .Ready
+        .ScanStarted => .ScanStarted
+        .ScanEnded => .ScanEnded
         .Lost => .Lost
         .AppUpdated => {
             let at1 = raw.text0.to_u64()
@@ -201,6 +215,7 @@ pub fn decode(raw: RawEvent, text: [u8]) -> bridge.Event {
                 bundle_id: text_at(text, at1, raw.text1)
                 path: text_at(text, at2, raw.text2)
                 hidden: raw.flags & FLAG_HIDDEN != 0
+                background: raw.flags & FLAG_BACKGROUND != 0
             } }
         }
         .AppClosed => .AppClosed { app }
@@ -232,6 +247,9 @@ pub fn decode(raw: RawEvent, text: [u8]) -> bridge.Event {
             id: display, x: raw.x, y: raw.y, width: raw.width, height: raw.height, main: on
         } }
         .DisplayClosed => .DisplayClosed { display }
+        .KeyPressed => .KeyPressed { press: bridge.KeyPress {
+            code: raw.id.to_u32(), text: first, held: bridge.Modifiers { bits: raw.code }, repeat: on, time_ns: raw.time_ns
+        } }
         .ModifiersChanged => .ModifiersChanged { held: bridge.Modifiers { bits: raw.code }, time_ns: raw.time_ns }
         .Touched => match at(PHASES, raw.code) {
             .Some(phase) => .Touched { touch: bridge.Touch { finger: raw.id.to_u32(), phase, x: raw.x, y: raw.y, time_ns: raw.time_ns } }
@@ -260,7 +278,7 @@ pub fn decode(raw: RawEvent, text: [u8]) -> bridge.Event {
 priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
 
 priv fn shortcut_code(s: bridge.SystemShortcut) -> u32 {
-    match s { .NextApp => 0, .PreviousApp => 1, .NextWindow => 2, .Spotlight => 3 }
+    match s { .NextApp => 0, .PreviousApp => 1, .NextWindow => 2, .Spotlight => 3, .PreviousInputSource => 4 }
 }
 
 priv fn watch_code(w: bridge.Watch) -> u32 { match w { .Modifiers => 0, .Touches => 1 } }
@@ -278,11 +296,15 @@ pub fn encode(command: bridge.Command) -> RawCommand {
         .SetSystemShortcut { shortcut, enabled } => RawCommand { kind: .SetSystemShortcut, code: shortcut_code(shortcut), on: flag(enabled) }
         .SetWatch { watch, on } => RawCommand { kind: .SetWatch, code: watch_code(watch), on: flag(on) }
         .SetBadges { on } => RawCommand { kind: .SetBadges, on: flag(on) }
+        .ClaimKeys { held, keys, on } => {
+            let id = match keys { .One { code } => code.to_u64(), .LettersAndDigits => ANY_CHARACTER }
+            RawCommand { kind: .ClaimKeys, code: held.bits, id, on: flag(on) }
+        }
         .HoldScroll { on } => RawCommand { kind: .HoldScroll, on: flag(on) }
         .HoldKeys { ms } => RawCommand { kind: .HoldKeys, code: ms }
         .UseInputSource { .. } => RawCommand { kind: .UseInputSource }
         .SetLoginItem { on } => RawCommand { kind: .SetLoginItem, on: flag(on) }
-        .OpenPermissionSettings => RawCommand { kind: .OpenPermissionSettings }
+        .OpenSettings { page } => RawCommand { kind: .OpenSettings, code: match page { .Permission => 0, .KeyboardShortcuts => 1 } }
     }
 }
 

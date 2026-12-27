@@ -46,16 +46,27 @@ The logic of milestone 1 gets a package of its own, `core/`, that depends only o
 
 - **Events state what is now true.** A repeated event is harmless, and one about something already
   forgotten is ignored.
-- **Order at the start:** `Started`, then the apps, windows, Spaces and displays, then `Ready`. Windows
-  arrive front to back, which gives the first most-recent order.
+- **The start is a scan:** `Started`, `ScanStarted`, then everything that is true now, then `ScanEnded`.
+  Windows arrive front to back, which gives the first most-recent order.
+- **A rescan is the same scan again.** Whatever the core knew and didn't hear about between `ScanStarted`
+  and `ScanEnded` is gone. `command.blood` lists what a scan covers.
 - **Commands never wait.** Each returns a ticket, and exactly one `Done` with that ticket follows, even
   when the core has fallen behind.
-- **Falling behind:** past 4,096 waiting events the Mac layer drops events and says `Lost` once, where
-  the gap is. The core answers with `Rescan`.
+- **Falling behind:** past 4,096 waiting events the Mac layer drops events, and puts one `Lost` in each
+  place where some are missing. The core answers with `Rescan`.
 - **Waking:** the Mac layer keeps a descriptor readable while events wait, and Blood's main loop sleeps
   on it. The Mac layer calls no Blood code.
 
-Shortcut presses are not in the bridge, because Blood's UI package reports those itself.
+Shortcuts arrive in one of two ways:
+
+- Blood's UI package reports the ordinary ones: Command, Shift, Option or Control with a key.
+- It has no Fn, can't tell left from right, and takes 32 at most. So Fast Search and one-sided shortcuts
+  use `ClaimKeys`, and their presses arrive as `KeyPressed`. The claimed keys never reach the app in front.
+
+## Staying idle
+
+Blood's UI package sleeps until something happens only while a window exists. With none, it looks for
+work every 4 ms. So the app keeps one hidden window for as long as it runs.
 
 To test against it, provide `bridge.Mac.Fake()`. `Mac.FakeControl` then opens, focuses and closes
 windows as a user would.

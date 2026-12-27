@@ -19,7 +19,9 @@ once at the end of a milestone.
    was turned down.
 5. **Check again.** Four new checkers look at the result. Repeat until none of them has a major finding.
 6. **Record it** in `docs/reviews/`, one file for each piece: what each round found and how it ended.
-7. **Merge.** Move `main` forward to the commit that passed.
+7. **Merge.** Move `main` forward to the commit that passed. Jason said "Feel free to merge anything once
+   approved in the software cycle", so this needs no further question. Approved means that CI passed and
+   none of the four checkers has a major finding.
 
 ## What a checker gets
 

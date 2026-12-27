@@ -4,6 +4,7 @@ test "each ending of a check's process has its own result" {
     assert row("a", .Some(.Code { code: 0 }), "d") == Row { name: "a", verdict: .Works, detail: "d" }
     assert row("a", .Some(.Code { code: 1 }), "").verdict == .Fails
     assert row("a", .Some(.Code { code: 2 }), "").verdict == .NeedsPermission
+    assert row("a", .Some(.Code { code: 3 }), "").verdict == .CantTell
     assert row("a", .Some(.Signal { number: 11 }), "").verdict == .Crashed
     assert row("a", .Some(.Code { code: 64 }), "").verdict == .Crashed
     assert row("a", .None, "").verdict == .TimedOut
