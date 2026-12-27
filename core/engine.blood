@@ -113,19 +113,24 @@ pub struct Engine {
     pub picks: Picks = Picks {}
     /// The first scan is complete, so `world` is what is open.
     pub ready: bool = false
+    pub os: Option<bridge.OsVersion> = .None
+    /// The Accessibility permission is missing.
+    pub denied: bool = false
+    /// It was there at some time since the app started.
+    pub had_permission: bool = false
     /// What the Mac layer was last asked to do about badges.
     priv badges: Option<bool> = .None
     /// Goes up when `hotkeys` changes.
     pub hotkeys_revision: u64 = 0
 
-    priv bindings: Bindings
+    bindings: Bindings
     /// The modifiers held, as far as macOS has said.
     priv held: bridge.Modifiers = bridge.Modifiers { bits: 0 }
     /// macOS reports the modifier keys by itself.
     priv watching: bool = false
-    priv secure_input: bool = false
-    /// The Accessibility permission is missing.
-    priv denied: bool = false
+    secure_input: bool = false
+    /// The app with that password field, if macOS says which it is.
+    secure_app: Option<bridge.AppId> = .None
     /// When the first question went out that has no answer yet.
     priv asked: Option<u64> = .None
     priv ask_at: Option<u64> = .None
@@ -196,6 +201,9 @@ pub fn Engine.use_settings(mut e: Engine, move settings: Settings) needs { bridg
     e.renew()
 }
 
+/// Asks macOS again for the shortcuts that it refused.
+pub fn Engine.try_again(mut e: Engine) needs { bridge.Mac } { e.renew() }
+
 /// The shortcuts that should work have changed, so all of them get another chance.
 priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
     e.hotkeys_revision += 1
@@ -250,7 +258,10 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
 priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
     while bridge.Mac.next() is .Some(event) {
         match event {
-            .Started { .. } => e.start(now)
+            .Started { os } => {
+                e.os = .Some(os)
+                e.start(now)
+            }
             .ScanEnded => {
                 e.world.apply(event)
                 e.ready = true
@@ -281,14 +292,16 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
                 if !running { e.forget_touches() }
             }
             .Touched { touch } => e.touch(touch, now)
-            .SecureInputChanged { on, .. } => {
+            .SecureInputChanged { on, app } => {
                 let news = on && !e.secure_input
                 e.secure_input = on
+                e.secure_app = app
                 if news && e.panel.open { let _ = e.ask(now) }
             }
             .PermissionChanged { granted } => {
                 let news = granted && e.denied
                 e.denied = !granted
+                if granted { e.had_permission = true }
                 if news {
                     // Nothing that needed the permission has worked until now.
                     e.start(now)

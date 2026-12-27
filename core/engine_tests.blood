@@ -967,6 +967,39 @@ test "in an app where the switcher is paused, macOS has its shortcuts back" {
     }
 }
 
+test "a password field blocks only the shortcuts that the Mac layer hears, and not for the app in front" {
+    provide { bridge.Mac.Fake() } {
+        let s = switchers_only()
+        // One of macOS's own kind, one with only the right Option, and Fast Search.
+        s.search.fast = [FN]
+        s.switchers.push(Switcher { name: "notes", shortcuts: [chord("right-option+n")] })
+        let d = Desk.open(move s)
+        assert d.engine.blocked() is .None && d.engine.os == .Some(bridge.OsVersion { major: 26, minor: 0, patch: 0 })
+        let gone = bridge.AppId { pid: 4711 }
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .Some(gone) })
+        d.wake()
+        assert d.engine.blocked() == .Some(Blocked { by: .Some(gone), shortcuts: ["right-option+n", "fn with letters"] })
+        // The user is in that app, so it is a password being typed.
+        let front = d.engine.world.current_app()
+        assert front.is_some()
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: front })
+        d.wake()
+        assert d.engine.blocked() is .None
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
+        d.wake()
+        assert d.engine.blocked() == .Some(Blocked { by: .None, shortcuts: ["right-option+n", "fn with letters"] })
+        d.engine.use_settings(switchers_only())
+        assert d.engine.blocked() is .None
+        let fast = switchers_only()
+        fast.search.fast = [FN]
+        d.engine.use_settings(move fast)
+        assert d.engine.blocked().is_some()
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: false, app: .None })
+        d.wake()
+        assert d.engine.blocked() is .None
+    }
+}
+
 test "when macOS doesn't take a shortcut back, the user hears of it and the engine tries again" {
     provide { bridge.Mac.Fake() } {
         let s = switchers_only()
@@ -1071,10 +1104,13 @@ test "when the permission comes, everything is asked for again" {
         s.switchers.push(Switcher { name: "f", shortcuts: [chord("fn+a")] })
         let d = Desk.open(move s)
         let sent = bridge.Mac.FakeControl.sent().len()
+        assert !d.engine.denied && !d.engine.had_permission
         bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
         d.wake()
-        assert bridge.Mac.FakeControl.sent().len() == sent
+        assert bridge.Mac.FakeControl.sent().len() == sent && d.engine.had_permission
         bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        d.wake()
+        assert d.engine.denied && d.engine.had_permission
         bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
         d.wake()
         let again = bridge.Mac.FakeControl.sent()[sent..].to_vec()

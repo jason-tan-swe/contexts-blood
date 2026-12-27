@@ -156,6 +156,24 @@ pub fn Bindings.by_press(b: Bindings, key: Key, held: bridge.Modifiers) -> Optio
     .None
 }
 
+/// The shortcuts that only the Mac layer hears, as the settings spell them. The way back through a list goes
+/// without saying when its way forward is among them.
+pub fn Bindings.claimed(b: Bindings) -> Vec<str> {
+    let out: Vec<str> = []
+    let forward: Vec<u64> = []
+    for i in 0..b.all.len() {
+        let id = b.first_id + i.to_u32()
+        if b.hotkeys.find_index({ h => h.id == id }).is_some() { continue }
+        if b.all[i].action is .Switch { switcher, back } {
+            if back && forward.contains(switcher) { continue }
+            if !back { forward.push(switcher) }
+        }
+        out.push(b.all[i].shortcut.text())
+    }
+    for m in b.fast { out.push("${m.text()} with letters") }
+    out
+}
+
 /// What a letter typed with these held is for: Fast Search with these modifiers, or not.
 pub fn Bindings.fast_by(b: Bindings, held: bridge.Modifiers) -> Option<Mods> {
     for m in b.fast { if m.matches(held) { return .Some(m) } }

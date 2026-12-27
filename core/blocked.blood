@@ -1,0 +1,20 @@
+/// What a password field keeps from working.
+namespace core
+
+@derive(Eq, Show)
+pub struct Blocked {
+    /// The app with the password field. `.None` when macOS doesn't say.
+    pub by: Option<bridge.AppId>
+    /// The shortcuts that do nothing until it is gone, as the settings spell them.
+    pub shortcuts: Vec<str>
+}
+
+/// While a password field has the keyboard, macOS hides the keys from the Mac layer, and some apps forget to end
+/// that. `.None` also while the user is in that app, because then it is only a password being typed, and when all
+/// shortcuts are of the kind that macOS itself brings.
+pub fn Engine.blocked(e: Engine) -> Option<Blocked> {
+    if !e.secure_input || e.paused { return .None }
+    if e.secure_app.is_some() && e.secure_app == e.world.current_app() { return .None }
+    let shortcuts = e.bindings.claimed()
+    if shortcuts.is_empty() { .None } else { .Some(Blocked { by: e.secure_app, shortcuts }) }
+}
