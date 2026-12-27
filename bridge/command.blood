@@ -32,7 +32,8 @@ pub enum Command {
     HideApp { app: AppId, on: bool }
     QuitApp { app: AppId }
 
-    /// Switch a macOS shortcut on or off. The Mac layer puts back what it found when the app ends.
+    /// Switch a macOS shortcut on or off. The Mac layer puts back what it found when the app ends, and also when
+    /// the permission goes. Without the permission it refuses to switch one off.
     SetSystemShortcut { shortcut: SystemShortcut, enabled: bool }
     /// Switching the `Modifiers` watch on, also while it is on, always sends `ModifiersChanged` with what is
     /// held at that moment. The answer comes from macOS and not from the watch, so that the core can ask when
@@ -44,9 +45,11 @@ pub enum Command {
     /// shortcuts can't do: Fn, one side of a modifier, and typing while a modifier is held.
     ClaimKeys { held: Modifiers, keys: Keys, on: bool }
     /// Keep scrolling away from other apps while a gesture is being followed. The Mac layer lets go by
-    /// itself when the last finger lifts, in case the core is stuck.
+    /// itself when the last finger lifts, in case the core is stuck, and then still keeps away what is left of
+    /// that scrolling. Switched off while fingers are down, their scrolling reaches the apps from then on.
     HoldScroll { on: bool }
-    /// Drop key presses for this long, so that letters typed after a jump don't reach the app.
+    /// Drop key presses for this long, so that letters typed after a jump don't reach the app. Claimed keys
+    /// still come to the core, and keys with Command or Control still work, such as a quick Command-Tab.
     /// The Mac layer caps it at `MAX_HOLD_KEYS_MS`.
     HoldKeys { ms: u32 }
 

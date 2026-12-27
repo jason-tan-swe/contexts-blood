@@ -9,11 +9,11 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["shim_*"]
-        common: Link { include_dirs: ["."], c_sources: ["queue.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+        common: Link { include_dirs: ["."], c_sources: ["queue.c", "filter.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
         macos: Link {
-            c_sources: ["shim_mac.m"]
+            c_sources: ["shim_mac.m", "windows_mac.m", "spaces_mac.m", "input_mac.m", "system_mac.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["AppKit", "ApplicationServices"]
+            frameworks: ["AppKit", "ApplicationServices", "Carbon", "ServiceManagement"]
         }
         linux: Link { c_sources: ["shim_none.c"] }
     }

@@ -1,4 +1,6 @@
-/// These run the real C queue. On Linux the platform behind it is `shim_none.c`, on macOS `shim_mac.m`.
+/// These run the real C queue. On Linux the platform behind it is `shim_none.c`, on macOS the real Mac layer.
+/// The tests for Linux alone count every event, and a real Mac sends its own at any time. What the Mac layer
+/// does with windows and keys is checked by `mac/trial/`.
 namespace mac
 
 /// `shim_post` as the platform file calls it, from any thread.
@@ -35,27 +37,43 @@ fn next_event() -> bridge.Event needs { bridge.Mac, std.sys.Poll } fails { std.s
     move event
 }
 
+/// Reads up to the end of the first scan.
+fn first_scan() needs { bridge.Mac, std.sys.Poll } fails { std.sys.IoError } {
+    assert next_event()? is .Started { .. }
+    assert next_event()? is .ScanStarted
+    while !(next_event()? is .ScanEnded) {}
+}
+
 test "an event posted on another thread wakes Blood" {
+    provide { std.sys.Poll.Live, Shim, Live() } { first_scan()? }
+}
+
+@target(os: "linux")
+test "nothing wakes Blood while there is nothing to read" {
     provide { std.sys.Poll.Live, Shim, Live() } {
-        assert next_event()? is .Started { .. }
-        assert next_event()? is .ScanStarted
-        assert next_event()? is .ScanEnded
+        first_scan()?
+        assert bridge.Mac.next() is .None
+        assert !wakes(0)?
+        let ticket = bridge.Mac.send(.Rescan)
+        assert next_done()? == ticket
         assert bridge.Mac.next() is .None
         assert !wakes(0)?
     }
 }
 
+/// The ticket of the next command that ends.
+fn next_done() -> bridge.Ticket needs { bridge.Mac, std.sys.Poll } fails { std.sys.IoError } {
+    loop { if next_event()? is .Done { ticket, .. } { return ticket } }
+}
+
 test "each command ends once, with its own ticket" {
     provide { std.sys.Poll.Live, Shim, Live() } {
-        assert next_event()? is .Started { .. }
-        assert next_event()? is .ScanStarted
-        assert next_event()? is .ScanEnded
-        let first = bridge.Mac.send(.Rescan)
-        let second = bridge.Mac.send(.UseInputSource { id: "vi" })
+        first_scan()?
+        let first = bridge.Mac.send(.SetBadges { on: false })
+        let second = bridge.Mac.send(.RaiseWindow { window: bridge.WindowId { number: 0 } })
         assert first != second
-        assert next_event()? is .Done { ticket, .. } && ticket == first
-        assert next_event()? is .Done { ticket, .. } && ticket == second
-        assert bridge.Mac.next() is .None
+        assert next_done()? == first
+        assert next_done()? == second
     }
 }
 
@@ -66,18 +84,15 @@ test "the Mac layer can start again after it stops, but not twice at once" {
             assert Shim.start() < 0
         }
         provide { Live() } {
-            assert next_event()? is .Started { .. }
-            assert next_event()? is .ScanStarted
-            assert next_event()? is .ScanEnded
+            first_scan()?
         }
     }
 }
 
+@target(os: "linux")
 test "text arrives whole, and long text is cut between characters" {
     provide { std.sys.Poll.Live, Shim, Platform, Live() } {
-        assert next_event()? is .Started { .. }
-        assert next_event()? is .ScanStarted
-        assert next_event()? is .ScanEnded
+        first_scan()?
         provide { std.mem.Arena } {
             // 1023 bytes, then a 3-byte character that would cross the limit of 1024.
             let long = std.ffi.CStr.from_str("${"a".repeat(1023)}ư")?
@@ -124,11 +139,10 @@ fn read_run(from: u64) -> u64 needs { bridge.Mac } {
     expected
 }
 
+@target(os: "linux")
 test "each gap is marked where it is, also one that opens before the last was read" {
     provide { std.sys.Poll.Live, Shim, Platform, Live() } {
-        assert next_event()? is .Started { .. }
-        assert next_event()? is .ScanStarted
-        assert next_event()? is .ScanEnded
+        first_scan()?
         // The queue holds 4096. Events 4096 to 4999 are dropped.
         focus_events(0, 5000)
         let ticket = bridge.Mac.send(.Rescan)
@@ -149,6 +163,7 @@ test "each gap is marked where it is, also one that opens before the last was re
     }
 }
 
+@target(os: "linux")
 test "stopping with events unread leaves nothing behind for the next start" {
     provide { std.sys.Poll.Live, Shim, Platform } {
         provide { Live() } {
@@ -157,9 +172,7 @@ test "stopping with events unread leaves nothing behind for the next start" {
         }
         focus_events(0, 10)
         provide { Live() } {
-            assert next_event()? is .Started { .. }
-            assert next_event()? is .ScanStarted
-            assert next_event()? is .ScanEnded
+            first_scan()?
             assert bridge.Mac.next() is .None
             assert bridge.Mac.send(.Rescan) == bridge.Ticket { number: 1 }
             assert next_event()? is .Done { .. }

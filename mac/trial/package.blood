@@ -1,0 +1,19 @@
+/// `mac.trial`: runs the real Mac layer against test windows and made-up keys, on a Mac that nobody is using.
+Package {
+    name: "mac.trial"
+    entry: "mac.trial.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "bridge" }
+        Dep { name: "mac", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["trial_*", "shim_trial"]
+        common: Link { include_dirs: ["."] }
+        macos: Link {
+            c_sources: ["trial_mac.m"]
+            c_flags: ["-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "ApplicationServices", "Carbon"]
+        }
+    }
+}
