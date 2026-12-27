@@ -111,18 +111,21 @@ pub fn Files.start(mut f: Files) -> Model needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 /// Brings the files and the running app in line: saves what was chosen, and takes in new settings.
-pub fn Files.follow(mut f: Files, mut m: Model) needs { bridge.Mac, std.sys.Fs, std.sys.Stdio } {
+pub fn Files.follow(mut f: Files, mut m: Model) -> bool needs { bridge.Mac, std.sys.Fs, std.sys.Stdio } {
     f.save(m.engine.picks)
     let before = f.mistakes.clone()
+    let news = false
     if f.look() is .Some(settings) {
         m.engine.use_settings(settings)
         m.on_defaults = false
+        news = true
     }
-    if f.mistakes == before { return }
+    if f.mistakes == before { return news }
     m.mistakes = f.mistakes.clone()
     if f.mistakes.is_empty() {
         std.sys.Stdio.eprintln(if f.seen == .Some(.Missing) { "${f.settings} is gone, so every option has its default" } else { "${f.settings} is fine again" })
     } else { f.tell() }
+    true
 }
 
 /// Says what is wrong with the settings, in the form that editors can jump to.

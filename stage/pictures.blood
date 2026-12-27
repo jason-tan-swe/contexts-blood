@@ -132,6 +132,24 @@ priv fn notices(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHos
         s.model.engine.use_settings(move st)
         save_notice(folder, "notice-macos-off", theme, move s)?
     }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        save_notice(folder, "notice-macos-refuses", theme, command_tab_kept(settings(theme)))?
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let s = Stage.open(settings(theme))
+        let st = settings(theme)
+        st.search.fast = [core.FN]
+        bridge.Mac.FakeControl.fail_next(.Refused)
+        s.model.engine.use_settings(move st)
+        s.turn()
+        save_notice(folder, "notice-refused-letters", theme, move s)?
+    }
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        save_notice(folder, "notice-same-press", theme, Stage.open(same_twice(settings(theme))))?
+    }
     for name in ["notice-blocked", "notice-blocked-unknown"] {
         provide { bridge.Mac.Fake(), Desk.New() } {
             bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
@@ -145,6 +163,25 @@ priv fn notices(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHos
             save_notice(folder, name, theme, move s)?
         }
     }
+}
+
+/// These settings with two switchers on Command-Tab.
+fn same_twice(move settings: core.Settings) -> core.Settings {
+    settings.switchers.push(core.Switcher { name: "more", shortcuts: [core.Shortcut { mods: core.COMMAND, key: core.Key { code: 48 } }] })
+    settings
+}
+
+/// The app on a Mac that doesn't give up Command-Tab the first time.
+fn command_tab_kept(move settings: core.Settings) -> Stage needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
+    bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .NextApp, enabled: true })
+    let before = settings.clone()
+    before.switchers = []
+    let s = Stage.open(move before)
+    bridge.Mac.FakeControl.fail_next(.Refused)
+    s.model.engine.use_settings(move settings)
+    s.send(.Keeper, .Step { input: .Wake })
+    s.turn()
+    s
 }
 
 priv fn save_notice(folder: str, name: str, theme: core.Theme, move s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {

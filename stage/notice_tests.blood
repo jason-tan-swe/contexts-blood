@@ -114,6 +114,41 @@ test "mistakes in the settings name the line, and the button opens the file" {
         s.send(.Keeper, .Step { input: .Wake })
         s.turn()
         assert s.notice() == []
+        // The same mistake as the one put away, made again.
+        s.model.on_defaults = false
+        s.model.mistakes = [core.Mistake { line: 12, reason: "too wide" }]
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice()[1] == "Line 12: too wide"
+    }
+}
+
+test "nothing is told before the first look at the Mac is complete" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        s.model.engine.ready = false
+        s.model.mistakes = [core.Mistake { line: 1, reason: "too wide" }]
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice() == []
+        s.model.engine.ready = true
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.notice()[1] == "Line 1: too wide"
+    }
+}
+
+test "a press that comes too late for its notice does nothing to the next" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        started(26, 0)
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        let s = Stage.open(core.Settings.default())
+        for remedy in [false, true] {
+            s.send(.Notice, .Answer { about: .Settings, remedy })
+            s.turn()
+            assert s.notice()[0] == "The switcher needs a permission" && opened_settings() == [] && DeskControl.edited() == []
+        }
     }
 }
 
@@ -190,6 +225,20 @@ test "a password field in an app that the user has left is told, once it lasts" 
         }
         bridge.Mac.FakeControl.emit(.SecureInputChanged { on: false, app: .None })
         s.turn()
+        // The same again is news.
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .Some(bridge.AppId { pid: 102 }) })
+        s.turn()
+        s.wait_long()
+        assert s.notice()[0] == "Safari is blocking shortcuts"
+        // For another app, the time starts again.
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .Some(bridge.AppId { pid: 999 }) })
+        s.turn()
+        assert s.notice() == []
+        s.wait_long()
+        assert s.notice()[0] == "An app is blocking shortcuts" && std.text.join(s.notice(), " ").contains("The switcher can't tell which app it is.")
+        s.answer("OK")
+        bridge.Mac.FakeControl.emit(.SecureInputChanged { on: false, app: .None })
+        s.turn()
         bridge.Mac.FakeControl.emit(.SecureInputChanged { on: true, app: .None })
         s.turn()
         s.wait_long()
@@ -263,7 +312,7 @@ test "each problem with a shortcut says what to do" {
         s.model.engine.use_settings(move none)
         s.turn()
         s.turn()
-        assert s.notice() == ["A shortcut doesn't work", "macOS didn't turn its shortcut for the next app on again.", "Not now | Try again"]
+        assert s.notice() == ["A shortcut of macOS is off", "macOS didn't turn its shortcut for the next app on again.", "Not now | Try again"]
         s.answer("Try again")
         s.turn()
         assert s.notice() == []
@@ -298,5 +347,58 @@ test "a notice grows with the letters and stays on the display" {
             let .Some(at) = w.origin() else { assert false; return }
             assert at.x + w.size().w == MAIN_DISPLAY.width - 16.0
         }
+    }
+}
+
+test "when macOS doesn't give up Command-Tab, the user can try again" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = command_tab_kept(core.Settings.default())
+        assert s.notice() == [
+            "A shortcut doesn't work", "macOS keeps command+tab for the next app.", "If trying again doesn't help, choose another shortcut in", "the settings.", "Not now | Try again"
+        ]
+        s.answer("Try again")
+        s.turn()
+        assert s.notice() == [] && DeskControl.edited() == []
+    }
+}
+
+test "two shortcuts that are the same press lead to the settings" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        // Something that macOS keeps besides is no reason for its advice here.
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut: .Spotlight, enabled: true })
+        let settings = same_twice(core.Settings.default())
+        settings.replace_macos_shortcuts = false
+        let s = Stage.open(move settings)
+        s.answer("Not now")
+        assert s.notice() == ["A shortcut doesn't work", "command+tab and command+tab are the same press,", "so only the first works.", "Not now | Open the settings"]
+        s.answer("Open the settings")
+        assert DeskControl.edited().len() == 1
+    }
+}
+
+test "a notice names four shortcuts at most, and put away it doesn't come back" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let settings = core.Settings.default()
+        for i in 0..5u32 {
+            settings.search.shortcuts.push(core.Shortcut { mods: core.CONTROL, key: core.Key { code: 90 + i } })
+            DeskControl.refuse(90 + i)
+        }
+        let s = Stage.open(settings.clone())
+        assert s.notice()[0] == "5 shortcuts don't work" && s.notice()[5] == "And 1 more." && s.notice().len() == 9
+        s.answer("Not now")
+        assert s.notice() == []
+        for i in 0..5u32 { DeskControl.allow(90 + i) }
+        s.model.engine.use_settings(settings.clone())
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.model.engine.problems() == []
+        for i in 0..5u32 { DeskControl.refuse(90 + i) }
+        s.model.engine.use_settings(move settings)
+        s.send(.Keeper, .Step { input: .Wake })
+        s.turn()
+        assert s.model.engine.problems().len() == 5 && s.notice() == []
     }
 }

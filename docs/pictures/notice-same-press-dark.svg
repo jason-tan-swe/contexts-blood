@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="176" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#0b0d11"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="399" height="127" rx="10" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
+<rect x="247.41" y="85" width="136.59" height="27" rx="6" fill="#2a5db8"/>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#e8e9ec">A shortcut doesn't work</text>
+<text x="16" y="56.05" font-size="13" fill="#e8e9ec">command+tab and command+tab are the same press,</text>
+<text x="16" y="73.05" font-size="13" fill="#e8e9ec">so only the first works.</text>
+<text x="173.8" y="103.05" font-size="13" fill="#9a9da5">Not now</text>
+<text x="261.41" y="103.05" font-size="13" fill="#ffffff">Open the settings</text>
+</g>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="201" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#0b0d11"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="399" height="152" rx="10" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
+<rect x="298.35" y="110" width="85.65" height="27" rx="6" fill="#2a5db8"/>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#e8e9ec">A shortcut doesn't work</text>
+<text x="16" y="56.05" font-size="13" fill="#e8e9ec">macOS keeps command+tab for the next app.</text>
+<text x="16" y="81.05" font-size="13" fill="#e8e9ec">If trying again doesn't help, choose another shortcut in</text>
+<text x="16" y="98.05" font-size="13" fill="#e8e9ec">the settings.</text>
+<text x="224.74" y="128.05" font-size="13" fill="#9a9da5">Not now</text>
+<text x="312.35" y="128.05" font-size="13" fill="#ffffff">Try again</text>
+</g>
+</svg>

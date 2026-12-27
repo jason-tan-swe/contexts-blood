@@ -3,7 +3,7 @@
 <g transform="translate(24 24)">
 <rect x="0.5" y="0.5" width="399" height="110" rx="10" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
 <rect x="298.35" y="68" width="85.65" height="27" rx="6" fill="#2a5db8"/>
-<text x="16" y="30.4" font-size="14" font-weight="600" fill="#e8e9ec">A shortcut doesn't work</text>
+<text x="16" y="30.4" font-size="14" font-weight="600" fill="#e8e9ec">A shortcut of macOS is off</text>
 <text x="16" y="56.05" font-size="13" fill="#e8e9ec">macOS didn't turn its shortcut for the next app on again.</text>
 <text x="224.74" y="86.05" font-size="13" fill="#9a9da5">Not now</text>
 <text x="312.35" y="86.05" font-size="13" fill="#ffffff">Try again</text>

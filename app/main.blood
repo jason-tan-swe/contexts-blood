@@ -32,11 +32,8 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
         }
         if Desk.now() >= look_at || model.quitting {
             look_at = Desk.now() + LOOK_EVERY
-            let hotkeys = model.engine.hotkeys_revision
-            let mistakes = model.mistakes.clone()
-            files.follow(mut model)
             // For the shortcuts and the panel of the new settings, and the notice about mistakes.
-            if model.engine.hotkeys_revision != hotkeys || model.mistakes != mistakes {
+            if files.follow(mut model) {
                 let _ = runner.send(mut model, .Keeper, .Step { input: .Wake }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
             }
         }

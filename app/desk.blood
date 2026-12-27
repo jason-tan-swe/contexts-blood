@@ -10,7 +10,7 @@ pub service Desk {
     /// Whether macOS lets the app have this shortcut.
     fn register(window: u64, key: core.Hotkey) -> bool
     fn unregister(window: u64, id: u32)
-    /// Opens a text file in the user's editor. False when that didn't work.
+    /// Opens a text file in the user's editor. False when that can't even be started.
     fn edit(path: str) -> bool
 }
 
@@ -27,8 +27,9 @@ pub layer Desk.Live: Desk needs { ui.WindowHost, std.sys.Process } {
     }
     fn unregister(window: u64, id: u32) { let _ = ui.WindowHost.unregister_hotkey(window, id.to_u64()) }
     fn edit(path: str) -> bool {
-        let command = std.sys.command("/usr/bin/open")
-        for a in ["-t", path.clone()] { std.sys.arg(mut command, a) }
+        // The shell ends at once, so the app never waits for an editor that is slow to start.
+        let command = std.sys.command("/bin/sh")
+        for a in ["-c", "/usr/bin/open -t \"$1\" < /dev/null > /dev/null 2>&1 &", "sh", path.clone()] { std.sys.arg(mut command, a) }
         try { std.sys.Process.run_status(command)?.status == .Code { code: 0 } } catch { std.sys.IoError { .. } => false }
     }
 }

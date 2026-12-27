@@ -82,10 +82,22 @@ priv fn Model.add_problems(m: Model, mut out: Vec<Notice>) {
     if problems.is_empty() { return }
     for remedy in [Remedy.SystemSettings { page: .KeyboardShortcuts }, .TryAgain, .SettingsFile] {
         let lines: Vec<str> = []
-        for p in problems { if m.remedy_for(p) == remedy { lines.push(problem_text(p)) } }
+        // Whether another app may have one of them, whether macOS has, and how many of macOS's own are off.
+        let (taken, kept, off) = (false, false, 0u64)
+        for p in problems {
+            if m.remedy_for(p) != remedy { continue }
+            lines.push(problem_text(p))
+            match p {
+                .Refused { .. } | .FastRefused { .. } => taken = true
+                .MacosHasIt { .. } => kept = true
+                .MacosLostIt { .. } => off += 1
+                .Clash { .. } => {}
+            }
+        }
         if lines.is_empty() { continue }
-        let taken = remedy == .TryAgain && problems.find_index({ p => p is .Refused { .. } || p is .FastRefused { .. } }).is_some()
-        let title: str = if lines.len() == 1 { "A shortcut doesn't work" } else { "${lines.len()} shortcuts don't work" }
+        let title: str = if off == lines.len() {
+            if off == 1 { "A shortcut of macOS is off" } else { "$off shortcuts of macOS are off" }
+        } else if lines.len() == 1 { "A shortcut doesn't work" } else { "${lines.len()} shortcuts don't work" }
         if lines.len() > NAMED {
             let more = lines.len() - NAMED
             lines.truncate(NAMED)
@@ -97,11 +109,13 @@ priv fn Model.add_problems(m: Model, mut out: Vec<Notice>) {
                 "Open System Settings"
             }
             .TryAgain => {
-                if taken { lines.push("Another app may have it. Quit that app and try again, or choose another shortcut in the settings.") }
+                if taken { lines.push("Another app may have it. Quit that app and try again, or choose another shortcut in the settings.") } else if kept {
+                    lines.push("If trying again doesn't help, choose another shortcut in the settings.")
+                }
                 "Try again"
             }
             _ => {
-                if problems.find_index({ p => p is .MacosHasIt { .. } }).is_some() { lines.push("To take it from macOS, set replace-macos-shortcuts to true.") }
+                if kept { lines.push("To take it from macOS, set replace-macos-shortcuts to true.") }
                 "Open the settings"
             }
         }
@@ -151,7 +165,7 @@ priv fn Model.blocked_by(m: Model, b: core.Blocked) -> Notice {
         }
         .None => Notice {
             about: .Blocked, title: "An app is blocking shortcuts"
-            text: ["It has a password field open, and macOS hides the keys from other apps then. It doesn't say which app.", these]
+            text: ["It has a password field open, and macOS hides the keys from other apps then. The switcher can't tell which app it is.", these]
             button: "OK", remedy: .Nothing
         }
     }
@@ -160,8 +174,18 @@ priv fn Model.blocked_by(m: Model, b: core.Blocked) -> Notice {
 /// Brings the notice in line with everything else.
 fn Model.follow_wrong(mut m: Model) needs { Desk } {
     m.time = Desk.now()
-    if m.engine.blocked().is_none() { m.blocked_since = .None } else if m.blocked_since is .None { m.blocked_since = .Some(m.time) }
-    if !m.engine.ready && !m.engine.denied { return }
+    match m.engine.blocked() {
+        .None => m.blocked_since = .None
+        .Some(b) => if m.blocked_since is .None || m.blocked_app != b.by {
+            m.blocked_since = .Some(m.time)
+            m.blocked_app = b.by
+        }
+    }
+    if !m.engine.ready && !m.engine.denied {
+        // What macOS allows isn't known yet.
+        m.notice = .None
+        return
+    }
     // What the user has put away stays away until it is over. Shortcuts are let go and taken again all the time, so
     // for them that is until the app ends.
     let (denied, secure, fine) = (m.engine.denied, m.engine.secure_input, m.mistakes.is_empty())

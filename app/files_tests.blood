@@ -135,18 +135,18 @@ test "a running app takes in what the file says, and keeps what it had when that
         let m = f.start()
         assert m.settings_file == f.settings && m.mistakes.len() == 1 && m.on_defaults && m.engine.settings.badges
         write(f.settings, "badges = false")?
-        f.follow(mut m)
+        assert f.follow(mut m)
         assert !m.engine.settings.badges && m.mistakes.is_empty() && !m.on_defaults
         write(f.settings, "badges = 0")?
-        f.follow(mut m)
+        assert f.follow(mut m)
         assert !m.engine.settings.badges && f.mistakes.len() == 1 && m.mistakes == f.mistakes && !m.on_defaults
         write(f.settings, "badges = true")?
-        f.follow(mut m)
+        assert f.follow(mut m)
         assert m.engine.settings.badges && f.mistakes.is_empty() && m.mistakes.is_empty()
         // What was chosen is saved on the way.
         m.engine.picks.all.push(core.Pick.saved("n", "notes", ""))
         m.engine.picks.revision += 1
-        f.follow(mut m)
+        assert !f.follow(mut m)
         assert f.picks().all.len() == 1
     }
 }

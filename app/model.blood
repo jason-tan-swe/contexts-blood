@@ -95,6 +95,8 @@ pub struct Model {
     put_away: Vec<Notice> = []
     /// Since when a password field in another app has kept shortcuts from working.
     blocked_since: Option<u64> = .None
+    /// The app with that field, if macOS says which it is.
+    blocked_app: Option<bridge.AppId> = .None
     /// When `notice` was made.
     time: u64 = 0
     /// What `sides` was made from, as `revision`.

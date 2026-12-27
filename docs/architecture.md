@@ -211,7 +211,8 @@ What doesn't work shows in a notice, a small panel in the corner of the main dis
   about them doesn't come twice before the app ends.
 - **It never takes the keyboard,** so it is no hindrance to typing or to an open list.
 - **A password field is news only after ten seconds, and only while the user is in another app.** Typing a password
-  takes the shortcuts away by design. An app that forgets to end that is what the user has to know about. Shortcuts
+  takes the shortcuts away by design, and so does an app that always does this while it is in front, such as a
+  terminal with secure keyboard entry. An app that forgets to end that is what the user has to know about. Shortcuts
   that macOS itself brings go on working, so when all are of that kind, there is no notice (`core/blocked.blood`).
 - **The panel's height is known before it is drawn,** so the text is broken into lines by the letters' usual widths,
   a little too early rather than too late.

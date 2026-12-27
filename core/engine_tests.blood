@@ -990,6 +990,13 @@ test "a password field blocks only the shortcuts that the Mac layer hears, and n
         assert d.engine.blocked() == .Some(Blocked { by: .None, shortcuts: ["right-option+n", "fn with letters"] })
         d.engine.use_settings(switchers_only())
         assert d.engine.blocked() is .None
+        // While shortcuts are paused, nothing is missing.
+        let paused = switchers_only()
+        paused.search.fast = [FN]
+        let .Some(rule) = Rule.new(.Some("Mail"), .None) else { assert false; return }
+        paused.paused_in = [move rule]
+        d.engine.use_settings(move paused)
+        assert d.engine.paused && d.engine.blocked() is .None
         let fast = switchers_only()
         fast.search.fast = [FN]
         d.engine.use_settings(move fast)
