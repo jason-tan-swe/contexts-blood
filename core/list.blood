@@ -76,6 +76,7 @@ priv fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
     false
 }
 
+@derive(Eq, Show)
 pub struct ListOptions {
     pub scope: Scope = .AllApps
     pub spaces: SpaceFilter = .All

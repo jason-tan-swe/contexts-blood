@@ -46,3 +46,24 @@ pub fn Pick.fits(p: Pick, app: AppEntry, window: Option<view WindowEntry>) -> u3
     if p.window == .Some(w.window.id) { return 3 }
     if w.folded == p.title { 2 } else { 1 }
 }
+
+/// The picks as the app's state file keeps them.
+pub fn Picks.text(p: Picks) -> str {
+    let out = "# What was chosen for which query. contexts-blood writes this file itself.\n"
+    for x in p.all {
+        out.push("\n[[pick]]\nquery = ${toml.format_toml_string(x.query)}\napp = ${toml.format_toml_string(x.app)}\ntitle = ${toml.format_toml_string(x.title)}\n")
+    }
+    out
+}
+
+/// Reads what `text` wrote. What can't be read is left out, because losing a pick does no harm.
+pub fn Picks.parse(text: str) -> Picks {
+    let out = Picks {}
+    let all = try { toml.parse_with(text, .V1_1)?.get_array("pick") ?? [] } catch { toml.Error { .. } => [] }
+    for v in all {
+        if v.get_str("query") is .Some(query) && v.get_str("app") is .Some(app) && v.get_str("title") is .Some(title) && out.all.len() < MAX_PICKS {
+            out.all.push(Pick.saved(query, app, title))
+        }
+    }
+    out
+}

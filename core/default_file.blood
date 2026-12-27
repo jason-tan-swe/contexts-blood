@@ -1,0 +1,140 @@
+/// The settings file that the app prints on request: every option with its default, explained.
+namespace core
+
+pub const DEFAULT_FILE: str = r#"# Settings of contexts-blood, with every option at its default.
+#
+# Everything here is optional, so a file can be as short as the lines that you want to change. The app reads the
+# file again when it changes. With a mistake in it, the last good settings stay.
+#
+# Shortcuts are written like "command+tab". The modifiers are command, option, control, shift and fn. With left-
+# or right- before it, only the key on that side counts, as in "right-command+space". Keys go by what they type on
+# a US keyboard, or by names such as tab, space, enter, escape, backquote, left, f1 and keypad-5.
+# `contexts-blood --key-names` prints the name of whatever you press.
+#
+# Apps go by their name or bundle ID. In those and in titles, * stands for any text, and neither capitals nor
+# accents count.
+
+# Switch off the macOS shortcuts that the ones below need, such as Command-Tab and Command-Space. macOS gets them
+# back when the app quits.
+replace-macos-shortcuts = true
+
+# How long a list waits before it shows, in milliseconds. A switch that is faster shows nothing.
+show-after-ms = 0
+
+# Where lists show: "active" is the display of the window you are in, "pointer" the one with the pointer, and "all"
+# is every display.
+show-on = "active"
+
+# Show the unread counts of the Dock.
+badges = true
+
+# While one of these apps is in front, none of the shortcuts work and macOS has its own back. For virtual machines
+# and remote desktops: paused-in = ["Parallels Desktop", "com.microsoft.rdc.*"]
+paused-in = []
+
+
+[look]
+# "dark" or "light".
+theme = "dark"
+# In points, as are the next two.
+font-size = 13
+icon-size = 20
+width = 520
+
+
+# Each [[switcher]] is a list with its own shortcuts and rules, and there can be any number of them. With at least
+# one in your file, the two below are gone.
+
+[[switcher]]
+# For [gesture] below to name it.
+name = "windows"
+# Each opens the list, and goes to the next item while it is open.
+shortcuts = ["command+tab"]
+# Go to the item before. When empty, these are the shortcuts above with Shift.
+back = []
+# Letting go of Command switches. When false, the list stays until you choose.
+hold = true
+# "all-apps", or "current-app" for only the windows of the app you are in.
+scope = "all-apps"
+# Which windows: "all", "visible" for those on the Spaces you see now, or "visible-and-full-screen" for those and
+# every full-screen window.
+spaces = "all"
+# Only the windows on the display where the list shows.
+this-display = false
+# Where minimized windows go, windows of hidden apps, and apps without a window: "in-order" among the others,
+# "last" or "left-out".
+minimized = "last"
+hidden = "last"
+windowless = "last"
+# "recent" for last used first, or "name" for the alphabet.
+sort = "recent"
+# Headings: "none", "space" or "app".
+group = "none"
+# What never shows, by app, by title or both: ignore = ["Dock*", { title = "Untitled" }, { app = "Mail", title = "Inbox*" }]
+ignore = []
+
+[[switcher]]
+name = "same-app"
+shortcuts = ["command+backquote"]
+scope = "current-app"
+
+
+# What keys do while a list is open. They work with or without the modifiers that hold the list, so "w" is also
+# Command-W. Fn and the difference between left and right don't exist here. The shortcuts above come first: in a
+# list that Command holds, a backquote is Command-Backquote.
+[list-keys]
+next = ["tab", "down", "right"]
+previous = ["shift+tab", "up", "left"]
+choose = ["enter", "keypad-enter"]
+cancel = ["escape"]
+close = ["w"]
+quit = ["q"]
+# Minimizes a window, or brings a minimized one back.
+minimize = ["m"]
+# Hides an app, or shows a hidden one again.
+hide = ["h"]
+# Turns the list into a search. In a search, letters are typed, so closing a window takes Command-W.
+search = ["s"]
+
+
+[search]
+shortcuts = ["command+space"]
+# Fast Search: hold one of these, type a letter or two, let go to switch. For example fast = ["fn"]. While it is
+# held, letters and digits don't reach other apps, so macOS's own shortcuts with it stop working.
+fast = []
+# When a letter that starts a word in an app's name switches at once: "when-unique" when it is the only such app,
+# "never", or "best-match" always. A space first turns this off for one search.
+jump = "when-unique"
+# Also find what fits with one wrong character, in words of four or more.
+one-typo = false
+# What you chose for a query comes first next time, for queries with at most this many characters. 0 is off.
+remember-up-to = 3
+# After a jump, letters are dropped for this many milliseconds, so that the rest of a word typed quickly doesn't
+# land in the app. 0 is off.
+hold-keys-ms = 250
+# Always type with this input source, such as "com.apple.keylayout.ABC". Empty leaves it as it is.
+input-source = ""
+# What can be found, as in [[switcher]].
+spaces = "all"
+this-display = false
+minimized = "last"
+hidden = "last"
+windowless = "last"
+ignore = []
+
+# Letters that always mean one app, whatever else is open: s = "Slack"
+[search.fixed-letters]
+
+
+# Fingers that slide down from a top corner of the trackpad open a list, and lifting them switches.
+[gesture]
+on = true
+fingers = 2
+# How far from the top edge, and from the left or the right one, the fingers may start, as shares of the trackpad.
+zone-height = 0.2
+zone-width = 0.3
+# How far to slide for each item, as a share of the trackpad's height.
+step = 0.06
+# Which list it opens.
+switcher = "windows"
+"#

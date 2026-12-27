@@ -6,10 +6,13 @@ priv const CHECK_SECONDS: i64 = 20
 
 /// Runs until something ends the app. With `check`, ends by itself: 0 once macOS has said what is open, 1 if it
 /// didn't in time. 2 when no window can open.
-fn run(check: bool) -> u8 needs { bridge.Mac, Desk, ui.WindowHost } {
+fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let runner = ui.app.Runner.open<Win, Msg>()
     defer runner.close()
-    let model = Model.new(core.Settings.default())
+    let model = Model.new(files.look() ?? core.Settings.default())
+    tell(files)
+    model.engine.picks = files.picks()
+    let look_at = Desk.now() + LOOK_EVERY
     let started = false
     let until = Desk.now() + CHECK_SECONDS.to_u64() * 1_000_000_000
     let alive = true
@@ -17,6 +20,7 @@ fn run(check: bool) -> u8 needs { bridge.Mac, Desk, ui.WindowHost } {
         alive = runner.next(mut model,
             { m, mut sh =>
                 m.shell(mut sh)
+                sh.at("files", look_at, .Step { input: .Wake })
                 if check { sh.at("give up", until, .Step { input: .Wake }) }
             },
             { win, m, mut v => m.draw(win, mut v) },
@@ -28,16 +32,68 @@ fn run(check: bool) -> u8 needs { bridge.Mac, Desk, ui.WindowHost } {
             let window = runner.window_handle(.Keeper)
             let _ = runner.send(mut model, .Keeper, .Opened { window }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
         }
+        if Desk.now() >= look_at || model.quitting {
+            look_at = Desk.now() + LOOK_EVERY
+            files.save(model.engine.picks)
+            let mistakes = files.mistakes.clone()
+            if files.look() is .Some(settings) {
+                model.engine.use_settings(settings)
+                let _ = runner.send(mut model, .Keeper, .Step { input: .Wake }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
+            }
+            if files.mistakes != mistakes { tell(files) }
+        }
         if model.quitting { return 0 }
         if check && (model.engine.ready || Desk.now() >= until) { return if model.engine.ready { 0 } else { 1 } }
     }
+    files.save(model.engine.picks)
     0
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
-    let check = std.os.args().contains("--check")
+/// Says what is wrong with the settings, in the form that editors can jump to.
+priv fn tell(files: Files) needs { std.sys.Stdio } {
+    for m in files.mistakes { std.sys.Stdio.eprintln("${files.settings}:${m.line}: ${m.reason}") }
+}
+
+priv const HELP: str = r#"contexts-blood                          the window switcher
+contexts-blood --print-settings         print a settings file with every option at its default
+contexts-blood --check-settings [FILE]  say what is wrong with a settings file, without using it
+contexts-blood --key-names              say what the settings file calls the keys you press
+contexts-blood --check                  see whether the app can talk to macOS
+"#
+
+/// One line for whoever or whatever reads the program's output.
+fn say(line: str) needs { std.sys.Stdio } { try { std.sys.Stdio.write_out("$line\n")? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("There is nowhere to write \"$line\".") } }
+
+/// What needs no Mac layer. `.None` for the rest.
+fn command(args: Vec<str>, home: str) -> Option<u8> needs { std.sys.Fs, std.sys.Stdio } {
+    let files = Files.of(home)
+    if args.is_empty() || args.len() == 1 && (args[0] == "--check" || args[0] == "--key-names") { return .None }
+    if args.len() == 1 && args[0] == "--print-settings" {
+        say(core.DEFAULT_FILE.trim_end())
+        return .Some(0)
+    }
+    if args[0] == "--check-settings" && args.len() <= 2 {
+        if args.len() == 2 { files.settings = args[1].clone() }
+        try {
+            let _ = read_settings(files.settings)?
+            say("${files.settings} is fine")
+            return .Some(0)
+        } catch { core.Mistakes { all } => files.mistakes = all }
+        tell(files)
+        return .Some(1)
+    }
+    std.sys.Stdio.eprintln("${HELP}\nThe settings are in ${files.settings}.")
+    .Some(if args[0] == "--help" { 0 } else { 2 })
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if command(args, home) is .Some(code) { return code }
+    let check = args.contains("--check")
+    let names = args.contains("--key-names")
     try {
-        let code = provide { ui.WindowHost, Desk.Live, mac.Shim, mac.Live() } { run(check) }
+        let code = provide { ui.WindowHost, Desk.Live, mac.Shim, mac.Live() } { if names { run_key_names() } else { run(check, Files.of(home)) } }
         if check { std.sys.Stdio.eprintln(if code == 0 { "connected" } else { "not connected ($code)" }) }
         code
     } catch {

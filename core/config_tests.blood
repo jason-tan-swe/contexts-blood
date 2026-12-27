@@ -1,0 +1,259 @@
+/// The settings file: what every option does, and what is said about a mistake.
+namespace core
+
+fn parsed(text: str) -> Settings {
+    assert wrong(text) == []
+    try { Settings.parse(text)? } catch { Mistakes { .. } => Settings.default() }
+}
+
+/// What is wrong with a file, as `line: reason`.
+fn wrong(text: str) -> Vec<str> {
+    try {
+        let _ = Settings.parse(text)?
+        []
+    } catch { Mistakes { all } => ["${m.line}: ${m.reason}" for m in all] }
+}
+
+test "an empty file and the default file both give the defaults" {
+    assert parsed("") == Settings.default()
+    assert parsed("# nothing\n\n") == Settings.default()
+    assert parsed(DEFAULT_FILE) == Settings.default()
+}
+
+/// Every option, each with something else than its default.
+const EVERYTHING: str = r#"
+replace-macos-shortcuts = false
+show-after-ms = 120
+show-on = "pointer"
+badges = false
+paused-in = ["Parallels*"]
+[look]
+theme = "light"
+font-size = 15.5
+icon-size = 32
+width = 700
+[[switcher]]
+name = "one"
+shortcuts = ["option+tab", "left-command+f13"]
+back = ["option+backquote"]
+hold = false
+scope = "current-app"
+spaces = "visible"
+this-display = true
+minimized = "left-out"
+hidden = "in-order"
+windowless = "left-out"
+sort = "name"
+group = "app"
+ignore = ["Finder", { app = "Mail", title = "Inbox*" }, { title = "Untitled" }]
+[[switcher]]
+name = "two"
+[list-keys]
+next = ["j"]
+previous = ["k"]
+choose = ["space"]
+cancel = ["escape", "period"]
+close = ["x"]
+quit = ["control+q"]
+minimize = []
+hide = ["shift+h"]
+search = ["slash"]
+[search]
+shortcuts = ["control+space", "f5"]
+fast = ["fn", "right-option"]
+jump = "best-match"
+one-typo = true
+remember-up-to = 5
+hold-keys-ms = 0
+input-source = "com.apple.keylayout.ABC"
+spaces = "visible-and-full-screen"
+this-display = true
+minimized = "in-order"
+hidden = "left-out"
+windowless = "in-order"
+ignore = ["Dock"]
+[search.fixed-letters]
+s = "Slack"
+"É" = "com.example.*"
+[gesture]
+on = false
+fingers = 3
+zone-height = 0.5
+zone-width = 1
+step = 0.1
+switcher = "two"
+"#
+
+test "every option does what it says" {
+    let s = parsed(EVERYTHING)
+    assert !s.replace_macos_shortcuts && s.show_after_ms == 120 && s.show_on == .Pointer && !s.badges
+    assert s.paused_in == app_rules(["Parallels*"])
+    assert s.look == Look { theme: .Light, font_size: 15.5, icon_size: 32.0, width: 700.0 }
+    assert s.switchers.len() == 2
+    let one = s.switchers[0]
+    assert one.name == "one" && one.shortcuts == [chord("option+tab"), chord("left-command+f13")] && one.back == [chord("option+backquote")] && !one.hold
+    assert one.list.scope == .CurrentApp && one.list.spaces == .Visible && one.list.this_display
+    assert one.list.minimized == .LeftOut && one.list.hidden == .InOrder && one.list.windowless == .LeftOut
+    assert one.list.sort == .Name && one.list.group == .App
+    let rules = app_rules(["Finder"])
+    for r in [Rule.new(.Some("Mail"), .Some("Inbox*")), Rule.new(.None, .Some("Untitled"))] { if r is .Some(r) { rules.push(r.clone()) } }
+    assert one.list.ignore == rules
+    assert s.switchers[1] == Switcher { name: "two", shortcuts: [] }
+    assert s.list_keys == ListKeys {
+        next: [chord("j")], previous: [chord("k")], choose: [chord("space")], cancel: [chord("escape"), chord("period")]
+        close: [chord("x")], quit: [chord("control+q")], minimize: [], hide: [chord("shift+h")], search: [chord("slash")]
+    }
+    assert s.search.shortcuts == [chord("control+space"), chord("f5")]
+    assert s.search.fast == [FN, Mods { bits: bridge.RIGHT_OPTION }]
+    assert s.search.jump == .BestMatch && s.search.one_typo && s.search.remember_up_to == 5 && s.search.hold_keys_ms == 0
+    assert s.search.input_source == "com.apple.keylayout.ABC"
+    let l = s.search.list
+    assert l.spaces == .VisibleAndFullScreen && l.this_display && l.minimized == .InOrder && l.hidden == .LeftOut && l.windowless == .InOrder
+    assert l.ignore == app_rules(["Dock"])
+    assert s.search.fixed_letters.len() == 2 && s.search.fixed_letters[0] == always("s", "Slack") && s.search.fixed_letters[1] == always("e", "com.example.*")
+    let g = s.gesture
+    assert !g.on && g.fingers == 3 && g.zone_height == 0.5 && g.zone_width == 1.0 && g.step == 0.1 && g.switcher == 1
+}
+
+fn app_rules(names: Vec<str>) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for n in names { if Rule.new(.Some(n.clone()), .None) is .Some(r) { out.push(r) } }
+    out
+}
+
+test "the default file explains every option, and names no other" {
+    let options: u64 = 0
+    for line in EVERYTHING.split("\n") {
+        let key = line.split(" = ")[0]
+        if !line.contains(" = ") || key == "s" || key == "\"É\"" { continue }
+        assert DEFAULT_FILE.contains("\n$key = ")
+        options += 1
+    }
+    assert options == 51
+}
+
+test "what isn't there keeps its default" {
+    let s = parsed("[search]\njump = \"never\"\n[list-keys]\nclose = [\"x\"]\n[gesture]\nfingers = 3")
+    let d = Settings.default()
+    d.search.jump = .Never
+    d.list_keys.close = [chord("x")]
+    d.gesture.fingers = 3
+    assert s == d
+    // Switchers are a list, and the file's replace the two default ones.
+    assert parsed("[[switcher]]\nshortcuts = [\"option+tab\"]").switchers == [Switcher { name: "", shortcuts: [chord("option+tab")] }]
+    assert parsed("switcher = []").switchers.is_empty()
+    assert parsed("[search]\nshortcuts = []").search.shortcuts.is_empty()
+    // However TOML is written.
+    assert parsed("search.jump = \"never\"\nlook = { theme = \"light\" }").search.jump == .Never
+    assert parsed("search = { fixed-letters = { s = \"Slack\" } }").search.fixed_letters.len() == 1
+}
+
+test "a mistake is told with its line" {
+    assert wrong("badges = true\nbadges = false").len() == 1
+    assert wrong("badges = true\n\nshow-on = 'active").len() == 1 && wrong("badges = true\n\nshow-on = 'active")[0].starts_with("3: ")
+    assert wrong("# one\nbadges = \"yes\"") == ["2: \"badges\" is either true or false"]
+    assert wrong("show-after-ms = 5001") == ["1: \"show-after-ms\" is a whole number from 0 to 5000"]
+    assert wrong("show-after-ms = -1").len() == 1 && wrong("show-after-ms = 1.5").len() == 1
+    assert wrong("show-on = \"here\"") == ["1: \"show-on\" is one of \"all\", \"active\", \"pointer\""]
+    assert wrong("[look]\nwidth = nan").len() == 1 && wrong("[look]\nfont-size = 0").len() == 1 && wrong("[look]\nfont-size = 72.5").len() == 1 && wrong("[look]\ntheme = 1").len() == 1
+    assert wrong("paused-in = \"Mail\"") == ["1: \"paused-in\" is a list, in square brackets"]
+    assert wrong("paused-in = [\n  \"Mail\",\n  7,\n  \" \"\n]") == ["3: this has to be a text, in quotes", "4: this has to be an app's name or bundle ID"]
+    assert wrong("search = 5") == ["1: \"search\" is a section, which starts with a line [search]"]
+    assert wrong("[switcher]\nname = \"a\"") == ["1: \"switcher\" is a list, in square brackets"]
+    assert wrong("switcher = [1]") == ["1: a switcher starts with a line [[switcher]]"]
+}
+
+test "all mistakes are told, from top to bottom" {
+    assert wrong("[gesture]\nstep = 0\n[look]\ntheme = \"blue\"\ncolor = 1\n[serach]\n") == [
+        "2: \"step\" is a number from 0.005 to 0.5"
+        "4: \"theme\" is one of \"dark\", \"light\""
+        "5: [look] has no option \"color\""
+        "6: the file has no option \"serach\""
+    ]
+    assert wrong("[[switcher]]\nhold = 1\n\n[[switcher]]\nholds = true") == ["2: \"hold\" is either true or false", "5: [[switcher]] has no option \"holds\""]
+    for place in ["[list-keys]", "[search]", "[gesture]"] { assert wrong("$place\nx = 1") == ["2: $place has no option \"x\""] }
+}
+
+test "shortcuts that can't work are mistakes" {
+    assert wrong("[search]\nshortcuts = [\"command+foo\"]") == ["2: \"foo\" is not a key"]
+    assert wrong("[search]\nshortcuts = [\"command+\"]").len() == 1
+    for key in ["a", "shift+a", "tab", "escape", "left", "keypad-1", "forward-delete", "shift+space"] {
+        assert wrong("[search]\nshortcuts = [\"$key\"]").len() == 1
+    }
+    for key in ["f1", "shift+f13", "help", "key-93", "fn+a"] { assert wrong("[search]\nshortcuts = [\"$key\"]") == [] }
+    // Two for the same press, wherever they are.
+    assert wrong("[search]\nshortcuts = [\"command+tab\"]") == []
+    assert wrong("[[switcher]]\nshortcuts = [\"command+tab\"]\n[search]\nshortcuts = [\n  \"command+tab\"\n]") == ["5: \"command+tab\" is there twice"]
+    assert wrong("[[switcher]]\nshortcuts = [\"command+tab\"]\nback = [\"left-command+tab\"]") == ["3: \"left-command+tab\" clashes with \"command+tab\""]
+    assert wrong("[[switcher]]\nshortcuts = [\"left-command+tab\"]\n[[switcher]]\nshortcuts = [\"right-command+tab\"]") == []
+    assert wrong("[search]\nfast = [\"tab\"]") == ["2: \"tab\" is not a modifier key"]
+    assert wrong("[search]\nfast = [\"\"]").len() == 1
+}
+
+test "keys inside a list have to be clear, and there is always a way out" {
+    assert wrong("[list-keys]\nclose = [\"left-command+w\"]") == ["2: inside a list, a shortcut can't tell left from right and has no Fn"]
+    assert wrong("[list-keys]\nclose = [\"fn+w\"]").len() == 1
+    assert wrong("[list-keys]\ncancel = []") == ["1: \"cancel\" needs at least one key"]
+    assert wrong("[list-keys]\nchoose = []").len() == 1
+    assert wrong("\nlist-keys.cancel = []") == ["2: \"cancel\" needs at least one key"]
+    // With a default, too.
+    assert wrong("[list-keys]\nnext = [\"w\"]") == ["1: in [list-keys], \"w\" is both \"next\" and \"close\""]
+    assert wrong("[list-keys]\nnext = [\"j\", \"j\"]").len() == 1
+}
+
+test "rules have to say something" {
+    for rule in ["\"\"", "{}", "{ app = \"\" }", "{ title = \"\" }", "[]"] { assert wrong("[search]\nignore = [$rule]").len() == 1 }
+    assert wrong("[search]\nignore = [{ app = \"Mail\", titel = \"x\" }]") == ["2: a rule has no option \"titel\""]
+    assert wrong("[search]\nignore = [{ app = 1 }]").len() == 1
+}
+
+test "fixed letters and the gesture's switcher have to exist" {
+    assert wrong("[search.fixed-letters]\nsl = \"Slack\"") == ["2: a fixed letter is a single letter or digit, and \"sl\" isn't"]
+    assert wrong("[search.fixed-letters]\ns = \"Slack\"\nS = \"Safari\"") == ["3: the letter \"s\" is there twice"]
+    assert wrong("[search.fixed-letters]\n\" \" = \"Slack\"").len() == 1 && wrong("[search.fixed-letters]\ns = 1").len() == 1
+    assert wrong("[gesture]\nswitcher = \"other\"") == ["2: there is no switcher named \"other\""]
+    assert wrong("[[switcher]]\n[gesture]\nswitcher = \"\"").len() == 1
+    assert parsed("[gesture]\nswitcher = \"same-app\"").gesture.switcher == 1
+    // The order in the file makes no difference.
+    assert parsed("[gesture]\nswitcher = \"b\"\n[[switcher]]\nname = \"a\"\n[[switcher]]\nname = \"b\"").gesture.switcher == 1
+    assert wrong("[[switcher]]\nname = \"a\"\n[[switcher]]\nname = \"a\"") == ["3: there is another switcher named \"a\""]
+}
+
+test "with no switcher at all, the gesture opens nothing" {
+    provide { bridge.Mac.Fake() } {
+        let e = Engine.new(parsed("switcher = []"))
+        e.step(.Wake, 0)
+        assert e.problems().is_empty()
+    }
+}
+
+/// Whatever is in the file, reading it ends with settings or with mistakes that have a line.
+fn never_crashes(mut t: std.Tape) -> bool {
+    let odd: Vec<str> = ["x = [", "= 1", "\"\" = \"\"", "[[a]]", "[search]", "k = { a.b = [1, { c = 2 }] }"]
+    let lines: Vec<str> = [l.clone() for l in EVERYTHING.split("\n")]
+    for _ in 0..1 + t.pick(3) {
+        if lines.is_empty() { break }
+        let i = t.pick(lines.len())
+        match t.pick(4) {
+            0 => { let _ = lines.try_remove(i) }
+            1 => lines[i] = "${lines[i]}${lines[t.pick(lines.len())]}"
+            2 => lines[i] = odd[t.pick(odd.len())].clone()
+            _ => lines.push(lines[i].clone())
+        }
+    }
+    let text = std.text.join(lines, "\n")
+    let last = lines.len().to_u32() + 1
+    try {
+        let _ = Settings.parse(text)?
+        true
+    } catch {
+        Mistakes { all } => {
+            for m in all { if m.line == 0 || m.line > last || m.reason.is_empty() { return false } }
+            !all.is_empty()
+        }
+    }
+}
+
+test "a broken file never does worse than a list of mistakes" {
+    verify.property(name: "reading settings", seed: 5, trials: 2000) { mut t => never_crashes(mut t) }
+}

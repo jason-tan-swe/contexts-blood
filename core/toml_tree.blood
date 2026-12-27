@@ -1,0 +1,87 @@
+/// A TOML file as a tree in which everything knows its line. Blood's `toml` package gives either the values or
+/// their places, and the settings file needs both: a mistake is told with its line.
+namespace core
+
+@derive(Copy, Eq)
+enum NodeKind { Value, List, Table }
+
+struct Node {
+    /// Counted from 1.
+    line: u32
+    kind: NodeKind = .Table
+    /// Of a `Value`: a text, a number, true or false, or a date.
+    value: toml.Value = toml.Value.Bool { v: false }
+    /// What is in a list or a table.
+    items: Vec<Node> = []
+    /// The names of `items` in a table.
+    keys: Vec<str> = []
+}
+
+/// One step of the way to a value: a name, and with `[[name]]` also which one of them.
+priv struct Step { key: str, index: Option<u64> = .None }
+
+fn read_tree(text: str) -> Node fails { toml.Error } {
+    let doc = toml.parse_cst_bytes_with(text, .V1_1)?
+    let root = Node { line: 1 }
+    for section in doc.sections {
+        let base: Vec<Step> = [Step { key: a.key.clone(), index: a.aot_index } for a in section.addr]
+        if !base.is_empty() { put(mut root, base, 0, line_at(text, section.header_line_span.start), .None) }
+        for item in section.items {
+            if item is .Entry { entry } {
+                let path: Vec<Step> = [Step { key: a.key.clone(), index: a.aot_index } for a in section.addr]
+                for k in entry.keys { path.push(Step { key: k.name.clone() }) }
+                put(mut root, path, 0, line_at(text, entry.key_span.start), .Some(node(text, entry.value, entry.value_span)?))
+            }
+        }
+    }
+    root
+}
+
+priv fn node(text: str, value: toml.CstValue, span: toml.Span) -> Node fails { toml.Error } {
+    let out = Node { line: line_at(text, span.start) }
+    match value {
+        .Scalar { .. } => {
+            out.kind = .Value
+            // The file was read as a whole already, so this can't fail.
+            if toml.parse_with("v = ${text[span.start..span.end]}", .V1_1)?.get("v") is .Some(v) { out.value = v }
+        }
+        .Array { arr } => {
+            out.kind = .List
+            for i in arr.items { out.items.push(node(text, i.value, i.value_span)?) }
+        }
+        .InlineTable { table } => {
+            for e in table.entries {
+                let path: Vec<Step> = [Step { key: k.name.clone() } for k in e.keys]
+                put(mut out, path, 0, line_at(text, e.key_span.start), .Some(node(text, e.value, e.value_span)?))
+            }
+        }
+    }
+    out
+}
+
+/// Puts a value where `path` leads from its step `at` on, and makes the tables on the way there.
+priv fn put(mut t: Node, path: Vec<Step>, at: u64, line: u32, move value: Option<Node>) {
+    let step = path[at].key.clone()
+    let i = t.keys.find_index({ k => k == step }) ?? t.keys.len()
+    if i == t.keys.len() {
+        t.keys.push(step)
+        t.items.push(Node { line, kind: if path[at].index is .Some(_) { .List } else { .Table } })
+    }
+    let last = at + 1 == path.len()
+    if path[at].index is .Some(n) {
+        if t.items[i].items.len() == n { t.items[i].items.push(Node { line }) }
+        if !last { put(mut t.items[i].items[n], path, at + 1, line, move value) }
+        return
+    }
+    if !last {
+        put(mut t.items[i], path, at + 1, line, move value)
+        return
+    }
+    if value is .Some(v) { t.items[i] = v }
+}
+
+priv fn line_at(text: str, at: u64) -> u32 {
+    let n: u32 = 1
+    for i in 0..std.num.min(at, text.len()) { if text.byte(i) == '\n' { n += 1 } }
+    n
+}

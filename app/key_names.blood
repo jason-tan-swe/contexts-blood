@@ -1,0 +1,111 @@
+/// `--key-names`: a small window that says what the settings file calls whatever is pressed.
+namespace app
+
+priv const MODIFIERS: u32 = core.COMMAND.bits | core.OPTION.bits | core.CONTROL.bits | core.SHIFT.bits | core.FN.bits
+
+/// Finds the names. The UI package reports a key without the sides of its modifiers and without Fn, and macOS says
+/// which modifiers are held, but only sees what goes down with them.
+pub struct KeyNames {
+    /// The newest is the last.
+    pub all: Vec<str> = []
+    held: u32 = 0
+    /// The modifiers held since the last time that none was, as long as no key was pressed with them.
+    alone: u32 = 0
+    with_key: bool = false
+}
+
+pub fn KeyNames.hold(mut k: KeyNames, held: bridge.Modifiers) {
+    k.held = held.bits & MODIFIERS
+    if k.held != 0 {
+        if !k.with_key { k.alone |= k.held }
+        return
+    }
+    if k.alone != 0 { k.all.push(core.Mods { bits: k.alone }.text()) }
+    k.alone = 0
+    k.with_key = false
+}
+
+pub fn KeyNames.press(mut k: KeyNames, key: core.Key, mods: core.Mods) {
+    k.alone = 0
+    k.with_key = true
+    let name = core.Shortcut { mods, key }.text()
+    let exact = core.Mods { bits: k.held }
+    // What macOS said is old when the two don't fit.
+    if k.held != 0 && exact.either_side().without(core.FN) == mods && exact != mods {
+        let sided = core.Shortcut { mods: exact, key }.text()
+        name = if exact.bits & core.FN.bits != 0 { sided } else { "$name, or $sided for only that side" }
+    }
+    k.all.push(name)
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum NamesWin { Names }
+
+@derive(Copy, Eq)
+priv enum NamesMsg {
+    Wake
+    Press { key: core.Key, mods: core.Mods }
+    Close
+}
+
+priv struct Names {
+    names: KeyNames = KeyNames {}
+    printed: u64 = 0
+    closed: bool = false
+}
+
+priv const LINES: u64 = 12
+
+priv fn Names.on(mut n: Names, msg: NamesMsg) needs { bridge.Mac } {
+    match msg {
+        .Wake => {}
+        .Press { key, mods } => {
+            // Asks which modifiers are held, for a press that comes before the news.
+            n.hear()
+            n.names.press(key, mods)
+        }
+        .Close => n.closed = true
+    }
+    n.hear()
+}
+
+priv fn Names.hear(mut n: Names) needs { bridge.Mac } {
+    while bridge.Mac.next() is .Some(event) { if event is .ModifiersChanged { held, .. } { n.names.hold(held) } }
+}
+
+priv fn Names.draw(n: Names, mut v: ui.View<NamesMsg>) {
+    v.col("names", ui.Box.fill()) { mut v =>
+        v.label("Press a key, a shortcut or a modifier. Quit the switcher first, or it takes its own.")
+        let all = n.names.all
+        for i in 0..std.num.min(all.len(), LINES) { v.label(all[all.len() - 1 - i]) }
+    }
+    v.on_input { move e =>
+        if e.kind is .Key { .. } || e.kind is .Text { .. } {
+            match press(e.kind, e.mods) { .Some(.Press { key, mods, .. }) => .Send(.Press { key, mods }), _ => .Take }
+        } else { .Pass }
+    }
+}
+
+fn run_key_names() -> u8 needs { bridge.Mac, ui.WindowHost, std.sys.Stdio } {
+    let runner = ui.app.Runner.open<NamesWin, NamesMsg>()
+    defer runner.close()
+    let model = Names {}
+    let _ = bridge.Mac.send(.SetWatch { watch: .Modifiers, on: true })
+    let alive = true
+    while alive && !model.closed {
+        alive = runner.next(mut model,
+            { _, mut sh =>
+                sh.window_with(.Names, "Names of keys", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(560.0, 340.0) } })
+                sh.on_close(.Close)
+                sh.fd(bridge.Mac.wake_fd(), .Wake)
+            },
+            { _, m, mut v => m.draw(mut v) },
+            { mut m, move msg, mut _ => m.on(msg) })
+        if runner.has_open_error(.Names) { return 2 }
+        while model.printed < model.names.all.len() {
+            say(model.names.all[model.printed])
+            model.printed += 1
+        }
+    }
+    0
+}

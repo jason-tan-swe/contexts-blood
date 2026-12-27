@@ -16,6 +16,12 @@ tools/check-mac.sh       # the rest, on macOS 15 or newer with Xcode's command l
 
 Both checks leave the programs in `build/`. `build/probe` reports which Mac calls work on the Mac it runs on.
 
+## Set it up
+
+`build/contexts-blood --print-settings` prints a settings file that explains every option. Put it, or only the lines
+that you want to change, into `~/.config/contexts-blood/settings.toml`. The running app follows the file, and
+`--check-settings` says what is wrong with it. `--key-names` says what the file calls the keys you press.
+
 ## Read more
 
 - [Requirements](docs/requirements.md)

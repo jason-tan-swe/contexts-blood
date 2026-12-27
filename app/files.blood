@@ -1,0 +1,75 @@
+/// The two files of the app: the user's settings, which it only reads, and its own state, which holds what was
+/// chosen for which query.
+namespace app
+
+/// How often it looks whether the settings have changed. That costs one question to the file system.
+pub const LOOK_EVERY: u64 = 2_000_000_000
+
+/// What sets one version of a file apart from the next.
+@derive(Copy, Eq)
+priv struct Version { inode: u64, len: u64, modified: std.time.Timestamp }
+
+pub struct Files {
+    pub settings: str
+    pub state: str
+    /// What is wrong with the settings file. Until it is empty again, the last good settings stay.
+    pub mistakes: Vec<core.Mistake> = []
+    /// The version read last. The outer `.None` says that none was, the inner one that there was no file.
+    priv seen: Option<Option<Version>> = .None
+    /// The `Picks.revision` in the state file.
+    priv saved: u64 = 0
+}
+
+/// Where the files are for the user with this home folder.
+pub fn Files.of(home: str) -> Files {
+    Files { settings: "$home/.config/contexts-blood/settings.toml", state: "$home/Library/Application Support/contexts-blood/state.toml" }
+}
+
+/// New settings, if the file is another one than last time and nothing is wrong with it. Without a file, these are
+/// the defaults.
+pub fn Files.look(mut f: Files) -> Option<core.Settings> needs { std.sys.Fs } {
+    let now = version(f.settings)
+    if f.seen == .Some(now) { return .None }
+    f.seen = .Some(now)
+    f.mistakes.clear()
+    if now is .None { return .Some(core.Settings.default()) }
+    try { .Some(read_settings(f.settings)?) } catch {
+        core.Mistakes { all } => {
+            f.mistakes = all
+            .None
+        }
+    }
+}
+
+priv fn version(path: str) -> Option<Version> needs { std.sys.Fs } {
+    try {
+        let s = std.sys.Fs.stat(path)?
+        .Some(Version { inode: s.inode, len: s.len, modified: s.modified })
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+pub fn read_settings(path: str) -> core.Settings needs { std.sys.Fs } fails { core.Mistakes } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => fail core.Mistakes { all: [core.Mistake { line: 1, reason: "the file can't be read" }] }
+        std.Malformed { .. } => fail core.Mistakes { all: [core.Mistake { line: 1, reason: "the file isn't text in UTF-8" }] }
+    }
+    core.Settings.parse(text)?
+}
+
+/// What was chosen in earlier runs. A state file that can't be read counts as none.
+pub fn Files.picks(f: Files) -> core.Picks needs { std.sys.Fs } {
+    try { core.Picks.parse(std.sys.Fs.read_text(f.state)?) } catch {
+        std.sys.IoError { .. } => core.Picks {}
+        std.Malformed { .. } => core.Picks {}
+    }
+}
+
+/// Writes the state file if something was chosen since the last time.
+pub fn Files.save(mut f: Files, picks: core.Picks) needs { std.sys.Fs, std.sys.Stdio } {
+    if picks.revision == f.saved { return }
+    f.saved = picks.revision
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(f.state) ?? "/")?
+        std.sys.Fs.write_atomic(f.state, picks.text())?
+    } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("${f.state} can't be written, so what was chosen isn't kept") }
+}

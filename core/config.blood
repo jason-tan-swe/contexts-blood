@@ -1,0 +1,324 @@
+/// Reads the settings file. `DEFAULT_FILE` in default_file.blood explains every option.
+namespace core
+
+/// Something wrong in the settings file.
+@derive(Eq, Show)
+pub struct Mistake {
+    /// Counted from 1.
+    pub line: u32
+    pub reason: str
+}
+
+/// Everything that is wrong in a settings file, from top to bottom. Nothing of such a file counts, so that a
+/// typo never leaves the switcher half set up.
+@derive(Eq, Show)
+pub struct Mistakes { pub all: Vec<Mistake> }
+
+/// The settings that a file describes. What it leaves out keeps its default.
+pub fn Settings.parse(text: str) -> Settings fails { Mistakes } {
+    let root = try { read_tree(text)? } catch {
+        toml.Error { line, msg, .. } => fail Mistakes { all: [Mistake { line: line.to_u32(), reason: msg }] }
+    }
+    let r = Reader {}
+    let s = Settings.default()
+    r.settings(move root, mut s)
+    if !r.mistakes.is_empty() {
+        r.mistakes.sort_by { a, b => a.line.cmp(b.line) }
+        fail Mistakes { all: r.mistakes }
+    }
+    s
+}
+
+/// Each option is taken out of its table when it is read. What is left then is something that doesn't exist.
+priv struct Reader {
+    mistakes: Vec<Mistake> = []
+    /// The shortcuts that work everywhere, to find two that clash.
+    everywhere: Vec<Shortcut> = []
+}
+
+priv fn Reader.settings(mut r: Reader, move root: Node, mut s: Settings) {
+    r.flag(mut root, "replace-macos-shortcuts", mut s.replace_macos_shortcuts)
+    r.whole(mut root, "show-after-ms", 0, 5000, mut s.show_after_ms)
+    r.choice(mut root, "show-on", [("all", PanelDisplay.All), ("active", PanelDisplay.Active), ("pointer", PanelDisplay.Pointer)], mut s.show_on)
+    r.flag(mut root, "badges", mut s.badges)
+    for n in r.list(mut root, "paused-in") ?? [] {
+        if r.app(n) is .Some(rule) { s.paused_in.push(rule) }
+    }
+
+    let look = r.section(mut root, "look")
+    r.choice(mut look, "theme", [("dark", Theme.Dark), ("light", Theme.Light)], mut s.look.theme)
+    r.number(mut look, "font-size", 6.0, 72.0, mut s.look.font_size)
+    r.number(mut look, "icon-size", 8.0, 256.0, mut s.look.icon_size)
+    r.number(mut look, "width", 100.0, 10000.0, mut s.look.width)
+    r.done(look, "[look]")
+
+    if r.list(mut root, "switcher") is .Some(all) {
+        s.switchers = []
+        for t in all { r.switcher(t.clone(), mut s.switchers) }
+    }
+    r.list_keys(r.section(mut root, "list-keys"), mut s.list_keys)
+    r.search(r.section(mut root, "search"), mut s.search)
+    r.gesture(r.section(mut root, "gesture"), mut s)
+    r.done(root, "the file")
+}
+
+priv fn Reader.switcher(mut r: Reader, move t: Node, mut all: Vec<Switcher>) {
+    if t.kind != .Table {
+        r.wrong(t, "a switcher starts with a line [[switcher]]")
+        return
+    }
+    let s = Switcher { name: "", shortcuts: [] }
+    let line = t.line
+    r.text(mut t, "name", mut s.name)
+    for other in all {
+        if !s.name.is_empty() && other.name == s.name { r.mistakes.push(Mistake { line, reason: "there is another switcher named \"${s.name}\"" }) }
+    }
+    r.everywhere(mut t, "shortcuts", mut s.shortcuts)
+    r.everywhere(mut t, "back", mut s.back)
+    r.flag(mut t, "hold", mut s.hold)
+    r.choice(mut t, "scope", [("all-apps", Scope.AllApps), ("current-app", Scope.CurrentApp)], mut s.list.scope)
+    r.choice(mut t, "sort", [("recent", Sort.Recent), ("name", Sort.Name)], mut s.list.sort)
+    r.choice(mut t, "group", [("none", Grouping.None), ("space", Grouping.Space), ("app", Grouping.App)], mut s.list.group)
+    r.what_to_list(mut t, mut s.list)
+    r.done(t, "[[switcher]]")
+    all.push(s)
+}
+
+/// The options that a switcher and the search share.
+priv fn Reader.what_to_list(mut r: Reader, mut t: Node, mut o: ListOptions) {
+    r.choice(mut t, "spaces", [("all", SpaceFilter.All), ("visible-and-full-screen", SpaceFilter.VisibleAndFullScreen), ("visible", SpaceFilter.Visible)], mut o.spaces)
+    r.flag(mut t, "this-display", mut o.this_display)
+    let places = [("in-order", Placement.InOrder), ("last", Placement.Last), ("left-out", Placement.LeftOut)]
+    r.choice(mut t, "minimized", places, mut o.minimized)
+    r.choice(mut t, "hidden", places, mut o.hidden)
+    r.choice(mut t, "windowless", places, mut o.windowless)
+    for n in r.list(mut t, "ignore") ?? [] { if r.rule(n.clone()) is .Some(rule) { o.ignore.push(rule) } }
+}
+
+priv fn Reader.list_keys(mut r: Reader, move t: Node, mut k: ListKeys) {
+    let known: Vec<(Shortcut, str)> = []
+    let line = t.line
+    r.in_list(mut t, "next", mut k.next, mut known)
+    r.in_list(mut t, "previous", mut k.previous, mut known)
+    r.in_list(mut t, "choose", mut k.choose, mut known)
+    r.in_list(mut t, "cancel", mut k.cancel, mut known)
+    r.in_list(mut t, "close", mut k.close, mut known)
+    r.in_list(mut t, "quit", mut k.quit, mut known)
+    r.in_list(mut t, "minimize", mut k.minimize, mut known)
+    r.in_list(mut t, "hide", mut k.hide, mut known)
+    r.in_list(mut t, "search", mut k.search, mut known)
+    for i in 0..known.len() {
+        for j in 0..i {
+            if known[i].0 == known[j].0 {
+                r.mistakes.push(Mistake { line, reason: "in [list-keys], \"${known[i].0.text()}\" is both \"${known[j].1}\" and \"${known[i].1}\"" })
+            }
+        }
+    }
+    r.done(t, "[list-keys]")
+}
+
+/// Shortcuts for inside a list, and which action they are for.
+priv fn Reader.in_list(mut r: Reader, mut t: Node, key: str, mut to: Vec<Shortcut>, mut known: Vec<(Shortcut, str)>) {
+    if r.list(mut t, key) is .Some(all) {
+        to.clear()
+        for n in all {
+            let .Some(s) = r.shortcut(n) else { continue }
+            if s.mods.is_sided() || s.mods.bits & FN.bits != 0 {
+                r.wrong(n, "inside a list, a shortcut can't tell left from right and has no Fn")
+                continue
+            }
+            to.push(s)
+        }
+        if all.is_empty() && (key == "cancel" || key == "choose") {
+            r.mistakes.push(Mistake { line: t.line, reason: "\"$key\" needs at least one key" })
+        }
+    }
+    for s in to { known.push((s, key.clone())) }
+}
+
+priv fn Reader.search(mut r: Reader, move t: Node, mut s: SearchSettings) {
+    let given: Vec<Shortcut> = []
+    let own = t.keys.contains("shortcuts")
+    r.everywhere(mut t, "shortcuts", mut given)
+    if own { s.shortcuts = given }
+    for n in r.list(mut t, "fast") ?? [] {
+        let .Some(text) = r.a_text(n) else { continue }
+        try { s.fast.push(Mods.parse(text)?) } catch { BadShortcut { reason } => r.wrong(n, reason) }
+    }
+    r.what_to_list(mut t, mut s.list)
+    r.choice(mut t, "jump", [("when-unique", Jump.WhenUnique), ("never", Jump.Never), ("best-match", Jump.BestMatch)], mut s.jump)
+    r.flag(mut t, "one-typo", mut s.one_typo)
+    r.whole(mut t, "remember-up-to", 0, 100, mut s.remember_up_to)
+    r.whole(mut t, "hold-keys-ms", 0, 5000, mut s.hold_keys_ms)
+    r.text(mut t, "input-source", mut s.input_source)
+    let letters = r.section(mut t, "fixed-letters")
+    for i in 0..letters.keys.len() {
+        let n = letters.items[i]
+        let letter = fold(letters.keys[i])
+        if std.text.char_count(letter) != 1 || letter == " " {
+            r.wrong(n, "a fixed letter is a single letter or digit, and \"${letters.keys[i]}\" isn't")
+            continue
+        }
+        if s.fixed_letters.find_index({ f => f.letter == letter }) is .Some(_) { r.wrong(n, "the letter \"$letter\" is there twice") }
+        if r.app(n) is .Some(app) { s.fixed_letters.push(FixedLetter { letter, app }) }
+    }
+    r.done(t, "[search]")
+}
+
+priv fn Reader.gesture(mut r: Reader, move t: Node, mut s: Settings) {
+    let g = s.gesture
+    r.flag(mut t, "on", mut g.on)
+    r.whole(mut t, "fingers", 2, 5, mut g.fingers)
+    r.number(mut t, "zone-height", 0.01, 1.0, mut g.zone_height)
+    r.number(mut t, "zone-width", 0.01, 1.0, mut g.zone_width)
+    r.number(mut t, "step", 0.005, 0.5, mut g.step)
+    if t.take("switcher") is .Some(n) && r.a_text(n) is .Some(name) {
+        match s.switchers.find_index({ x => x.name == name && !name.is_empty() }) {
+            .Some(i) => g.switcher = i
+            .None => r.wrong(n, "there is no switcher named \"$name\"")
+        }
+    }
+    s.gesture = g
+    r.done(t, "[gesture]")
+}
+
+/// Takes the value with this name out of a table.
+priv fn Node.take(mut t: Node, key: str) -> Option<Node> {
+    let i = t.keys.find_index({ k => k == key })?
+    let _ = t.keys.try_remove(i)
+    t.items.try_remove(i)
+}
+
+// One option each. Without it, `to` stays as it is.
+
+priv fn Reader.flag(mut r: Reader, mut t: Node, key: str, mut to: bool) {
+    let .Some(n) = t.take(key) else { return }
+    if n.kind == .Value && n.value is .Bool { v } { to = v } else { r.wrong(n, "\"$key\" is either true or false") }
+}
+
+priv fn Reader.whole(mut r: Reader, mut t: Node, key: str, least: i64, most: i64, mut to: u32) {
+    let .Some(n) = t.take(key) else { return }
+    if n.kind == .Value && n.value is .Int { v } && v >= least && v <= most {
+        to = v.to_u32()
+    } else {
+        r.wrong(n, "\"$key\" is a whole number from $least to $most")
+    }
+}
+
+priv fn Reader.number(mut r: Reader, mut t: Node, key: str, least: f64, most: f64, mut to: f32) {
+    let .Some(n) = t.take(key) else { return }
+    let v: f64 = if n.kind != .Value { least - 1.0 } else { match n.value { .Float { v } => v, .Int { v } => v.to_f64(), _ => least - 1.0 } }
+    // Not a number is neither.
+    if v >= least && v <= most { to = v.to_f32() } else { r.wrong(n, "\"$key\" is a number from $least to $most") }
+}
+
+priv fn Reader.text(mut r: Reader, mut t: Node, key: str, mut to: str) {
+    if t.take(key) is .Some(n) && r.a_text(n) is .Some(v) { to = v }
+}
+
+priv fn Reader.choice<T: Copy>(mut r: Reader, mut t: Node, key: str, all: [(str, T)], mut to: T) {
+    let .Some(n) = t.take(key) else { return }
+    if n.kind == .Value && n.value is .Str { v } {
+        for one in all {
+            if one.0 == v {
+                to = one.1.clone()
+                return
+            }
+        }
+    }
+    let names: Vec<str> = ["\"${one.0}\"" for one in all]
+    r.wrong(n, "\"$key\" is one of ${std.text.join(names, ", ")}")
+}
+
+priv fn Reader.list(mut r: Reader, mut t: Node, key: str) -> Option<Vec<Node>> {
+    let n = t.take(key)?
+    if n.kind == .List { return .Some(n.items) }
+    r.wrong(n, "\"$key\" is a list, in square brackets")
+    .None
+}
+
+/// A table, which is empty when the file doesn't have it.
+priv fn Reader.section(mut r: Reader, mut t: Node, key: str) -> Node {
+    let .Some(n) = t.take(key) else { return Node { line: t.line } }
+    if n.kind == .Table { return n }
+    r.wrong(n, "\"$key\" is a section, which starts with a line [$key]")
+    Node { line: n.line }
+}
+
+/// Shortcuts that work everywhere.
+priv fn Reader.everywhere(mut r: Reader, mut t: Node, key: str, mut to: Vec<Shortcut>) {
+    for n in r.list(mut t, key) ?? [] {
+        let .Some(s) = r.shortcut(n) else { continue }
+        if s.mods.without(SHIFT).is_empty() && !s.key.works_alone() {
+            r.wrong(n, "\"${s.text()}\" would take the key away from every app. It needs Command, Option, Control or Fn")
+            continue
+        }
+        for other in r.everywhere {
+            if s.overlaps(other) {
+                r.wrong(n, if s == other { "\"${s.text()}\" is there twice" } else { "\"${s.text()}\" clashes with \"${other.text()}\"" })
+                break
+            }
+        }
+        r.everywhere.push(s)
+        to.push(s)
+    }
+}
+
+/// Whether an app can do without this key when no modifier is held with it.
+priv fn Key.works_alone(k: Key) -> bool {
+    let name = k.name()
+    name.starts_with("key-") || name == "help" || name.len() > 1 && name.byte(0) == 'f' && name.byte(1) >= '0' && name.byte(1) <= '9'
+}
+
+// One value each.
+
+priv fn Reader.a_text(mut r: Reader, n: Node) -> Option<str> {
+    if n.kind == .Value && n.value is .Str { v } { return .Some(v.clone()) }
+    r.wrong(n, "this has to be a text, in quotes")
+    .None
+}
+
+priv fn Reader.shortcut(mut r: Reader, n: Node) -> Option<Shortcut> {
+    let text = r.a_text(n)?
+    try { .Some(Shortcut.parse(text)?) } catch {
+        BadShortcut { reason } => {
+            r.wrong(n, reason)
+            .None
+        }
+    }
+}
+
+/// The app with this name or bundle ID.
+priv fn Reader.app(mut r: Reader, n: Node) -> Option<Rule> {
+    let name = r.a_text(n)?
+    if !fold(name).trim().is_empty() { return Rule.new(.Some(name), .None) }
+    r.wrong(n, "this has to be an app's name or bundle ID")
+    .None
+}
+
+/// An app, or `{ app = "…", title = "…" }` with one of the two or both.
+priv fn Reader.rule(mut r: Reader, move n: Node) -> Option<Rule> {
+    if n.kind == .Value { return r.app(n) }
+    let before = r.mistakes.len()
+    let app = r.pattern(mut n, "app")
+    let title = r.pattern(mut n, "title")
+    r.done(n, "a rule")
+    if app.is_some() || title.is_some() { return Rule.new(move app, move title) }
+    if r.mistakes.len() == before { r.wrong(n, "this has to be an app's name, or { app = \"…\", title = \"…\" } with one of the two or both") }
+    .None
+}
+
+/// A part of a rule.
+priv fn Reader.pattern(mut r: Reader, mut t: Node, key: str) -> Option<str> {
+    let n = t.take(key)?
+    let text = r.a_text(n)?
+    if !text.is_empty() { return .Some(text) }
+    r.wrong(n, "an empty \"$key\" fits nothing")
+    .None
+}
+
+priv fn Reader.wrong(mut r: Reader, n: Node, reason: str) { r.mistakes.push(Mistake { line: n.line, reason: reason.clone() }) }
+
+priv fn Reader.done(mut r: Reader, t: Node, place: str) {
+    for i in 0..t.keys.len() { r.wrong(t.items[i], "$place has no option \"${t.keys[i]}\"") }
+}
