@@ -85,6 +85,8 @@ pub struct Engine {
     pub panel: Panel = Panel {}
     /// The app in front is one of `Settings.paused_in`.
     pub paused: bool = false
+    /// The first scan is complete, so `world` is what is open.
+    pub ready: bool = false
     /// Goes up when `hotkeys` changes.
     pub hotkeys_revision: u64 = 0
 
@@ -204,6 +206,10 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
     while bridge.Mac.next() is .Some(event) {
         match event {
             .Started { .. } => e.start(now)
+            .ScanEnded => {
+                e.world.apply(event)
+                e.ready = true
+            }
             .Lost => {
                 e.world.apply(event)
                 e.forget_touches()
@@ -597,8 +603,8 @@ priv fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
     e.panel.revision = e.world.revision
 }
 
-/// The display for a panel that isn't on all of them.
-priv fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
+/// The display for a panel that isn't on all of them, if one opened now.
+pub fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
     if e.settings.show_on == .Pointer && e.pointer is .Some(d) && e.world.displays.find_index({ x => x.id == d }).is_some() { return .Some(d) }
     if e.world.current() is .Some(.Window { id }) && e.world.window(id) is .Some(w) && w.window.display is .Some(d) { return .Some(d) }
     for d in e.world.displays { if d.main { return .Some(d.id) } }

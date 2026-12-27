@@ -22,6 +22,19 @@ pub enum PanelDisplay {
     Pointer
 }
 
+@derive(Copy, Eq, Show)
+pub enum Theme { Dark, Light }
+
+/// How the screens look. Sizes are in points.
+@derive(Copy, Eq, Show)
+pub struct Look {
+    pub theme: Theme = .Dark
+    pub font_size: f32 = 13.0
+    pub icon_size: f32 = 20.0
+    /// Of the switcher.
+    pub width: f32 = 520.0
+}
+
 /// What keys do in an open list. The modifiers that the list was opened with may still be held, so `w` is also
 /// Command-W in the Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
 pub struct ListKeys {
@@ -48,6 +61,9 @@ pub struct Settings {
     pub show_after_ms: u32 = 0
     pub show_on: PanelDisplay = .Active
     pub gesture: GestureOptions = GestureOptions {}
+    pub look: Look = Look {}
+    /// Show the unread counts of the Dock.
+    pub badges: bool = true
 }
 
 priv const TAB: Key = Key { code: 48 }
