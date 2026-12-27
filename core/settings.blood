@@ -47,6 +47,7 @@ pub struct Settings {
     /// How long a list waits before it shows. A switch that is faster shows nothing.
     pub show_after_ms: u32 = 0
     pub show_on: PanelDisplay = .Active
+    pub gesture: GestureOptions = GestureOptions {}
 }
 
 priv const TAB: Key = Key { code: 48 }

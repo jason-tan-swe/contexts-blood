@@ -1,0 +1,179 @@
+/// The top-edge switcher's gesture: fingers that slide down from a top corner of the trackpad.
+///
+/// It only turns finger positions into steps. What the steps do is up to the engine.
+namespace core
+
+@derive(Copy, Eq)
+pub struct GestureOptions {
+    /// Without it, the app doesn't watch the trackpad at all.
+    pub on: bool = true
+    /// How many fingers.
+    pub fingers: u32 = 2
+    /// All of them have to start this close to the top edge, as a share of the trackpad's height.
+    pub zone_height: f32 = 0.2
+    /// And this close to the left edge, or all to the right one, as a share of its width.
+    pub zone_width: f32 = 0.3
+    /// How far to slide for each item, as a share of the trackpad's height.
+    pub step: f32 = 0.06
+    /// Which of `Settings.switchers` it opens.
+    pub switcher: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum GestureEvent {
+    /// The right fingers are in a corner, so what they do next should not scroll anything.
+    Ready
+    /// They slide down: show the list.
+    Start
+    /// They went on by this many items since the last event, down when positive.
+    Move { by: i64 }
+    /// One was lifted: switch.
+    Switch
+    /// It wasn't this gesture, or it can't be followed any more.
+    Cancel
+}
+
+@derive(Copy)
+priv struct Finger {
+    id: u32
+    start_x: f32
+    start_y: f32
+    x: f32
+    y: f32
+    /// When it last moved.
+    heard: u64
+}
+
+@derive(Copy, Eq)
+priv enum GesturePhase {
+    /// Fewer fingers than it takes, all in the same corner so far.
+    Waiting
+    Ready
+    Following
+    /// Not this gesture. Nothing counts until every finger is up.
+    Over
+}
+
+pub struct Gesture {
+    priv down: Vec<Finger> = []
+    priv phase: GesturePhase = .Waiting
+    /// The steps told so far.
+    priv steps: i64 = 0
+}
+
+/// A finger that wasn't heard of for this long has gone, even if nobody said so.
+priv const FINGER_LOST_AFTER: u64 = 5_000_000_000
+/// How much of a step the fingers have to go back before the selection does, so that it doesn't flicker
+/// between two items under a finger that trembles.
+priv const SLACK: f32 = 0.3
+
+/// Takes in one finger.
+pub fn Gesture.touch(mut g: Gesture, options: GestureOptions, t: bridge.Touch) -> Option<GestureEvent> {
+    let known = g.down.find_index { f => f.id == t.finger }
+    match t.phase {
+        .Began => {
+            g.down.retain { f => f.id != t.finger && t.time_ns - std.num.min(f.heard, t.time_ns) < FINGER_LOST_AFTER }
+            let before = g.phase
+            if g.down.is_empty() { g.phase = .Waiting }
+            g.down.push(Finger { id: t.finger, start_x: t.x, start_y: t.y, x: t.x, y: t.y, heard: t.time_ns })
+            let late: Option<GestureEvent> = if before == .Ready || before == .Following { .Some(.Cancel) } else { .None }
+            if g.phase != .Waiting {
+                // One more than it takes.
+                g.phase = .Over
+                return late
+            }
+            if !g.in_a_corner(options) {
+                g.phase = .Over
+                return late
+            }
+            if g.down.len() < options.fingers.to_u64() { return late }
+            g.phase = .Ready
+            .Some(.Ready)
+        }
+        .Moved => {
+            let .Some(i) = known else { return .None }
+            g.down[i].x = t.x
+            g.down[i].y = t.y
+            g.down[i].heard = t.time_ns
+            g.follow(options)
+        }
+        .Ended | .Cancelled => {
+            let .Some(i) = known else { return .None }
+            let _ = g.down.try_remove(i)
+            let before = g.phase
+            // The other fingers may take their time to lift.
+            g.phase = if g.down.is_empty() { .Waiting } else { .Over }
+            match before {
+                .Following => .Some(if t.phase == .Ended { .Switch } else { .Cancel })
+                .Ready => .Some(.Cancel)
+                .Waiting | .Over => .None
+            }
+        }
+    }
+}
+
+/// Stops following, as when the user cancels. The fingers have to lift before another gesture can start.
+pub fn Gesture.stop(mut g: Gesture) { if !g.down.is_empty() { g.phase = .Over } }
+
+/// Whether every finger is up.
+pub fn Gesture.lifted(g: Gesture) -> bool { g.down.is_empty() }
+
+/// Every finger counts as lifted, as after events were lost.
+pub fn Gesture.reset(mut g: Gesture) -> Option<GestureEvent> {
+    let before = g.phase
+    g.down.clear()
+    g.phase = .Waiting
+    if before == .Ready || before == .Following { .Some(.Cancel) } else { .None }
+}
+
+/// Whether all fingers are in the same top corner. It is asked each time one lands, so they also started there.
+priv fn Gesture.in_a_corner(g: Gesture, options: GestureOptions) -> bool {
+    let left = true
+    let right = true
+    for f in g.down {
+        if f.y < 1.0 - options.zone_height { return false }
+        if f.x > options.zone_width { left = false }
+        if f.x < 1.0 - options.zone_width { right = false }
+    }
+    left || right
+}
+
+priv fn Gesture.follow(mut g: Gesture, options: GestureOptions) -> Option<GestureEvent> {
+    if g.phase == .Waiting || g.phase == .Over { return .None }
+    // How far down and how far aside the fingers are on average.
+    let down: f32 = 0.0
+    let aside: f32 = 0.0
+    for f in g.down {
+        down += f.start_y - f.y
+        aside += f.x - f.start_x
+    }
+    let count = g.down.len().to_f32()
+    let position = down / count / options.step
+    let sideways = (if aside < 0.0 { 0.0 - aside } else { aside }) / count / options.step
+    if g.phase == .Ready {
+        // Whichever comes first decides: a step down, or a step to the side or up.
+        if position >= 1.0 && position > sideways {
+            g.phase = .Following
+            g.steps = 1
+            return .Some(.Start)
+        }
+        if sideways >= 1.0 || position <= -0.5 {
+            g.phase = .Over
+            return .Some(.Cancel)
+        }
+        return .None
+    }
+    let now = g.steps
+    if position >= (g.steps + 1).to_f32() { now = position.to_i64() }
+    if position < g.steps.to_f32() - SLACK { now = floor(position + SLACK) }
+    let by = now - g.steps
+    if by == 0 { return .None }
+    g.steps = now
+    .Some(.Move { by })
+}
+
+/// The whole number at or below `x`.
+priv fn floor(x: f32) -> i64 {
+    let cut = x.to_i64()
+    if cut.to_f32() > x { cut - 1 } else { cut }
+}

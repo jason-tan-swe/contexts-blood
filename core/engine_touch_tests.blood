@@ -1,0 +1,315 @@
+/// The top-edge gesture in whole sessions. `Desk` is in engine_tests.
+namespace core
+
+fn Desk.touch(mut d: Desk, finger: u32, phase: bridge.TouchPhase, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    d.now += 8 * MS
+    bridge.Mac.FakeControl.emit(.Touched { touch: bridge.Touch { finger, phase, x, y, time_ns: d.now } })
+    d.wake()
+}
+
+/// Two fingers land next to each other.
+fn Desk.put(mut d: Desk, x: f32, y: f32) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    d.touch(1, .Began, x, y)
+    d.touch(2, .Began, x + 0.1, y)
+}
+
+/// Both slide to here in small moves.
+fn Desk.slide(mut d: Desk, from: (f32, f32), to: (f32, f32)) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    for i in 1..=20u32 {
+        let x = from.0 + (to.0 - from.0) * i.to_f32() / 20.0
+        let y = from.1 + (to.1 - from.1) * i.to_f32() / 20.0
+        d.touch(1, .Moved, x, y)
+        d.touch(2, .Moved, x + 0.1, y)
+    }
+}
+
+/// How far down fingers that landed at 0.95 are after this many steps, and a little more.
+fn at(steps: f32) -> (f32, f32) { (0.05, 0.945 - 0.06 * steps) }
+const TOP: (f32, f32) = (0.05, 0.95)
+
+/// What became of scrolling in other apps: held back or not, each time that changed.
+fn scrolling() -> Vec<bool> needs { bridge.Mac.FakeControl } {
+    let out: Vec<bool> = []
+    for c in bridge.Mac.FakeControl.sent() { if c is .HoldScroll { on } { out.push(on) } }
+    out
+}
+
+/// Each time the watch on the trackpad was switched.
+fn watched() -> Vec<bool> needs { bridge.Mac.FakeControl } {
+    let out: Vec<bool> = []
+    for c in bridge.Mac.FakeControl.sent() { if c is .SetWatch { watch: .Touches, on } { out.push(on) } }
+    out
+}
+
+test "two fingers slide down from a corner: the list opens, the selection follows, lifting switches" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings { show_after_ms: 200, ..Settings.default() })
+        assert watched() == [true] && scrolling() == []
+        d.put(TOP.0, TOP.1)
+        assert scrolling() == [true] && !d.engine.panel.open
+        d.slide(TOP, at(1.0))
+        // It is slower than a tap on Tab, so there is nothing to wait for.
+        assert d.engine.panel.visible && d.engine.panel.switcher == 0
+        assert d.selected() == window(LIST)
+        d.slide(at(1.0), at(2.0))
+        assert d.selected() == window(DRAFT)
+        // Far beyond the last item, and the first step back already counts.
+        d.slide(at(2.0), at(9.0))
+        assert d.selected() == window(IDEAS)
+        d.slide(at(9.0), at(8.0))
+        assert d.selected() == window(DRAFT)
+        // The panel is open without any modifier, and nothing about the keys closes it.
+        d.holds(CMD)
+        d.holds(0)
+        d.wait(5 * SECOND)
+        assert d.engine.panel.open && raised() == []
+
+        d.touch(1, .Ended, 0.05, 0.4)
+        assert !d.engine.panel.open && raised() == [2]
+        // What is left of the slide would scroll the window that just came.
+        assert scrolling() == [true]
+        d.touch(2, .Ended, 0.15, 0.4)
+        assert scrolling() == [true, false]
+    }
+}
+
+test "back at the top, lifting stays with the window that the user is in" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        d.slide(at(1.0), TOP)
+        assert d.selected() == window(INBOX)
+        d.touch(1, .Ended, 0.05, 0.95)
+        assert d.current() == window(INBOX)
+    }
+}
+
+test "Escape cancels the gesture, and the fingers mean nothing more until they lift" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(2.0))
+        d.press("escape")
+        assert !d.engine.panel.open
+        d.slide(at(2.0), at(5.0))
+        d.slide(at(5.0), at(0.0))
+        // Still no scrolling below.
+        assert !d.engine.panel.open && scrolling() == [true]
+        d.touch(1, .Ended, 0.05, 0.9)
+        d.touch(2, .Ended, 0.15, 0.9)
+        assert raised() == [] && scrolling() == [true, false]
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        assert d.engine.panel.open
+    }
+}
+
+test "fingers that go another way, or start elsewhere, scroll as always" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, (0.6, 0.95))
+        assert scrolling() == [true, false] && !d.engine.panel.open
+        d.touch(1, .Ended, 0.6, 0.95)
+        d.touch(2, .Ended, 0.7, 0.95)
+        d.put(0.4, 0.95)
+        d.slide((0.4, 0.95), (0.4, 0.3))
+        assert scrolling() == [true, false] && !d.engine.panel.open
+        // A finger more while the list is open is another gesture, which may scroll too.
+        d.touch(1, .Ended, 0.4, 0.3)
+        d.touch(2, .Ended, 0.5, 0.3)
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        d.touch(3, .Began, 0.5, 0.5)
+        assert !d.engine.panel.open && raised() == [] && scrolling() == [true, false, true, false]
+    }
+}
+
+test "with nothing to list, the slide scrolls" {
+    provide { bridge.Mac.Fake() } {
+        let e = Engine.new(Settings.default())
+        e.step(.Wake, 0)
+        let d = Desk { mail: bridge.AppId { pid: 1 }, notes: bridge.AppId { pid: 2 }, engine: move e }
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(3.0))
+        assert !d.engine.panel.open && scrolling() == [true, false]
+    }
+}
+
+fn off() -> Settings { Settings { gesture: GestureOptions { on: false }, ..Settings.default() } }
+
+test "switched off, nothing watches the trackpad" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(off())
+        assert watched() == []
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(3.0))
+        assert !d.engine.panel.open && scrolling() == []
+        // Changes count at once, also in the middle of a gesture.
+        d.engine.use_settings(Settings.default())
+        d.engine.use_settings(Settings.default())
+        assert watched() == [true]
+        d.now += 9 * SECOND
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(3.0))
+        assert d.engine.panel.open
+        d.engine.use_settings(off())
+        assert watched() == [true, false] && !d.engine.panel.open && scrolling() == [true, false]
+        d.touch(1, .Ended, 0.05, 0.5)
+        assert raised() == []
+    }
+}
+
+test "the gesture can open another switcher" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings { gesture: GestureOptions { switcher: 1 }, ..Settings.default() })
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        assert d.engine.panel.switcher == 1 && shown(d.engine.panel.list) == [4, 2]
+        // One that isn't there opens nothing.
+        d.engine.use_settings(Settings { gesture: GestureOptions { switcher: 2 }, ..Settings.default() })
+        d.now += 9 * SECOND
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        assert !d.engine.panel.open
+    }
+}
+
+test "in a list that a shortcut opened, two fingers from the corner scroll and lifting them does nothing" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(3.0))
+        d.touch(1, .Ended, 0.05, 0.7)
+        d.touch(2, .Ended, 0.15, 0.7)
+        assert d.engine.panel.open && d.selected() == window(LIST) && scrolling() == []
+        d.holds(0)
+        assert raised() == [3]
+        // Fingers that landed while it was open open nothing later.
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.put(TOP.0, TOP.1)
+        d.press("command+escape")
+        d.slide(TOP, at(3.0))
+        assert !d.engine.panel.open
+        d.touch(1, .Ended, 0.05, 0.7)
+        d.touch(2, .Ended, 0.15, 0.7)
+        assert raised() == [3] && scrolling() == []
+        d.holds(0)
+        // The same when the shortcut comes after the fingers have landed.
+        d.put(TOP.0, TOP.1)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        let selected = d.selected()
+        d.slide(TOP, at(3.0))
+        assert d.selected() == selected && scrolling() == [true, false]
+        d.touch(3, .Began, 0.5, 0.5)
+        assert d.engine.panel.open
+        d.touch(3, .Ended, 0.5, 0.5)
+        d.touch(1, .Ended, 0.05, 0.7)
+        assert d.engine.panel.open
+    }
+}
+
+test "a shortcut of another switcher takes the list over from the fingers" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        d.slide(TOP, at(1.0))
+        d.holds(CMD)
+        d.hotkey("command+backquote")
+        assert d.engine.panel.switcher == 1 && d.selected() == window(DRAFT)
+        d.slide(at(1.0), TOP)
+        d.touch(1, .Ended, 0.05, 0.95)
+        d.touch(2, .Ended, 0.15, 0.95)
+        assert d.engine.panel.open && d.selected() == window(DRAFT)
+        d.holds(0)
+        assert raised() == [2]
+    }
+}
+
+test "when the engine can't know where the fingers are, the list closes without a switch" {
+    for what in 0..4u32 {
+        provide { bridge.Mac.Fake() } {
+            let d = Desk.open(Settings.default())
+            d.put(TOP.0, TOP.1)
+            d.slide(TOP, at(2.0))
+            assert d.engine.panel.open
+            match what {
+                0 => bridge.Mac.FakeControl.emit(.Lost)
+                1 => bridge.Mac.FakeControl.emit(.WatchChanged { watch: .Touches, running: false })
+                2 => bridge.Mac.FakeControl.emit(.Woke)
+                _ => { let _ = d.touch(1, .Cancelled, 0.05, 0.8) }
+            }
+            d.wake()
+            assert !d.engine.panel.open
+            d.touch(1, .Ended, 0.05, 0.8)
+            d.touch(2, .Ended, 0.15, 0.8)
+            assert raised() == [] && scrolling() == [true, false]
+            // And it works again.
+            d.put(TOP.0, TOP.1)
+            d.slide(TOP, at(1.0))
+            assert d.engine.panel.open
+        }
+    }
+}
+
+test "fingers whose lifting was lost don't count for the next gesture" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.put(TOP.0, TOP.1)
+        bridge.Mac.FakeControl.emit(.Lost)
+        // macOS gives every touch another number.
+        d.touch(3, .Began, 0.05, 0.95)
+        d.touch(4, .Began, 0.15, 0.95)
+        assert scrolling() == [true, false, true]
+    }
+}
+
+test "the permission starts the watch on the trackpad again" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: false })
+        bridge.Mac.FakeControl.emit(.PermissionChanged { granted: true })
+        d.wake()
+        assert watched() == [true, true]
+    }
+}
+
+/// Fingers and keys at random. Once all of them are up, no list may be open and scrolling must be free.
+fn fingers_never_stick(mut t: std.Tape) -> bool {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        for _ in 0..t.pick(60) {
+            let finger = t.pick(3).to_u32()
+            let x = t.pick(11).to_f32() / 10.0
+            let y = 1.0 - t.pick(11).to_f32() / 20.0
+            match t.pick(12) {
+                0 | 1 | 2 => d.put(TOP.0, TOP.1)
+                3 | 4 | 5 => d.slide(TOP, at(t.pick(5).to_f32()))
+                6 => d.touch(finger, .Began, x, y)
+                7 => d.touch(finger, .Moved, x, y)
+                8 => d.touch(finger, .Ended, x, y)
+                9 => d.press("escape")
+                10 => bridge.Mac.FakeControl.lose_waiting()
+                _ => {
+                    d.holds(CMD)
+                    d.hotkey("command+tab")
+                    if t.bool() { d.holds(0) }
+                }
+            }
+        }
+        for finger in 0..3u32 { d.touch(finger, .Ended, 0.0, 0.0) }
+        d.holds(0)
+        d.wait(2 * SECOND)
+        let free = scrolling()
+        !d.engine.panel.open && (free.is_empty() || !free[free.len() - 1])
+    }
+}
+
+test "however fingers and keys mix, nothing stays open or held once they are up" {
+    verify.property(name: "fingers never stick", seed: 6, trials: 1000) { mut t => fingers_never_stick(mut t) }
+}

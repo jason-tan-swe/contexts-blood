@@ -60,6 +60,8 @@ pub struct Panel {
     priv doubt: Option<bridge.Ticket> = .None
     /// macOS doesn't answer, so nobody knows whether the keys are still held.
     priv gave_up: bool = false
+    /// Fingers on the trackpad opened it, and lifting them switches.
+    priv by_touch: bool = false
     priv show_at: u64 = 0
     /// The `World.revision` that `list` was made from.
     priv revision: u64 = 0
@@ -106,6 +108,11 @@ pub struct Engine {
     priv rescan: Option<bridge.Ticket> = .None
     priv macos: Vec<MacosShortcut> = []
     priv refused: Vec<Shortcut> = []
+    priv gesture: Gesture = Gesture {}
+    /// The trackpad is being watched, or was asked to be.
+    priv touches: bool = false
+    /// Scrolling is kept away from other apps.
+    priv scroll_held: bool = false
     priv pointer: Option<bridge.DisplayId> = .None
     /// The `World.revision` that `paused` was worked out from.
     priv seen: u64 = 0
@@ -148,6 +155,8 @@ pub fn Engine.use_settings(mut e: Engine, move settings: Settings) needs { bridg
     e.bindings = Bindings.of(settings, e.bindings.first_id + e.bindings.all.len().to_u32())
     e.settings = settings
     e.paused = e.is_paused()
+    e.forget_touches()
+    e.watch_touches()
     e.renew()
 }
 
@@ -180,10 +189,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
             e.panel.selected = i
             e.choose()
         }
-        .Scroll { by } => if e.panel.open {
-            let last = e.panel.list.items.len().to_i64() - 1
-            e.panel.selected = std.num.clamp(e.panel.selected.to_i64() + std.num.clamp(by, 0 - last, last), 0, last).to_u64()
-        }
+        .Scroll { by } => e.scroll(by)
         .Dismiss => e.close()
         .PointerOn { display } => e.pointer = .Some(display)
     }
@@ -199,9 +205,11 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
             .Started { .. } => e.start(now)
             .Lost => {
                 e.world.apply(event)
+                e.forget_touches()
                 e.scan()
             }
             .Woke => {
+                e.forget_touches()
                 // Much can have changed. If the scan fails, the next list that opens asks for another.
                 e.world.outdated = true
                 e.scan()
@@ -215,6 +223,8 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
                 // What is held now, only macOS can say.
                 if stopped { let _ = e.ask(now) }
             }
+            .WatchChanged { watch: .Touches, running } => if !running { e.forget_touches() }
+            .Touched { touch } => e.touch(touch, now)
             .SecureInputChanged { on, .. } => {
                 let news = on && !e.secure_input
                 e.secure_input = on
@@ -249,6 +259,8 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
 /// Asks for all that the engine needs from the Mac layer to be switched on.
 priv fn Engine.start(mut e: Engine, now: u64) needs { bridge.Mac } {
     e.claims.clear()
+    e.touches = false
+    e.watch_touches()
     let _ = e.ask(now)
     e.renew()
 }
@@ -315,6 +327,59 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, outcome: bridge.Outcom
     e.sync()
 }
 
+/// Watches the trackpad only while the gesture is on.
+priv fn Engine.watch_touches(mut e: Engine) needs { bridge.Mac } {
+    if e.settings.gesture.on == e.touches { return }
+    e.touches = e.settings.gesture.on
+    let _ = bridge.Mac.send(.SetWatch { watch: .Touches, on: e.touches })
+}
+
+/// Nobody knows any more where the fingers are.
+priv fn Engine.forget_touches(mut e: Engine) needs { bridge.Mac } {
+    e.gesture.reset()
+    e.hold_scroll(false)
+    if e.panel.by_touch { e.close() }
+}
+
+priv fn Engine.hold_scroll(mut e: Engine, on: bool) needs { bridge.Mac } {
+    if e.scroll_held == on { return }
+    e.scroll_held = on
+    let _ = bridge.Mac.send(.HoldScroll { on })
+}
+
+/// A finger did something on the trackpad.
+priv fn Engine.touch(mut e: Engine, t: bridge.Touch, now: u64) needs { bridge.Mac } {
+    if !e.settings.gesture.on { return }
+    let event = e.gesture.touch(e.settings.gesture, t)
+    if event is .Some(what) {
+        match what {
+            // In a list that is open already, two fingers scroll.
+            .Ready => if e.panel.open { e.gesture.stop() } else { e.hold_scroll(true) }
+            .Start => {
+                if !e.panel.open { e.open(e.settings.gesture.switcher, false, .None, now) }
+                // There is nothing to list, or the keyboard was faster.
+                if !e.panel.by_touch { e.hold_scroll(false) }
+            }
+            .Move { by } => if e.panel.by_touch { e.scroll(by) }
+            .Switch => if e.panel.by_touch { e.choose() }
+            .Cancel => {
+                if e.panel.by_touch { e.close() }
+                // Fingers that go another way may scroll again.
+                e.hold_scroll(false)
+            }
+        }
+    }
+    // Until then, what is left of the slide would scroll the app below.
+    if e.gesture.lifted() { e.hold_scroll(false) }
+}
+
+/// Moves the selection without going around the ends.
+priv fn Engine.scroll(mut e: Engine, by: i64) {
+    if !e.panel.open { return }
+    let last = e.panel.list.items.len().to_i64() - 1
+    e.panel.selected = std.num.clamp(e.panel.selected.to_i64() + std.num.clamp(by, 0 - last, last), 0, last).to_u64()
+}
+
 /// macOS said which modifiers are held.
 priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bridge.Mac } {
     e.held = held
@@ -354,12 +419,14 @@ priv fn Engine.act(mut e: Engine, b: Binding, now: u64) needs { bridge.Mac } {
             // This press shows that they are held again.
             if e.panel.gave_up { e.hold_open(now) }
         } else {
-            e.open(switcher, back, b, now)
+            e.open(switcher, back, .Some(b), now)
         }
     }
 }
 
-priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, b: Binding, now: u64) needs { bridge.Mac } {
+/// Opens a list for a shortcut, or without one for the gesture.
+priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, by: Option<Binding>, now: u64) needs { bridge.Mac } {
+    if switcher >= e.settings.switchers.len() { return }
     if e.world.outdated { e.scan() }
     let display = e.display()
     let options = e.settings.switchers[switcher].list
@@ -369,10 +436,12 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, b: Binding, now: u
     if list.items.is_empty() { return }
     let count = list.items.len()
     let selected = if back { (list.current.unwrap_or(0) + count - 1) % count } else { list.start() }
+    let nothing = Mods {}
     e.panel = Panel {
-        open: true, visible: e.settings.show_after_ms == 0 || e.panel.visible, switcher, selected, display, list
-        app, opened_with: b.shortcut.mods.either_side(), revision: e.world.revision
-        hold: if e.settings.switchers[switcher].hold { b.holds } else { Mods {} }
+        open: true, visible: e.settings.show_after_ms == 0 || e.panel.visible || by is .None, switcher, selected, display, list
+        app, by_touch: by is .None, revision: e.world.revision
+        opened_with: match by { .Some(b) => b.shortcut.mods.either_side(), .None => nothing }
+        hold: match by { .Some(b) => if e.settings.switchers[switcher].hold { b.holds } else { nothing }, .None => nothing }
         show_at: now + e.settings.show_after_ms.to_u64() * MS
     }
     e.hold_open(now)
