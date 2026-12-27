@@ -4,9 +4,9 @@
 versions, on December 27, 2026, on GitHub's hosted Macs (Apple Silicon virtual machines). The last one needs
 a trackpad.
 
-Each run of the `check` workflow makes a new report for each version, on the run's summary page and in its
-downloads. To run it on another Mac, use `build/probe` after `tools/check-mac.sh`. It brings the Finder and
-its own windows to the front, and presses a few keys.
+Each run of the `check` workflow on the hosted Macs makes a new report for each version, on the run's summary
+page and in its downloads. To run it on another Mac, use `build/probe` after `tools/check-mac.sh`. It brings
+the Finder and its own windows to the front, and presses a few keys.
 
 | Check | macOS 15.8.3 | macOS 26.7.3 | macOS 27.0.1 |
 |---|---|---|---|

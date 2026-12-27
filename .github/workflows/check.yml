@@ -1,6 +1,6 @@
 name: check
-# Hosted Macs cost about ten times what Linux does, so they only start once Linux passes, one run at a
-# time for each branch. main only ever moves to a commit that has already passed on its branch.
+# Every push is checked on Linux. Hosted Macs cost about ten times as much, so they only join a run that was
+# started by hand, once Linux passes. main only ever moves to a commit that has already passed on its branch.
 on:
   push:
     branches-ignore: [main]
@@ -20,6 +20,7 @@ jobs:
       - run: tools/install-blood.sh
       - run: tools/check.sh
   mac:
+    if: github.event_name == 'workflow_dispatch'
     needs: linux
     strategy:
       fail-fast: false

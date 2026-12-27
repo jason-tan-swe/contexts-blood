@@ -11,8 +11,9 @@ A piece of work is one or a few backlog tasks that make sense together. The cycl
 once at the end of a milestone.
 
 1. **Branch.** Work on a branch, never on `main`.
-2. **Build it with its tests.** Run `tools/check.sh` until it passes, then push. The hosted Macs run
-   `tools/check-mac.sh`.
+2. **Build it with its tests.** Run `tools/check.sh` until it passes, then push, and CI runs it again. If the
+   piece changes something that only a Mac can check, start the hosted Macs too, which run
+   `tools/check-mac.sh`. `CLAUDE.md` says how.
 3. **Check.** Start four checker agents at the same time, all at medium effort: one on Fable 5.2 and three
    on Opus 5.6. If one of those models can't be used, tell Jason. Don't replace it with another.
 4. **Fix.** Fix every major finding, and each minor one that is right and cheap. Write down why a finding
@@ -20,8 +21,8 @@ once at the end of a milestone.
 5. **Check again.** Four new checkers look at the result. Repeat until none of them has a major finding.
 6. **Record it** in `docs/reviews/`, one file for each piece: what each round found and how it ended.
 7. **Merge.** Move `main` forward to the commit that passed. Jason said "Feel free to merge anything once
-   approved in the software cycle", so this needs no further question. Approved means that CI passed and
-   none of the four checkers has a major finding.
+   approved in the software cycle", so this needs no further question. Approved means that CI passed, on
+   the Macs too where the piece needs them, and none of the four checkers has a major finding.
 
 ## What a checker gets
 

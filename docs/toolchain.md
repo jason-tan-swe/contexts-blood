@@ -28,4 +28,4 @@ script applies, so that the next copy keeps it.
 2. Clone the Blood repository and run `tools/vendor-ui.sh PATH_TO_CLONE vX.Y.Z`.
 3. Run `blood run mac.header.main` and `tools/check.sh`, and fix what no longer compiles. The release's
    `UPGRADE.md` lists what changed.
-4. Push a branch and wait for the hosted Macs.
+4. Push a branch, start the hosted Macs as `CLAUDE.md` says, and wait for them.
