@@ -17,7 +17,9 @@ except for the patches in `tools/ui-patches`, which the script applies:
 
 | Patch | Why |
 |---|---|
+| `panels-can-be-thin.patch` | A window couldn't be thinner than 16 points, and the sidebar that waits at the edge is a line of 2 |
 | `panels-get-command-keys.patch` | The package's menu bar took Command-Q, H, M and W before a panel could see them, though the app shows no menu bar |
+| `panels-get-the-right-button.patch` | On a Mac the package reports only the left button, and the sidebar's menu is under the right one |
 | `panels-have-clear-corners.patch` | A panel had an opaque square behind it, which would show at its round corners |
 | `quit-does-not-stop-a-logout.patch` | The package refuses to quit until its windows have closed, and that cancels a logout or restart |
 | `sleep-with-several-windows.patch` | On macOS, an app with more than one window sleeps until something happens, instead of waking 60 times a second |

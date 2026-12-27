@@ -3250,6 +3250,12 @@ static uint64_t blood_ui_poll_impl(
                         }
                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
                         bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
+                        if (dst->is_panel && !over_overlay && dst->metal_view && t != NSEventTypeRightMouseDragged) {
+                            // The button is in bits 16 and 17, and 1 is the right one.
+                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+                            uint32_t kind = t == NSEventTypeRightMouseDown ? 4u : 5u;
+                            inbox_push(dst, (HostEvent){ .kind = kind, .mods = translate_mods(e.modifierFlags) | (1u << 16), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                        }
                         if (!over_overlay) {
                             end_shell_borrow(dst);
                             dst = NULL;
@@ -4310,8 +4316,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
         NSRect old_f = s->window.frame;
         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
-        if (phys_w < 16.0) phys_w = 16.0;
-        if (phys_h < 16.0) phys_h = 16.0;
+        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
+        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
         CGFloat top_y = old_f.origin.y + old_f.size.height;
         CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
         if (s->is_panel && !s->has_origin) {
@@ -4389,8 +4395,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         NSRect old_f = s->window.frame;
         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);
-        if (phys_w < 16.0) phys_w = 16.0;
-        if (phys_h < 16.0) phys_h = 16.0;
+        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
+        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
         if (fabs(old_f.size.width - phys_w) < 0.5 && fabs(old_f.size.height - phys_h) < 0.5) {
             return;
         }

@@ -1,0 +1,38 @@
+--- a/pkg/ui/app/spec.blood
++++ b/pkg/ui/app/spec.blood
+@@ -317,9 +317,8 @@ priv fn clamp_open_dim(dim: f32, min_pt: f32) -> u64 {
+     if floor_u.to_f32() < want { floor_u + 1u64 } else { floor_u }
+ }
+ 
+-/// Clamps a reactive `FloatingPanel` / `OverlayHud` dimension to `[ceil(min), 16384]` (or `0` if `< 10`).
++/// Clamps a reactive `FloatingPanel` / `OverlayHud` dimension to `[ceil(min), 16384]`.
+ @budget(max_heap_allocs: 0)
+ priv fn clamp_logical_pt(v: f32, min_pt: f32) -> u32 {
+-    let d = clamp_open_dim(v, min_pt)
+-    if d < 10u64 { 0u32 } else { d.to_u32() }
++    clamp_open_dim(v, min_pt).to_u32()
+ }
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -4310,8 +4310,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
+         NSRect old_f = s->window.frame;
+         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
+         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
+-        if (phys_w < 16.0) phys_w = 16.0;
+-        if (phys_h < 16.0) phys_h = 16.0;
++        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
++        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
+         CGFloat top_y = old_f.origin.y + old_f.size.height;
+         CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
+         if (s->is_panel && !s->has_origin) {
+@@ -4389,8 +4389,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
+         NSRect old_f = s->window.frame;
+         CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
+         CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);
+-        if (phys_w < 16.0) phys_w = 16.0;
+-        if (phys_h < 16.0) phys_h = 16.0;
++        if (phys_w < 16.0 && !s->is_panel) phys_w = 16.0;
++        if (phys_h < 16.0 && !s->is_panel) phys_h = 16.0;
+         if (fabs(old_f.size.width - phys_w) < 0.5 && fabs(old_f.size.height - phys_h) < 0.5) {
+             return;
+         }

@@ -1,0 +1,15 @@
+--- a/pkg/ui/mac/shell_mac.m
++++ b/pkg/ui/mac/shell_mac.m
+@@ -3250,6 +3250,12 @@ static uint64_t blood_ui_poll_impl(
+                         }
+                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
+                         bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
++                        if (dst->is_panel && !over_overlay && dst->metal_view && t != NSEventTypeRightMouseDragged) {
++                            // The button is in bits 16 and 17, and 1 is the right one.
++                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
++                            uint32_t kind = t == NSEventTypeRightMouseDown ? 4u : 5u;
++                            inbox_push(dst, (HostEvent){ .kind = kind, .mods = translate_mods(e.modifierFlags) | (1u << 16), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
++                        }
+                         if (!over_overlay) {
+                             end_shell_borrow(dst);
+                             dst = NULL;
