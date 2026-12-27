@@ -142,7 +142,7 @@ priv fn Model.take(mut m: Model, msg: Msg) needs { bridge.Mac, Desk } {
             if !m.engine.panel.open { return }
             if on {
                 m.had_keyboard = true
-            } else if m.had_keyboard && m.engine.panel.stays(m.engine.settings) {
+            } else if m.had_keyboard && m.engine.panel.stays() {
                 m.step(.Dismiss)
             }
         }

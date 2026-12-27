@@ -2,6 +2,7 @@
 namespace core
 
 /// One switcher, such as Command-Tab: its shortcuts and what it lists.
+@derive(Eq, Show)
 pub struct Switcher {
     pub name: str
     /// Each opens the list, and goes to the next item while it is open.
@@ -49,6 +50,7 @@ pub enum SidebarShow {
 
 /// The list along an edge of every display. What it shows while the pointer is elsewhere is `show`. Under the
 /// pointer, it opens to its full width.
+@derive(Eq, Show)
 pub struct Sidebar {
     pub show: SidebarShow = .Always
     pub edge: Edge = .Left
@@ -61,6 +63,7 @@ pub struct Sidebar {
 
 /// What keys do in an open list. The modifiers that the list was opened with may still be held, so `w` is also
 /// Command-W in the Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
+@derive(Eq, Show)
 pub struct ListKeys {
     pub next: Vec<Shortcut>
     pub previous: Vec<Shortcut>
@@ -77,6 +80,7 @@ pub struct ListKeys {
     pub search: Vec<Shortcut>
 }
 
+@derive(Eq, Show)
 pub struct SearchSettings {
     pub shortcuts: Vec<Shortcut>
     /// Fast Search: hold one of these, type a letter or two, let go to switch. While they are held, letters and
@@ -97,6 +101,7 @@ pub struct SearchSettings {
     pub input_source: str = ""
 }
 
+@derive(Eq, Show)
 pub struct Settings {
     pub switchers: Vec<Switcher>
     pub list_keys: ListKeys

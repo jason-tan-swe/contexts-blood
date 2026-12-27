@@ -122,8 +122,7 @@ turns that into ready, start, move, switch and cancel, and the engine opens the 
 - Switched off, the app doesn't watch the trackpad at all.
 
 Shortcuts that clash, that macOS refuses, that macOS has itself or that it didn't take back are in
-`Engine.problems`. Of two that clash, the first in the settings works. Checking the keys inside a list for
-clashes is part of reading the settings (C-07).
+`Engine.problems`. Of two that clash, the first in the settings works.
 
 ## Search and the letter jump
 
@@ -206,6 +205,34 @@ change:
 The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
 pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app
 icons are colored squares, because only macOS has the real ones.
+
+## Settings and state
+
+The settings are one TOML file, `~/.config/contexts-blood/settings.toml`, which the app only reads. The option names
+and what they do are in `core/default_file.blood`, and `contexts-blood --print-settings` prints that. A test keeps it
+the same as `Settings.default()`.
+
+- `Settings.parse` (`core/config.blood`) turns the text into settings, or into every mistake with its line. A file
+  with a mistake changes nothing. Names that no option has are mistakes too, so that a typo doesn't go unnoticed.
+- **What it refuses besides wrong values:** two shortcuts or two keys inside a list that clash, a shortcut that would
+  take a plain key from every app, one side of a modifier or Fn inside a list, a list without a key to choose or
+  cancel, rules that say nothing, fixed letters that aren't one letter, and a gesture for a switcher that isn't there.
+- **Keys inside a list and shortcuts can meet:** in a list that Command holds, a backquote is Command-Backquote. The
+  shortcut wins then, macOS's own included, and that isn't a mistake.
+- `app.Files` looks at the file's size and dates every two seconds, half as often as the idle target allows. It
+  follows links, so the file can live in a folder with other settings. macOS could report changes instead, but
+  only for a folder or an open file, so an editor that replaces the file or a link would each need their own care.
+- A file that is gone or empty counts from the second look on, because an editor may be saving it.
+- **An option is in four places:** the struct it belongs to, `config.blood`, `default_file.blood` and the test with
+  every option. The one with the defaults fails when the default file and the code differ.
+- `Files.mistakes` is what a warning should show. Until there is one, they go to the program's error output.
+- **What was chosen for a query** is in `~/Library/Application Support/contexts-blood/state.toml`, written at most every
+  two seconds and when the app quits. It holds window titles, and nothing in it is ever sent anywhere.
+
+`--key-names` opens a small window that says what the settings call each press. While it has the keyboard, it claims every
+key from the Mac layer with exactly the modifiers held, so macOS's own shortcuts and those of menus show, too. That
+needs the permission. Without it, only what the UI package reports is left: what a key types and not which key it is,
+nothing for F13 and up, and nothing for what macOS or a menu takes. The names are in `core/keys.blood`.
 
 ## Staying idle
 

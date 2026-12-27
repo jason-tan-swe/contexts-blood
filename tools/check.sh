@@ -16,6 +16,11 @@ blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning
 blood test mac/live_tests.blood --release --asan 2>&1 | grep -v "ld.lld: warning"
 
 blood build app.main -o build/contexts-blood
+build/contexts-blood --print-settings > build/settings.toml
+build/contexts-blood --check-settings build/settings.toml > /dev/null
+printf 'badges = true\nshow-on = "here"\n' > build/broken.toml
+if build/contexts-blood --check-settings build/broken.toml 2> build/broken.log; then echo "a broken settings file passed" >&2; exit 1; fi
+grep -q "^build/broken.toml:2: " build/broken.log
 # Fails when something that the user waits for takes too long or allocates memory each time.
 blood build --release bench.main -o build/bench
 build/bench

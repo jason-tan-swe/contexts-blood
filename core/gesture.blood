@@ -3,7 +3,7 @@
 /// It only turns finger positions into steps. What the steps do is up to the engine.
 namespace core
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Show)
 pub struct GestureOptions {
     /// Without it, the app doesn't watch the trackpad at all.
     pub on: bool = true

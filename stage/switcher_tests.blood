@@ -312,6 +312,20 @@ test "a list that stays open closes when the user clicks elsewhere, and a held o
     }
 }
 
+test "a list that opened with nothing to let go of closes when the user clicks elsewhere" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let settings = core.Settings.default()
+        settings.switchers[0].shortcuts = [core.Shortcut { mods: core.Mods {}, key: core.Key { code: 105 } }]
+        let s = Stage.open(move settings)
+        s.hotkey(core.Key { code: 105 }, core.Mods {})
+        assert s.panel().len() == 3
+        s.give_keyboard(.None)
+        s.turn()
+        assert s.panel() == [] && raised() == []
+    }
+}
+
 test "a search closes when the user clicks elsewhere, whatever the switcher does" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let _ = desk()
