@@ -12,6 +12,7 @@ Milestone 0 found things that version 1 needs and no task named. They belong to 
   events, which the probe showed to work.
 - **N-04** also takes the keys that Blood's UI package can't: Fast Search, Fn, and left or right modifiers
   (`ClaimKeys`). It uses the same watch.
+- **N-01** lists the windows that Accessibility gives, because the screen's own list has extra ones.
 - **N-03** looks at what is in front after a raise and tries again if it is wrong. See [probe.md](probe.md).
 - **U-01** keeps one hidden window, without which the app would poll. See [architecture.md](architecture.md).
 - **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard

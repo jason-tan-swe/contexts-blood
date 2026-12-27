@@ -36,4 +36,4 @@ had a major finding. Each minor one was fixed:
 - **Bridge's rules:** a scan with a `Lost` in it forgets nothing, `Lost` lifts every finger, the `Modifiers`
   watch covers claimed keys, and a scan includes badges and stalled apps.
 - **Probe:** the macOS shortcuts are put back when a check can't start, the keyboard is checked before the
-  raise action, and a window on another Space is also raised from the Finder.
+  raise action, and a full-screen window is also raised from the Finder.
