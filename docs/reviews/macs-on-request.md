@@ -1,7 +1,7 @@
 # Hosted Macs only when asked
 
-Not a backlog task. The repository is private and hosted Mac minutes count about ten times, so a push now
-runs Linux only, and the Macs are started by hand.
+Not a backlog task. A push now runs Linux only, and the Macs are started by hand. The reason was their cost,
+which ended when the repository became public. It still saves waiting for Macs that a change doesn't need.
 
 ## Round 1: approved
 

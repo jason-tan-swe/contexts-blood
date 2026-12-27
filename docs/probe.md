@@ -61,7 +61,7 @@ the Finder and its own windows to the front, and presses a few keys.
 
 ## What it can't settle
 
-These need Jason's Mac, in A-01:
+These need the owner's Mac, in A-01:
 
 - Trackpad touches. The watch starts, but a hosted Mac has no trackpad, so nothing shows that finger
   positions arrive.

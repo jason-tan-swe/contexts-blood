@@ -1,8 +1,8 @@
 # Backlog
 
-The 32 tasks of the plan of December 27, 2026, and what counts as done for each. In the Mac column,
+The 32 tasks of the plan, and what counts as done for each. In the Mac column,
 "No" means Linux is enough, "Hosted" means a hosted Mac can build and check it, and "Yes" means
-Jason's own Mac.
+the owner's own Mac.
 
 ## Changes since the plan
 
@@ -15,8 +15,7 @@ Milestone 0 found things that version 1 needs and no task named. They belong to 
 - **N-01** lists the windows that Accessibility gives, because the screen's own list has extra ones.
 - **N-03** looks at what is in front after a raise and tries again if it is wrong. See [probe.md](probe.md).
 - **U-01** keeps one hidden window, without which the app would poll. See [architecture.md](architecture.md).
-- **B-03**'s Macs no longer build every change. They cost too many minutes for a private repository, so they
-  are started by hand for the changes that need them.
+- **B-03**'s Macs no longer build every change. They are started by hand for the changes that need them.
 - **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard
   language" feature.
 
@@ -53,7 +52,7 @@ Milestone 0 found things that version 1 needs and no task named. They belong to 
 
 ### Milestone 3: Mac shim
 
-These are written and compiled without Jason's Mac, then proven in milestone 4.
+These are written and compiled without the owner's Mac, then proven in milestone 4.
 
 | ID | Task | Scope | After | Done when | Mac |
 |---|---|---|---|---|---|
@@ -63,7 +62,7 @@ These are written and compiled without Jason's Mac, then proven in milestone 4.
 | N-04 | Keys and system shortcuts | Modifier watch, Fn, taking over Command-Tab and Command-Space, safe restore | B-04, C-03 | Shortcuts are restored after quit, crash and forced stop | Hosted |
 | N-05 | Trackpad touches | Finger positions, start and end, keeping the scroll from reaching the app underneath | B-04, C-06 | It compiles and stays silent with no trackpad | Hosted |
 | N-06 | System information | Dock badges, permission changes, Secure Input, start at login, sleep and wake | B-04 | Each value is read or reported as unavailable | Hosted |
-| N-07 | App bundle and signing | Build script, app details, icon, Jason's own certificate, install and remove | B-03 | A signed app opens on a hosted Mac | Hosted |
+| N-07 | App bundle and signing | Build script, app details, icon, the owner's own certificate, install and remove | B-03 | A signed app opens on a hosted Mac | Hosted |
 
 ### Milestone 4: First Mac days
 
@@ -71,7 +70,7 @@ These are written and compiled without Jason's Mac, then proven in milestone 4.
 |---|---|---|---|---|---|
 | A-01 | Install, permission and probe | Install the app, grant the permission, run B-04 and record touches for C-06 | N-07, B-04 | The probe report is saved and the permission survives a rebuild | Yes |
 | A-02 | Command-Tab | Connect list, keys and raise, with several Spaces and displays | A-01, U-01, N-01 to N-04 | 100 switches in a row land on the right window | Yes |
-| A-03 | Search and letter jump | Connect the panel, Command-Space and typing in Jason's keyboard languages | A-02, U-02 | No letter leaks into an app in 50 fast jumps | Yes |
+| A-03 | Search and letter jump | Connect the panel, Command-Space and typing in the owner's keyboard languages | A-02, U-02 | No letter leaks into an app in 50 fast jumps | Yes |
 | A-04 | Sidebar | Connect edge hover, clicks, badges, full screen | A-02, U-03, N-06 | It follows Spaces and hides in full screen | Yes |
 | A-05 | Gestures | Connect touches and tune the start zone | A-02, N-05 | 45 of 50 tries work, with no accidental starts in an hour of normal use | Yes |
 
@@ -79,9 +78,9 @@ These are written and compiled without Jason's Mac, then proven in milestone 4.
 
 | ID | Task | Scope | After | Done when | Mac |
 |---|---|---|---|---|---|
-| H-01 | App compatibility | The apps Jason uses most, plus browsers with tabs, terminals, full-screen video and virtual machines | A-04 | Each app passes a short checklist or has an ignore rule | Yes |
-| H-02 | Speed and idle targets | Measure every target and fix what misses | A-05 | All targets are met or changed with Jason's agreement | Yes |
+| H-01 | App compatibility | The apps the owner uses most, plus browsers with tabs, terminals, full-screen video and virtual machines | A-04 | Each app passes a short checklist or has an ignore rule | Yes |
+| H-02 | Speed and idle targets | Measure every target and fix what misses | A-05 | All targets are met or changed with the owner's agreement | Yes |
 | H-03 | Crash and recovery | Forced stops, sleep, display changes, frozen apps, permission removed | A-05 | Command-Tab always works again within a few seconds | Yes |
-| H-04 | Update routine | Steps for a new macOS or Blood version: probe, build, short checklist | H-01 to H-03 | Jason can follow it alone from the written steps | Yes |
+| H-04 | Update routine | Steps for a new macOS or Blood version: probe, build, short checklist | H-01 to H-03 | The owner can follow it alone from the written steps | Yes |
 
 After version 1: dragging onto the panel, number switching, making room for the sidebar, swipe to hide, and a settings window if the file isn't enough.
