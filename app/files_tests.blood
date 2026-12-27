@@ -85,6 +85,12 @@ test "what the app remembers is there again in the next run, and is only written
         g.restore(mut next)
         assert next.picks.all.len() == 1 && next.picks.all[0].query == "n" && next.picks.all[0].app == "com.example.notes"
         assert next.picks.all[0].title == "a \"title\"\\ [x]\n= 1" && next.world.ignored == ["dock"]
+        // That is how the app starts.
+        write(f.settings, "badges = false")?
+        let h = Files.of(dir.path())
+        let m = h.start()
+        assert m.engine.picks.all.len() == 1 && m.engine.world.ignored == ["dock"] && !m.engine.settings.badges
+        std.sys.Fs.remove(f.settings)?
         std.sys.Fs.remove(f.state)?
         f.save(e)
         g.save(next)

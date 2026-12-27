@@ -63,3 +63,27 @@ list for inb
   > Mail | Inbox
 press enter
 front Mail | Inbox
+
+# With "never", a letter waits for Enter, even when only one app has it.
+hold command+shift
+press space
+release
+type s
+list for s
+  > Safari | News
+press enter
+front Safari | News
+
+# A list turns into a search with its own key. It finds only what the list shows.
+hold option
+press tab
+wait 250
+press slash
+release
+list for
+  Safari | News
+  > Mail | Inbox
+  Mail | Draft
+type dra
+press enter
+front Mail | Draft

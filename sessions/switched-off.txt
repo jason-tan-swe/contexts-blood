@@ -1,0 +1,24 @@
+# With the gesture off, fingers do nothing. A name with one wrong character is found when that is on.
+settings
+  [gesture]
+  on = false
+  [search]
+  one-typo = true
+  shortcuts = ["option+space"]
+open Safari | News
+open Slack | general
+open Mail | Inbox
+
+fingers 0.05,0.95 0.15,0.95
+slide 0 -0.09
+list closed
+lift
+front Mail | Inbox
+
+hold command
+press space in vain
+hold option
+press space
+release
+type slakc
+front Slack | general

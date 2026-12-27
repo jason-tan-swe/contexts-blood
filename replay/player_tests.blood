@@ -10,6 +10,14 @@ fn outcome(script: str) -> str {
     }
 }
 
+/// What `expect_front` says.
+fn front(p: Player, wanted: str) -> str needs { bridge.Mac.FakeControl } {
+    try {
+        p.expect_front(wanted)?
+        "fine"
+    } catch { Wrong { line, reason } => "$line: $reason" }
+}
+
 const TWO: str = "open Notes | Ideas\nopen Mail | Inbox\n"
 
 test "a script passes when all of it comes true" {
@@ -43,4 +51,53 @@ test "a line that makes no sense is told" {
     assert outcome("# one\nsettings\n  badges = true\n  badges = 1\nopen Mail").starts_with("4: ")
     assert outcome("open Mail\nsettings\n  badges = true") == "2: nothing goes below \"settings\""
     assert outcome("open Mail\n  Inbox") == "1: nothing goes below \"open\""
+}
+
+test "a step that can't happen, or would do nothing, is told" {
+    let ideas = "${TWO}close Ideas\n"
+    assert outcome("${ideas}focus Ideas") == "4: there is no window \"Ideas\""
+    assert outcome("${ideas}close Ideas") == "4: there is no window \"Ideas\""
+    assert outcome("${TWO}open Notes | Inbox\nfocus Inbox") == "4: there are 2 windows \"Inbox\""
+    assert outcome("${TWO}open Mail") == "3: \"Mail\" is open already"
+    assert outcome("lift") == "1: no finger is down"
+    assert outcome("lift 3") == "1: nothing goes after \"lift\""
+    assert outcome("release foo") == "1: nothing goes after \"release\""
+    assert outcome("wait -5") == "1: \"-5\" makes no sense here"
+    assert outcome("wait nan").starts_with("1: ")
+    assert outcome("scroll 1.7") == "1: \"1.7\" makes no sense here"
+    assert outcome("${TWO}hold command\npress tab\npress x") == "5: the list does nothing with \"x\""
+    assert outcome("${TWO}hold command\npress tab\npress down in vain") == "5: the switcher does something with \"down\""
+    assert outcome("${TWO}press x in vain") == "fine"
+    assert outcome("${TWO}hold command\npress tab\ntype x").starts_with("5: this list has no search field")
+    assert outcome("${TWO}hold command\npress space\nrelease\ndelete 1") == "6: there is nothing to delete"
+}
+
+test "a script without a step isn't a session" {
+    assert outcome("") == "1: nothing happens in this script"
+    assert outcome("# later\n\nsettings\n  badges = true\n") == "1: nothing happens in this script"
+}
+
+test "an app or a window that is gone can open again" {
+    for gone in ["quit Notes", "close Ideas", "hold command\npress tab\npress q\nrelease"] {
+        assert outcome("$TWO$gone\nopen Notes | Ideas\nfront Notes | Ideas\nfocus Inbox\nfocus Ideas\nhold command\npress tab\nlist\n  Notes | Ideas\n  > Mail | Inbox") == "fine"
+    }
+}
+
+test "in front is what the Mac says, not what the switcher hopes for" {
+    provide { bridge.Mac.Fake() } {
+        let p = Player { engine: core.Engine.new(core.Settings.default()), line: 7 }
+        let app = bridge.Mac.FakeControl.open_app("Notes")
+        let _ = bridge.Mac.FakeControl.open_window(app, "Ideas")
+        // Nothing has told the switcher yet.
+        assert front(p, "Notes | Ideas") == "7: in front is Notes | Ideas, but the switcher takes it for nothing"
+        p.wake()
+        assert front(p, "Notes | Ideas") == "fine"
+        assert front(p, "Notes") == "7: in front is Notes | Ideas"
+    }
+}
+
+test "a space at the end of a search shows" {
+    let search = "${TWO}hold command\npress space\nrelease\ntype \"in \"\n"
+    assert outcome("${search}list for \"in \"\n  > Mail | Inbox") == "fine"
+    assert outcome("${search}list for in\n  > Mail | Inbox").starts_with("7: the list is for \"in \"")
 }

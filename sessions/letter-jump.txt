@@ -18,7 +18,9 @@ list for
 type chrome
 list closed
 front Google Chrome | Search
-wait 300
+wait 200
+type x
+wait 60
 type x
 landed x
 
@@ -46,6 +48,7 @@ press down
 press down
 press enter
 front Safari | News
+focus general
 focus Inbox
 hold command
 press space
@@ -53,8 +56,8 @@ release
 type s
 list for s
   > Safari | News
-  Slack | random
   Slack | general
+  Slack | random
 press escape
 front Mail | Inbox
 
@@ -70,3 +73,34 @@ delete 1
 type gen
 press enter
 front Slack | general
+
+# Both start with SL, so that doesn't decide, and Enter does.
+open Slides | Talk
+open Mail | Draft
+hold command
+press space
+release
+type sl
+list for sl
+  > Slides | Talk
+  Slack | general
+  Slack | random
+press enter
+front Slides | Talk
+wait 300
+
+# The app that the user is in doesn't count, so C stays with Chrome.
+open Calendar | March
+hold command
+press space
+release
+type c
+front Google Chrome | Search
+wait 300
+# When it is the only one, the jump goes to its next window.
+focus Draft
+hold command
+press space
+release
+type m
+front Mail | Inbox

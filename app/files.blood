@@ -74,6 +74,14 @@ pub fn read_settings(path: str) -> core.Settings needs { std.sys.Fs } fails { co
     core.Settings.parse(text)?
 }
 
+/// The app as it starts: with the settings file, and with what it remembers.
+pub fn Files.start(mut f: Files) -> Model needs { std.sys.Fs, std.sys.Stdio } {
+    let model = Model.new(f.look() ?? core.Settings.default())
+    f.tell()
+    f.restore(mut model.engine)
+    model
+}
+
 /// Gives the engine what earlier runs remembered. A state file that can't be read counts as none.
 pub fn Files.restore(mut f: Files, mut e: core.Engine) needs { std.sys.Fs } {
     let s = try { core.State.parse(std.sys.Fs.read_text(f.state)?) } catch {

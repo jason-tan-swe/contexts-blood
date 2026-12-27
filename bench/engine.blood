@@ -2,18 +2,20 @@
 namespace bench
 
 /// Our share of a switch may be 5 ms, says docs/requirements.md. Opening the list and letting go are the two halves of
-/// it, and both stay far below that here, so that a slowdown shows long before the user feels it.
-const SWITCH_LIMIT_NS: u64 = 200_000
+/// it. These limits are about five times what they take, so that a slowdown shows long before the user feels it.
+const OPEN_LIMIT_NS: u64 = 60_000
+const SWITCH_LIMIT_NS: u64 = 20_000
 /// A letter may take 16 ms until it is on the screen, and nearly all of that is for drawing.
-const LETTER_LIMIT_NS: u64 = 200_000
+const LETTER_LIMIT_NS: u64 = 40_000
 /// Apps change their titles all the time, also while nobody switches.
-const NEWS_LIMIT_NS: u64 = 20_000
-const IDLE_LIMIT_NS: u64 = 5_000
+const NEWS_LIMIT_NS: u64 = 5_000
+const IDLE_LIMIT_NS: u64 = 2_000
 
 /// Sessions before memory is measured and until it is measured again. A day has fewer switches than that.
 const SETTLE: u64 = 3_000
 const DAY: u64 = 30_000
-const GROWTH_LIMIT: u64 = 1_000_000
+/// About 7 bytes for each session. Usually it doesn't grow at all.
+const GROWTH_LIMIT: u64 = 200_000
 
 struct Bench {
     engine: core.Engine
@@ -56,18 +58,24 @@ fn Bench.session(mut b: Bench, round: u64) needs { bridge.Mac, Feed } {
     b.hold(0)
     b.expect(b.listed() is .None)
     b.press(49)
+    b.expect(b.engine.panel.searching)
     b.hold(0)
     b.step(.Typed { text: "pull" })
     b.step(.Press { key: core.Key { code: 36 }, mods: core.Mods {}, repeat: false })
     b.expect(b.listed() is .None)
-    // A window opens under a new number, gets another title, and closes.
+    // An app starts with a window, and both go again.
+    let app = bridge.AppId { pid: (APPS + round).to_i32() + 1 }
     let id = bridge.WindowId { number: (WINDOWS + round).to_u32() + 1 }
     let one = window(round, " in round $round")
     one.id = id
+    one.app = app
+    Feed.push(.AppUpdated { app: bridge.App { id: app, name: "App $round", bundle_id: "test.app$round" } })
     Feed.push(.WindowUpdated { window: one })
+    Feed.push(.AppFocused { app })
     Feed.push(.WindowFocused { window: id })
     b.step(.Wake)
     Feed.push(.WindowClosed { window: id })
+    Feed.push(.AppClosed { app })
     b.step(.Wake)
 }
 
@@ -78,7 +86,7 @@ fn engine() -> bool needs { std.sys.Stdio } {
         b.step(.Wake)
         let good: Vec<bool> = []
         b.hold(bridge.LEFT_COMMAND)
-        good.push(check("Command-Tab opens the list", Limit { ns: SWITCH_LIMIT_NS, allocations: 30 }, mut b, { mut b => b.press(48) }, { mut b =>
+        good.push(check("Command-Tab opens the list", Limit { ns: OPEN_LIMIT_NS, allocations: 30 }, mut b, { mut b => b.press(48) }, { mut b =>
             b.expect(b.listed() == .Some(WINDOWS))
             b.step(.Dismiss)
         }))

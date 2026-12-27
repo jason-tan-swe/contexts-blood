@@ -83,7 +83,8 @@ scope = "current-app"
 
 
 # The list along an edge of every display. It opens under the pointer, and a click switches. The right button has a
-# menu for closing, hiding, ignoring and pausing.
+# menu for closing, hiding, ignoring and pausing. Apps that are ignored or paused there stay so until that menu lists
+# or resumes them again, also after a restart and with the sidebar off.
 [sidebar]
 # While the pointer is elsewhere: "always" shows a strip of icons, "at-edge" a thin line, and "off" nothing at all.
 show = "always"

@@ -67,16 +67,73 @@ list
 release
 front Mail | Draft
 
-# A click takes an item, and so does the wheel with letting go.
+# A click takes an item.
 open Notes | Ideas
 hold command
 press tab
+list
+  Notes | Ideas
+  > Mail | Draft
+  Mail | Inbox
 click Mail | Inbox
 list closed
 release
 front Mail | Inbox
+
+# The wheel and the pointer select one.
 hold command
 press tab
+list
+  Mail | Inbox
+  > Notes | Ideas
+  Mail | Draft
 scroll 1
 release
 front Mail | Draft
+hold command
+press tab
+press tab
+list
+  Mail | Draft
+  Mail | Inbox
+  > Notes | Ideas
+point Mail | Inbox
+release
+front Mail | Inbox
+
+# A key that means nothing changes nothing, and a click elsewhere closes the list.
+hold command
+press tab
+press x in vain
+elsewhere
+list closed
+release
+front Mail | Inbox
+
+# What is minimized or hidden goes last, and comes back when it is chosen.
+hold command
+press tab
+press m
+press escape
+press tab
+list
+  Mail | Inbox
+  > Notes | Ideas
+  Mail | Draft
+press tab
+release
+front Mail | Draft
+focus Ideas
+focus Draft
+hold command
+press tab
+press h
+press escape
+press tab
+list
+  Mail | Draft
+  > Mail | Inbox
+  Notes | Ideas
+press tab
+release
+front Notes | Ideas

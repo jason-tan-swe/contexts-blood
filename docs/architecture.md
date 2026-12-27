@@ -27,6 +27,8 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 | `mac/` | The Mac layer: the event queue and the Objective-C, and `mac.Live`, which makes them a `bridge.Mac` | Yes |
 | `mac/wire/` | The flat records that cross between Blood and C | No |
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
+| `replay/` | Plays the session scripts in `sessions/` | No |
+| `bench/` | Times the search, the engine and the panel, and watches memory | No |
 | `probe/` | A program that reports which Mac calls work | Yes |
 | `stage/` | Runs the whole app without a Mac, for tests of whole sessions and for the pictures in `docs/pictures` | No |
 | `stage/windows/` | A program for the hosted Macs: opens the app's real windows, with a made-up Mac behind them, and checks that macOS puts them where the app wants them | Yes |
@@ -230,8 +232,9 @@ nothing for F13 and up, and nothing for what macOS or a menu takes. The names ar
 
 `sessions/` has scripts of what a user does and what should come of it. `replay` plays them with the engine and the
 bridge's fake Mac, and `docs/sessions.md` explains the lines. `bench` times the search and the engine with 200 windows,
-counts how often they allocate memory, and plays 30,000 sessions to see whether memory grows. Its limits are far below
-the targets in `docs/requirements.md` and several times what it takes now, because the machines that run it differ.
+counts how often they allocate memory, and plays 30,000 sessions with the engine to see whether memory grows. Its limits
+are at or below the targets in `docs/requirements.md` and a few times what it takes now, because the machines that run
+it differ.
 It also times how long the app needs to draw the panel, without what macOS and the graphics chip add.
 `tools/check.sh` runs both, so a session that goes another way, a slowdown or a leak fails the build.
 

@@ -9,9 +9,7 @@ priv const CHECK_SECONDS: i64 = 20
 fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let runner = ui.app.Runner.open<Win, Msg>()
     defer runner.close()
-    let model = Model.new(files.look() ?? core.Settings.default())
-    files.tell()
-    files.restore(mut model.engine)
+    let model = files.start()
     let look_at = Desk.now() + LOOK_EVERY
     let started = false
     let until = Desk.now() + CHECK_SECONDS.to_u64() * 1_000_000_000
