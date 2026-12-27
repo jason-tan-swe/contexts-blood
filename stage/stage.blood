@@ -120,6 +120,7 @@ pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.
         s.model.shell(mut sh)
         s.reconcile(sh)
         if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx].clone()) } }
+        if s.model.panel_changed() { s.send(.Panel, .Refocus) }
         for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx].clone()) } }
     }
     let i: u64 = 0

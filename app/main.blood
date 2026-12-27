@@ -28,6 +28,7 @@ fn run(check: bool) -> u8 needs { bridge.Mac, Desk, ui.WindowHost } {
             let window = runner.window_handle(.Keeper)
             let _ = runner.send(mut model, .Keeper, .Opened { window }) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
         }
+        if model.panel_changed() { let _ = runner.send(mut model, .Panel, .Refocus) { mut m, move msg, mut cmds => m.on(msg, mut cmds) } }
         if model.quitting { return 0 }
         if check && (model.engine.ready || Desk.now() >= until) { return if model.engine.ready { 0 } else { 1 } }
     }

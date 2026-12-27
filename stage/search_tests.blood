@@ -205,6 +205,34 @@ test "S turns the held list into a search" {
     }
 }
 
+test "a shortcut turns an open list into a search, and a search into a list" {
+    for hold_it in [true, false] {
+        provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+            let ids = desk()
+            let settings = no_jump()
+            settings.switchers[0].hold = hold_it
+            let s = Stage.open(move settings)
+            s.command_tab()
+            if !hold_it { s.let_go() }
+            s.command_space()
+            s.type_in("sh")
+            assert s.panel() == ["sh", "> Shopping | Notes"]
+            // And back.
+            s.command_tab()
+            assert s.panel() == ["Inbox | Mail", "> News | Safari", "Shopping | Notes"]
+            s.press("command+down")
+            assert s.panel()[2] == "> Shopping | Notes"
+            s.press("command+escape")
+            assert s.panel() == [] && raised() == []
+            // From the start, and the panel that opens next has its keys too.
+            s.command_tab()
+            s.press("command+down")
+            s.press("command+enter")
+            assert raised() == [ids[0]]
+        }
+    }
+}
+
 test "the pointer works below the field, and a click doesn't take the keyboard from it" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let ids = desk()
@@ -240,8 +268,34 @@ test "many results scroll below the field, and the panel fits its display" {
         assert s.shown(.Panel) is .Some(w) && w.size().h <= MAIN_DISPLAY.height - 80.0
         for _ in 0..30u64 { s.press("down") }
         assert s.panel()[27] == "> Note 32 | Notes" && s.found("Notes") == ["ote"]
-        s.type_in(" 7")
+        s.press("command+a")
+        s.type_in("ote 7")
         assert s.panel()[1] == "> Note 7 | Notes" && s.found("Note 7") == ["7"]
+    }
+}
+
+test "further down, each row has its own marks, and the scroll bar is beside the rows" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let windows: Vec<(str, str)> = []
+        // Z is at another place in each second title.
+        for i in 10..60u64 { windows.push(("Notes", if i % 2 == 0 { "z$i" } else { "$i z" })) }
+        let _ = open_windows(windows)
+        let s = Stage.open(no_jump())
+        s.command_space()
+        s.type_in("z")
+        for turns in [0u64, 35] {
+            for _ in 0..turns { s.press("down") }
+            assert s.panel().len() == 1 + 27
+            for line in s.panel()[1..] { assert s.found(std.text.replace(std.text.replace(line, "> ", ""), " | Notes", "")) == ["z"] }
+            let .Some(w) = s.shown(.Panel) else { assert false; return }
+            let bar: Option<(f32, f32)> = .None
+            for q in w.host.core.fb.quads {
+                let at = std.simd.f32x4.to_array(q.rect)
+                if at[2] == 2.0 { bar = .Some((at[1], at[1] + at[3])) }
+            }
+            assert bar is .Some(b) && b.0 >= HEAD + app.PANEL_RADIUS && b.1 <= w.size().h - app.PANEL_RADIUS && (b.0 > HEAD + app.PANEL_RADIUS) == (turns > 0)
+        }
     }
 }
 
@@ -272,7 +326,7 @@ test "Fast Search shows what is typed, and letting go switches" {
             bridge.Mac.FakeControl.emit(.KeyPressed { press: bridge.KeyPress { code: 1, text: letter.clone(), held: bridge.Modifiers { bits: bridge.FN }, repeat: false, time_ns: app.Desk.now() } })
             s.turn()
             let now = s.shown(.Panel).map({ move w => w.size() })
-                // It has room for all from the start.
+            // It has room for all from the start.
             assert now.is_some() && (size is .None || size == now)
             size = now
         }

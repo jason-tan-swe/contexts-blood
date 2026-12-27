@@ -14,7 +14,10 @@ fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, bridge.Mac.FakeCont
         "up" => ui.engine.HOST_KEY_UP, "down" => ui.engine.HOST_KEY_DOWN
         _ => name.byte(0).to_i32()
     }
-    if name.len() == 1 && mods == 0 { s.event(win, ui.engine.EV_TEXT, 0, 0, key) } else { s.event(win, ui.engine.EV_KEY, mods, key, 0) }
+    if name == " " {
+        // The space bar is a key even when it types.
+        s.event(win, ui.engine.EV_KEY, mods, ui.engine.HOST_KEY_SPACE, 0)
+    } else if name.len() == 1 && mods == 0 { s.event(win, ui.engine.EV_TEXT, 0, 0, key) } else { s.event(win, ui.engine.EV_KEY, mods, key, 0) }
 }
 
 /// Moves the pointer to this place in a window.
