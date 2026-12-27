@@ -1401,3 +1401,38 @@ fn badge_requests(on: bool) -> u64 needs { bridge.Mac.FakeControl } {
     for c in bridge.Mac.FakeControl.sent() { if c == (.SetBadges { on }) { n += 1 } }
     n
 }
+
+test "an item can be acted on without an open list, and what is gone is left alone" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        let draft = Target.Window { id: DRAFT }
+        d.engine.step(.On { target: draft, action: .Switch }, d.now)
+        assert raised() == [2] && d.current() == .Some(draft)
+        let before = bridge.Mac.FakeControl.sent().len()
+        for action in [ItemAction.Close, .Minimize] { d.engine.step(.On { target: .App { id: d.mail }, action }, d.now) }
+        for action in [ItemAction.Switch, .Close, .Minimize, .Hide, .Quit, .Ignore, .Pause] {
+            d.engine.step(.On { target: .Window { id: bridge.WindowId { number: 99 } }, action }, d.now)
+        }
+        assert bridge.Mac.FakeControl.sent().len() == before
+        assert d.engine.world.ignored == [] && !d.engine.paused
+    }
+}
+
+test "an app that is ignored by hand leaves the open list, and one that is paused by hand closes it" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        assert d.selected() == window(LIST)
+        d.engine.step(.On { target: .Window { id: IDEAS }, action: .Ignore }, d.now)
+        assert shown(d.engine.panel.list) == [4, 2]
+        // The rule means this app and no other, also with a name that has a pattern in it.
+        let odd = bridge.Mac.FakeControl.open_app("No*")
+        let _ = bridge.Mac.FakeControl.open_window(odd, "One")
+        d.engine.step(.On { target: .Window { id: IDEAS }, action: .ListIgnored }, d.now)
+        assert shown(d.engine.panel.list).contains(1) && d.engine.world.ignored == []
+        assert !d.engine.paused_in(d.mail)
+        d.engine.step(.On { target: .Window { id: INBOX }, action: .Pause }, d.now)
+        assert d.engine.paused_in(d.mail) && !d.engine.paused_in(d.notes)
+    }
+}

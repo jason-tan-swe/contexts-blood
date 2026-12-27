@@ -36,6 +36,8 @@ pub enum Input {
     Dismiss
     /// The pointer is on this display now.
     PointerOn { display: bridge.DisplayId }
+    /// Something was done with an item in the sidebar.
+    On { target: Target, action: ItemAction }
 }
 
 /// The open list.
@@ -85,6 +87,8 @@ pub struct Engine {
     pub panel: Panel = Panel {}
     /// The app in front is one of `Settings.paused_in`.
     pub paused: bool = false
+    /// Where the user paused the shortcuts in the sidebar, besides `Settings.paused_in`.
+    paused_apps: Vec<Rule> = []
     /// The first scan is complete, so `world` is what is open.
     pub ready: bool = false
     /// What the Mac layer was last asked to do about badges.
@@ -203,6 +207,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
         .Scroll { by } => e.scroll(by)
         .Dismiss => e.close()
         .PointerOn { .. } => {}
+        .On { target, action } => e.on_item(target, action)
     }
     e.on_time(now)
     // What the commands of this step led to.
@@ -499,7 +504,11 @@ priv fn Engine.close(mut e: Engine) needs { bridge.Mac } {
 /// Switches to the selected item.
 priv fn Engine.choose(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open { return }
-    let target = e.panel.list.items[e.panel.selected].target
+    e.switch_to(e.panel.list.items[e.panel.selected].target)
+}
+
+/// Brings an item to the front. An open list closes.
+fn Engine.switch_to(mut e: Engine, target: Target) needs { bridge.Mac } {
     e.close()
     let ticket = bridge.Mac.send(match target {
         .Window { id } => .RaiseWindow { window: id }
@@ -538,40 +547,19 @@ priv fn Engine.key_means(mut e: Engine, key: Key, mods: Mods, repeat: bool) -> b
         e.advance(true)
         return true
     }
-    let action: Option<ItemAction> = if bound(k.choose, key, mods) { .Some(.Choose) }
-        else if bound(k.cancel, key, mods) { .Some(.Cancel) }
-        else if bound(k.close, key, mods) { .Some(.Close) }
-        else if bound(k.quit, key, mods) { .Some(.Quit) }
-        else if bound(k.minimize, key, mods) { .Some(.Minimize) }
-        else if bound(k.hide, key, mods) { .Some(.Hide) }
-        else { .None }
-    // Holding such a key down would go on with the next item, which nobody asked for.
-    if action is .Some(a) && !repeat { e.on_item(a) }
-    action.is_some()
-}
-
-@derive(Copy)
-priv enum ItemAction { Choose, Cancel, Close, Quit, Minimize, Hide }
-
-/// Does something with the selected item.
-priv fn Engine.on_item(mut e: Engine, action: ItemAction) needs { bridge.Mac } {
-    let item = e.panel.list.items[e.panel.selected]
-    let window: Option<view WindowEntry> = match item.target { .Window { id } => e.world.window(id), .App { .. } => .None }
-    let command: bridge.Command = match action {
-        .Choose => {
-            e.choose()
-            return
-        }
-        .Cancel => {
-            e.close()
-            return
-        }
-        .Close => match window { .Some(w) => .CloseWindow { window: w.window.id }, .None => return }
-        .Minimize => match window { .Some(w) => .MinimizeWindow { window: w.window.id, on: !w.window.minimized }, .None => return }
-        .Quit => .QuitApp { app: item.app }
-        .Hide => match e.world.app(item.app) { .Some(a) => .HideApp { app: item.app, on: !a.app.hidden }, .None => return }
+    if bound(k.cancel, key, mods) {
+        if !repeat { e.close() }
+        return true
     }
-    let _ = bridge.Mac.send(command)
+    let action: ItemAction = if bound(k.choose, key, mods) { .Switch }
+        else if bound(k.close, key, mods) { .Close }
+        else if bound(k.quit, key, mods) { .Quit }
+        else if bound(k.minimize, key, mods) { .Minimize }
+        else if bound(k.hide, key, mods) { .Hide }
+        else { return false }
+    // Holding such a key down would go on with the next item, which nobody asked for.
+    if !repeat { e.on_item(e.panel.list.items[e.panel.selected].target, action) }
+    true
 }
 
 priv fn bound(shortcuts: Vec<Shortcut>, key: Key, mods: Mods) -> bool {
@@ -597,7 +585,7 @@ priv fn Engine.on_time(mut e: Engine, now: u64) needs { bridge.Mac } {
 
 /// Keeps the open list up to date. What is listed stays where it is, so that nothing moves away from under
 /// the user, and what is new goes to the end.
-priv fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
+fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open || e.panel.revision == e.world.revision { return }
     let selected = e.panel.list.items[e.panel.selected].target
     let options = e.settings.switchers[e.panel.switcher].list
@@ -620,7 +608,7 @@ pub fn Engine.display(e: Engine) -> Option<bridge.DisplayId> {
     .None
 }
 
-priv fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
+fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
     e.seen = e.world.revision
     let paused = e.is_paused()
     if paused == e.paused { return }
@@ -632,7 +620,7 @@ priv fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
 
 priv fn Engine.is_paused(e: Engine) -> bool {
     match e.world.front {
-        .Some(id) => match e.world.app(id) { .Some(a) => ignores_app(e.settings.paused_in, a), .None => false }
+        .Some(id) => match e.world.app(id) { .Some(a) => ignores_app(e.settings.paused_in, a) || ignores_app(e.paused_apps, a), .None => false }
         .None => false
     }
 }

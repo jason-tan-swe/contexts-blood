@@ -51,7 +51,12 @@ pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Option<Rule> 
     .Some(Rule { app: app.map { move a => fold(a) }, title: title.map { move t => fold(t) } })
 }
 
-priv fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
+/// A rule for this app alone.
+fn only(app: AppEntry) -> Rule {
+    Rule { app: .Some(if app.folded_id.is_empty() { app.folded.clone() } else { app.folded_id.clone() }), title: .None }
+}
+
+pub fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
     match r.app {
         .Some(p) => matches_pattern(p, app.folded) || !app.folded_id.is_empty() && matches_pattern(p, app.folded_id)
         .None => true
@@ -71,7 +76,7 @@ priv fn ignores_window(rules: Vec<Rule>, app: AppEntry, window: WindowEntry) -> 
 }
 
 /// Whether a rule leaves out all of the app, and not only some of its windows.
-priv fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
+fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
     for r in rules { if r.title is .None && r.covers_app(app) { return true } }
     false
 }
@@ -180,7 +185,7 @@ pub fn World.list_for(w: World, options: ListOptions, display: Option<bridge.Dis
         if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
         if !on_space(w, e.window, options.spaces) { continue }
         if options.this_display && e.window.display is .Some(d) && display is .Some(here) && d != here { continue }
-        if ignores_window(options.ignore, a, e) { continue }
+        if ignores_window(options.ignore, a, e) || ignores_app(w.ignored, a) { continue }
         let place = Placement.InOrder
         if e.window.minimized { place = place.or_later(options.minimized) }
         if a.app.hidden { place = place.or_later(options.hidden) }
@@ -217,7 +222,7 @@ priv fn World.add_windowless(w: World, options: ListOptions, app: Option<bridge.
     for a in w.apps {
         if a.app.background { continue }
         if options.scope == .CurrentApp && app != .Some(a.app.id) { continue }
-        if has_windows(w, a.app.id) || ignores_app(options.ignore, a) { continue }
+        if has_windows(w, a.app.id) || ignores_app(options.ignore, a) || ignores_app(w.ignored, a) { continue }
         let place = options.windowless
         if a.app.hidden { place = place.or_later(options.hidden) }
         if place == .LeftOut { continue }

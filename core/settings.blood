@@ -35,6 +35,30 @@ pub struct Look {
     pub width: f32 = 520.0
 }
 
+@derive(Copy, Eq, Show)
+pub enum Edge { Left, Right }
+
+@derive(Copy, Eq, Show)
+pub enum SidebarShow {
+    /// As a strip of icons.
+    Always
+    /// As a thin line.
+    AtEdge
+    Off
+}
+
+/// The list along an edge of every display. What it shows while the pointer is elsewhere is `show`. Under the
+/// pointer, it opens to its full width.
+pub struct Sidebar {
+    pub show: SidebarShow = .Always
+    pub edge: Edge = .Left
+    /// Leave it out on a display that shows an app in full screen.
+    pub hide_in_full_screen: bool = true
+    /// In points, when open.
+    pub width: f32 = 260.0
+    pub list: ListOptions = ListOptions { sort: .Name, group: .Space }
+}
+
 /// What keys do in an open list. The modifiers that the list was opened with may still be held, so `w` is also
 /// Command-W in the Command-Tab list. Here, a shortcut can't tell left from right and has no Fn.
 pub struct ListKeys {
@@ -62,6 +86,7 @@ pub struct Settings {
     pub show_on: PanelDisplay = .Active
     pub gesture: GestureOptions = GestureOptions {}
     pub look: Look = Look {}
+    pub sidebar: Sidebar = Sidebar {}
     /// Show the unread counts of the Dock.
     pub badges: bool = true
 }
