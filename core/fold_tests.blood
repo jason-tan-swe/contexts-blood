@@ -1,0 +1,42 @@
+namespace core
+
+test "text is compared without case and accents" {
+    for pair in [
+        ("Safari", "safari"),
+        ("Phở Đặc Biệt", "pho dac biet"),
+        ("Ứng dụng", "ung dung"),
+        ("Café Zoë Ñandú Øl Łódź", "cafe zoe nandu ol lodz"),
+        ("Æsop Œuvre", "aesop oeuvre"),
+        ("ΑΒΓ Привет", "αβγ привет"),
+        ("日本語 — 1×2", "日本語 — 1×2"),
+        ("", ""),
+    ] {
+        assert fold(pair.0) == pair.1
+    }
+}
+
+test "accents that are written as characters of their own are dropped too" {
+    // How macOS spells file names: the letter first, then its accents.
+    assert fold("Pho\u{31B}\u{309}") == "pho"
+    assert fold("e\u{301}te\u{301}") == "ete"
+}
+
+test "a star in a pattern stands for any text" {
+    for c in [
+        ("inbox", "inbox", true),
+        ("inbox", "inbox (3)", false),
+        ("inbox*", "inbox (3)", true),
+        ("inbox*", "inbox", true),
+        ("*(3)", "inbox (3)", true),
+        ("*box*", "inbox (3)", true),
+        ("*box*3*", "inbox (2)", false),
+        ("a*b*c", "a-b-b-c", true),
+        ("a*bc", "a-bb-c", false),
+        ("**", "", true),
+        ("*", "anything", true),
+        ("", "", true),
+        ("", "x", false),
+    ] {
+        assert matches_pattern(c.0, c.1) == c.2
+    }
+}

@@ -1,0 +1,12 @@
+/// `core`: everything the switcher decides. It only knows macOS through `bridge`, so all of it runs and is
+/// tested anywhere.
+Package {
+    name: "core"
+    caps: []
+    deps: [
+        Dep { name: "bridge" }
+    ]
+    test_deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+}

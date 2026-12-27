@@ -1,0 +1,340 @@
+namespace core
+
+fn app_id(pid: i32) -> bridge.AppId { bridge.AppId { pid } }
+fn window_id(number: u32) -> bridge.WindowId { bridge.WindowId { number } }
+
+fn an_app(pid: i32, name: str) -> bridge.App { bridge.App { id: app_id(pid), name: name.clone(), bundle_id: "test.$name" } }
+
+fn a_window(number: u32, pid: i32, title: str) -> bridge.Window {
+    bridge.Window { id: window_id(number), app: app_id(pid), title: title.clone() }
+}
+
+/// The numbers of the open windows, most recently used first.
+fn order(w: World) -> Vec<u32> { [e.window.id.number for e in w.windows] }
+
+/// Takes in everything that waits.
+fn follow(mut w: World) needs { bridge.Mac } {
+    while bridge.Mac.next() is .Some(event) { w.apply(event) }
+}
+
+fn play(mut w: World, events: Vec<bridge.Event>) { for e in events { w.apply(e) } }
+
+/// Two apps with two windows each, scanned front to back as 11, 21, 12, 22.
+fn scanned() -> World {
+    let w = World {}
+    play(mut w, [
+        .ScanStarted,
+        .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") },
+        .WindowUpdated { window: a_window(11, 1, "Inbox") }, .WindowUpdated { window: a_window(21, 2, "List") },
+        .WindowUpdated { window: a_window(12, 1, "Draft") }, .WindowUpdated { window: a_window(22, 2, "Ideas") },
+        .AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(11) },
+        .ScanEnded,
+    ])
+    w
+}
+
+test "the start takes the front-to-back order as the order of use" {
+    let w = scanned()
+    assert order(w) == [11, 21, 12, 22]
+    assert w.current() == .Some(Target.Window { id: window_id(11) })
+    assert w.front == .Some(app_id(1))
+}
+
+test "a user's session keeps the windows in the order they were last used" {
+    provide { bridge.Mac.Fake() } {
+        let w = World {}
+        let mail = bridge.Mac.FakeControl.open_app("Mail")
+        let inbox = bridge.Mac.FakeControl.open_window(mail, "Inbox")
+        let draft = bridge.Mac.FakeControl.open_window(mail, "Draft")
+        let notes = bridge.Mac.FakeControl.open_app("Notes")
+        let list = bridge.Mac.FakeControl.open_window(notes, "List")
+        follow(mut w)
+        assert order(w) == [list.number, draft.number, inbox.number]
+
+        bridge.Mac.FakeControl.focus_window(inbox)
+        follow(mut w)
+        assert order(w) == [inbox.number, list.number, draft.number]
+        assert w.current() == .Some(Target.Window { id: inbox })
+
+        bridge.Mac.FakeControl.close_window(list)
+        bridge.Mac.FakeControl.focus_window(draft)
+        follow(mut w)
+        assert order(w) == [draft.number, inbox.number]
+
+        bridge.Mac.FakeControl.quit_app(mail)
+        follow(mut w)
+        assert w.windows.is_empty()
+        assert [a.app.name.clone() for a in w.apps] == ["Notes"]
+        assert w.current() is .None
+    }
+}
+
+test "a window that opens in the background goes behind every other" {
+    let w = scanned()
+    w.apply(.WindowUpdated { window: a_window(23, 2, "New") })
+    assert order(w) == [11, 21, 12, 22, 23]
+    w.apply(.WindowFocused { window: window_id(23) })
+    assert order(w) == [23, 11, 21, 12, 22]
+}
+
+test "closing an app forgets its windows, and what still arrives about them is ignored" {
+    let w = scanned()
+    w.apply(.AppClosed { app: app_id(1) })
+    assert order(w) == [21, 22]
+    assert w.front is .None && w.focused is .None
+    let before = w.revision
+    play(mut w, [
+        .WindowUpdated { window: a_window(11, 1, "Inbox (1)") }, .WindowFocused { window: window_id(11) },
+        .WindowClosed { window: window_id(12) }, .AppFocused { app: app_id(1) }, .AppClosed { app: app_id(1) },
+        .AppBadge { app: app_id(1), text: "4" }, .AppStalled { app: app_id(1), stalled: true },
+    ])
+    assert order(w) == [21, 22] && w.apps.len() == 1
+    assert w.revision == before
+}
+
+test "repeated events change nothing" {
+    let w = scanned()
+    let space = bridge.Space { id: bridge.SpaceId { number: 5 }, display: bridge.DisplayId { number: 1 }, index: 0, visible: true, fullscreen: false }
+    let display = bridge.Display { id: bridge.DisplayId { number: 1 }, x: 0.0, y: 0.0, width: 100.0, height: 50.0, main: true }
+    let all: Vec<bridge.Event> = [
+        .AppUpdated { app: bridge.App { path: "/Mail.app", ..an_app(1, "Mail") } }, .AppBadge { app: app_id(2), text: "4" },
+        .AppStalled { app: app_id(2), stalled: true }, .SpaceUpdated { space }, .DisplayUpdated { display },
+        .WindowUpdated { window: a_window(12, 1, "Draft 2") }, .WindowFocused { window: window_id(12) }, .AppFocused { app: app_id(1) },
+    ]
+    play(mut w, all)
+    let before = w.revision
+    let was = order(w)
+    play(mut w, all)
+    assert w.revision == before && order(w) == was
+    // Each of them did change something the first time.
+    let fresh = scanned()
+    for e in all[..7] {
+        let r = fresh.revision
+        fresh.apply(e)
+        assert fresh.revision > r
+    }
+}
+
+test "badges, stalled apps, Spaces and displays are kept until they end" {
+    let w = scanned()
+    let space = bridge.Space { id: bridge.SpaceId { number: 5 }, display: bridge.DisplayId { number: 1 }, index: 0, visible: true, fullscreen: false }
+    let display = bridge.Display { id: bridge.DisplayId { number: 1 }, x: 0.0, y: 0.0, width: 100.0, height: 50.0, main: true }
+    play(mut w, [.AppBadge { app: app_id(2), text: "4" }, .AppStalled { app: app_id(2), stalled: true }, .SpaceUpdated { space }, .DisplayUpdated { display }])
+    let .Some(notes) = w.app(app_id(2)) else { assert false; return }
+    assert notes.badge == "4" && notes.stalled
+    assert w.space(space.id) == .Some(space)
+
+    let hidden = bridge.Space { visible: false, ..space }
+    let wide = bridge.Display { width: 200.0, ..display }
+    play(mut w, [.SpaceUpdated { space: hidden }, .DisplayUpdated { display: wide }])
+    assert w.spaces == [hidden] && w.displays == [wide]
+
+    play(mut w, [.AppBadge { app: app_id(2), text: "" }, .AppStalled { app: app_id(2), stalled: false }, .SpaceClosed { space: space.id }, .DisplayClosed { display: display.id }])
+    let .Some(after) = w.app(app_id(2)) else { assert false; return }
+    assert after.badge == "" && !after.stalled
+    assert w.spaces.is_empty() && w.displays.is_empty()
+}
+
+test "until macOS says which window has the keyboard, it is the one of that app that was used last" {
+    let w = scanned()
+    w.apply(.AppFocused { app: app_id(2) })
+    assert w.current() == .Some(Target.Window { id: window_id(21) })
+    // It was another one. The first guess doesn't count as used.
+    w.apply(.WindowFocused { window: window_id(22) })
+    assert order(w) == [22, 11, 21, 12]
+}
+
+test "a guess is never a minimized window, and an app without a window stands for itself" {
+    let w = scanned()
+    play(mut w, [.WindowUpdated { window: bridge.Window { minimized: true, ..a_window(21, 2, "List") } }, .AppFocused { app: app_id(2) }])
+    assert w.current() == .Some(Target.Window { id: window_id(22) })
+    play(mut w, [.WindowClosed { window: window_id(22) }])
+    assert w.current() == .Some(Target.App { id: app_id(2) })
+    assert w.current_app() == .Some(app_id(2))
+}
+
+test "a window that is minimized, and an app that hides, are no longer current" {
+    let w = scanned()
+    w.apply(.WindowUpdated { window: bridge.Window { minimized: true, ..a_window(11, 1, "Inbox") } })
+    assert w.focused is .None
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    w.apply(.AppUpdated { app: bridge.App { hidden: true, ..an_app(1, "Mail") } })
+    assert w.front is .None && w.current() is .None
+}
+
+test "a raised window counts as current at once, and as used when macOS confirms it" {
+    let w = scanned()
+    w.raise(.Window { id: window_id(12) })
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    assert w.current_app() == .Some(app_id(1))
+    assert order(w) == [11, 21, 12, 22]
+    play(mut w, [.AppFocused { app: app_id(1) }])
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    w.raised(true)
+    assert order(w) == [12, 11, 21, 22] && w.focused == .Some(window_id(12))
+}
+
+test "a raise that failed leaves what was in front" {
+    let w = scanned()
+    w.raise(.Window { id: window_id(21) })
+    w.raised(false)
+    assert w.current() == .Some(Target.Window { id: window_id(11) })
+    assert order(w) == [11, 21, 12, 22]
+}
+
+test "what macOS reports wins over a raise that is still under way" {
+    let w = scanned()
+    w.raise(.Window { id: window_id(21) })
+    play(mut w, [.AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(12) }])
+    w.raised(true)
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    // The same when the window or the app closes meanwhile.
+    w.raise(.Window { id: window_id(21) })
+    w.apply(.WindowClosed { window: window_id(21) })
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    w.raise(.App { id: app_id(2) })
+    assert w.current() == .Some(Target.App { id: app_id(2) })
+    w.apply(.AppClosed { app: app_id(2) })
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+    w.raise(.Window { id: window_id(21) })
+    assert w.current() == .Some(Target.Window { id: window_id(12) })
+}
+
+test "a rescan forgets what it doesn't name and keeps the order of use" {
+    let w = scanned()
+    play(mut w, [.AppBadge { app: app_id(1), text: "4" }, .AppStalled { app: app_id(1), stalled: true }, .WindowFocused { window: window_id(22) }, .Lost])
+    assert w.outdated
+    // Window 12 is gone, and 13 opened behind 21.
+    play(mut w, [
+        .ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") },
+        .WindowUpdated { window: a_window(21, 2, "List") }, .WindowUpdated { window: a_window(13, 1, "Third") },
+        .WindowUpdated { window: a_window(11, 1, "Inbox") }, .WindowUpdated { window: a_window(22, 2, "Ideas") },
+        .AppFocused { app: app_id(2) }, .WindowFocused { window: window_id(21) }, .ScanEnded,
+    ])
+    assert !w.outdated
+    assert order(w) == [21, 22, 11, 13]
+    let .Some(mail) = w.app(app_id(1)) else { assert false; return }
+    assert mail.badge == "" && !mail.stalled
+}
+
+test "a scan without a front app means that nothing is in front" {
+    let w = scanned()
+    play(mut w, [.ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .WindowUpdated { window: a_window(11, 1, "Inbox") }, .ScanEnded])
+    assert w.current() is .None
+    assert order(w) == [11] && w.apps.len() == 1
+    play(mut w, [.ScanStarted, .ScanEnded])
+    assert w.apps.is_empty() && w.windows.is_empty()
+}
+
+test "a scan with a gap in it forgets nothing" {
+    let w = scanned()
+    play(mut w, [.ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .Lost, .ScanEnded])
+    assert order(w) == [11, 21, 12, 22]
+    assert w.outdated
+    // The end of a scan whose start was lost says nothing either.
+    let late = scanned()
+    late.apply(.ScanEnded)
+    assert order(late) == [11, 21, 12, 22] && late.focused is .Some(_)
+}
+
+/// Random events on three apps and six windows, checked against the plain meaning of "order of use".
+fn agrees_with_the_model(mut t: std.Tape) -> bool {
+    let w = World {}
+    // What should be there: the open apps, and the open windows with the time they were last focused.
+    let apps: Vec<i32> = []
+    let open: Vec<(u32, i32, u64)> = []
+    let front: Option<i32> = .None
+    let focused: Option<u32> = .None
+    for now in 1..=(t.pick(60) + 1) {
+        let pid = t.pick(3).to_i32() + 1
+        let number = pid.to_u32() * 10 + t.pick(2).to_u32()
+        let is_open = open.find_index { o => o.0 == number }.is_some()
+        let e: bridge.Event = match t.pick(7) {
+            0 => .AppUpdated { app: an_app(pid, "App") }
+            1 => .AppClosed { app: app_id(pid) }
+            2 => .AppFocused { app: app_id(pid) }
+            3 => .WindowUpdated { window: a_window(number, pid, "Window ${t.pick(3)}") }
+            4 => .WindowClosed { window: window_id(number) }
+            _ => .WindowFocused { window: window_id(number) }
+        }
+        w.apply(e)
+        match e {
+            .AppUpdated { .. } => if !apps.contains(pid) { apps.push(pid) }
+            .AppClosed { .. } => {
+                apps.retain { p => p != pid }
+                open.retain { o => o.1 != pid }
+                if front == .Some(pid) {
+                    front = .None
+                    focused = .None
+                }
+            }
+            .AppFocused { .. } => if apps.contains(pid) && front != .Some(pid) {
+                front = .Some(pid)
+                focused = .None
+            }
+            .WindowUpdated { .. } => if apps.contains(pid) && !is_open { open.push((number, pid, 0)) }
+            .WindowClosed { .. } => {
+                open.retain { o => o.0 != number }
+                if focused == .Some(number) { focused = .None }
+            }
+            .WindowFocused { .. } => if is_open {
+                for o in mut open { if o.0 == number && focused != .Some(number) { o.2 = now } }
+                front = .Some(pid)
+                focused = .Some(number)
+            }
+            _ => {}
+        }
+        let expected = open.clone()
+        expected.sort_by { a, b => b.2.cmp(a.2) }
+        if order(w) != [o.0 for o in expected] { return false }
+        if w.front != front.map({ move p => app_id(p) }) { return false }
+        if w.focused != focused.map({ move n => window_id(n) }) { return false }
+        if w.current() is .Some(c) && !w.has(c) { return false }
+        if [a.app.id.pid for a in w.apps] != apps { return false }
+    }
+    true
+}
+
+test "random events keep the order of use" {
+    verify.property(name: "order_of_use", seed: 1, trials: 1500) { mut t => agrees_with_the_model(mut t) }
+}
+
+/// A random session on the fake Mac in which waiting events get lost now and then.
+fn catches_up(mut t: std.Tape) -> bool {
+    provide { bridge.Mac.Fake() } {
+        let w = World {}
+        let apps: Vec<bridge.AppId> = []
+        let windows: Vec<bridge.WindowId> = []
+        for _ in 0..t.pick(40) {
+            match t.pick(8) {
+                0 => apps.push(bridge.Mac.FakeControl.open_app("App"))
+                1 | 2 => if !apps.is_empty() { windows.push(bridge.Mac.FakeControl.open_window(apps[t.pick(apps.len())], "Window")) }
+                3 => if !windows.is_empty() { bridge.Mac.FakeControl.close_window(windows[t.pick(windows.len())]) }
+                4 => if !windows.is_empty() { bridge.Mac.FakeControl.focus_window(windows[t.pick(windows.len())]) }
+                5 => if !apps.is_empty() && apps.try_remove(t.pick(apps.len())) is .Some(app) { bridge.Mac.FakeControl.quit_app(app) }
+                6 => bridge.Mac.FakeControl.lose_waiting()
+                _ => follow(mut w)
+            }
+        }
+        follow(mut w)
+        if w.outdated { let _ = bridge.Mac.send(.Rescan) }
+        follow(mut w)
+        // The truth is what a new core learns from a scan.
+        let truth = World {}
+        let _ = bridge.Mac.send(.Rescan)
+        while bridge.Mac.next() is .Some(event) { truth.apply(event) }
+        let mine = order(w)
+        let theirs = order(truth)
+        let mine_apps = [a.app.id.pid for a in w.apps]
+        let their_apps = [a.app.id.pid for a in truth.apps]
+        mine.sort()
+        theirs.sort()
+        mine_apps.sort()
+        their_apps.sort()
+        !w.outdated && mine == theirs && mine_apps == their_apps && w.front == truth.front && w.focused == truth.focused
+    }
+}
+
+test "after losing events, a rescan always catches up" {
+    verify.property(name: "catches_up", seed: 2, trials: 600) { mut t => catches_up(mut t) }
+}

@@ -1,0 +1,217 @@
+namespace core
+
+priv fn a_space(number: u64, display: u32, index: u32, visible: bool, fullscreen: bool) -> bridge.Space {
+    bridge.Space { id: bridge.SpaceId { number }, display: bridge.DisplayId { number: display }, index, visible, fullscreen }
+}
+
+fn a_display(number: u32) -> bridge.Display {
+    bridge.Display { id: bridge.DisplayId { number }, x: 0.0, y: 0.0, width: 100.0, height: 50.0, main: number == 1 }
+}
+
+/// A window on Space `space` of display `display`.
+fn placed(number: u32, pid: i32, title: str, space: u64, display: u32) -> bridge.Window {
+    bridge.Window { space: .Some(bridge.SpaceId { number: space }), display: .Some(bridge.DisplayId { number: display }), ..a_window(number, pid, title) }
+}
+
+/// What a list holds: the numbers of windows, and minus the process IDs of apps without one.
+fn shown(l: List) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for i in l.items {
+        match i.target {
+            .Window { id } => out.push(id.number.to_i64())
+            .App { id } => out.push(0 - id.pid.to_i64())
+        }
+    }
+    out
+}
+
+/// Two displays. Display 1 shows Space 51 and has a hidden Space 52 and a full-screen Space 53. Display 2
+/// shows Space 61. Used last: 11 Mail, 21 Notes, 12 Mail, 31 Safari, 41 Éditeur. Finder has no window.
+fn desk() -> World {
+    let w = World {}
+    play(mut w, [
+        .ScanStarted,
+        .DisplayUpdated { display: a_display(1) }, .DisplayUpdated { display: a_display(2) },
+        .SpaceUpdated { space: a_space(61, 2, 0, true, false) }, .SpaceUpdated { space: a_space(52, 1, 1, false, false) },
+        .SpaceUpdated { space: a_space(51, 1, 0, true, false) }, .SpaceUpdated { space: a_space(53, 1, 2, false, true) },
+        .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") }, .AppUpdated { app: an_app(3, "Safari") },
+        .AppUpdated { app: an_app(4, "Éditeur") }, .AppUpdated { app: an_app(5, "Finder") },
+        .WindowUpdated { window: placed(11, 1, "Inbox", 51, 1) }, .WindowUpdated { window: placed(21, 2, "List", 61, 2) },
+        .WindowUpdated { window: placed(12, 1, "Draft", 52, 1) }, .WindowUpdated { window: placed(31, 3, "Video", 53, 1) },
+        .WindowUpdated { window: placed(41, 4, "Texte", 52, 1) },
+        .AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(11) },
+        .ScanEnded,
+    ])
+    w
+}
+
+fn listed(w: World, options: ListOptions) -> Vec<i64> { shown(w.list(options, .None)) }
+
+test "every window is listed, most recently used first, then the apps without one" {
+    assert listed(desk(), ListOptions {}) == [11, 21, 12, 31, 41, -5]
+}
+
+test "the Space filter: all, the visible ones and full screen, or only the visible ones" {
+    let w = desk()
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [11, 21, 12, 31, 41]
+    assert listed(w, ListOptions { windowless: .LeftOut, spaces: .VisibleAndFullScreen }) == [11, 21, 31]
+    assert listed(w, ListOptions { windowless: .LeftOut, spaces: .Visible }) == [11, 21]
+}
+
+test "a window on every Space, or on one that macOS hasn't named, passes every Space filter" {
+    let w = desk()
+    play(mut w, [
+        .WindowUpdated { window: bridge.Window { on_every_space: true, ..a_window(12, 1, "Draft") } },
+        .WindowUpdated { window: a_window(31, 3, "Video") },
+        .WindowUpdated { window: placed(41, 4, "Texte", 99, 1) },
+    ])
+    assert listed(w, ListOptions { windowless: .LeftOut, spaces: .Visible }) == [11, 21, 12, 31, 41]
+}
+
+test "a list can be limited to the display it is shown on" {
+    let w = desk()
+    let here = ListOptions { windowless: .LeftOut, this_display: true }
+    assert shown(w.list(here, .Some(bridge.DisplayId { number: 2 }))) == [21]
+    assert shown(w.list(here, .Some(bridge.DisplayId { number: 1 }))) == [11, 12, 31, 41]
+    assert shown(w.list(here, .None)) == [11, 21, 12, 31, 41]
+    assert shown(w.list(ListOptions { windowless: .LeftOut }, .Some(bridge.DisplayId { number: 2 }))) == [11, 21, 12, 31, 41]
+    // macOS hasn't said where this one is.
+    w.apply(.WindowUpdated { window: a_window(31, 3, "Video") })
+    assert shown(w.list(here, .Some(bridge.DisplayId { number: 2 }))) == [21, 31]
+}
+
+test "minimized windows stay in order, go last or are left out" {
+    let w = desk()
+    w.apply(.WindowUpdated { window: bridge.Window { minimized: true, ..placed(21, 2, "List", 61, 2) } })
+    assert listed(w, ListOptions { windowless: .LeftOut, minimized: .InOrder }) == [11, 21, 12, 31, 41]
+    assert listed(w, ListOptions { windowless: .LeftOut, minimized: .Last }) == [11, 12, 31, 41, 21]
+    assert listed(w, ListOptions { windowless: .LeftOut, minimized: .LeftOut }) == [11, 12, 31, 41]
+    let l = w.list(ListOptions { windowless: .LeftOut, minimized: .Last }, .None)
+    assert [i.last for i in l.items] == [false, false, false, false, true]
+}
+
+test "windows of hidden apps stay in order, go last or are left out" {
+    let w = desk()
+    w.apply(.AppUpdated { app: bridge.App { hidden: true, ..an_app(2, "Notes") } })
+    assert listed(w, ListOptions { windowless: .LeftOut, hidden: .InOrder }) == [11, 21, 12, 31, 41]
+    assert listed(w, ListOptions { windowless: .LeftOut, hidden: .Last }) == [11, 12, 31, 41, 21]
+    assert listed(w, ListOptions { windowless: .LeftOut, hidden: .LeftOut }) == [11, 12, 31, 41]
+}
+
+test "of two reasons to move an item back, the stricter one counts" {
+    let w = desk()
+    play(mut w, [
+        .AppUpdated { app: bridge.App { hidden: true, ..an_app(2, "Notes") } },
+        .WindowUpdated { window: bridge.Window { minimized: true, ..placed(21, 2, "List", 61, 2) } },
+        .AppUpdated { app: bridge.App { hidden: true, ..an_app(5, "Finder") } },
+    ])
+    assert listed(w, ListOptions { minimized: .LeftOut, hidden: .InOrder }) == [11, 12, 31, 41, -5]
+    assert listed(w, ListOptions { minimized: .InOrder, hidden: .Last }) == [11, 12, 31, 41, 21, -5]
+    assert listed(w, ListOptions { minimized: .InOrder, hidden: .LeftOut }) == [11, 12, 31, 41]
+}
+
+test "apps without a window are placed by when they were used, go last or are left out" {
+    let w = desk()
+    // Finder was in front after Mail's inbox, and then Notes.
+    play(mut w, [.AppFocused { app: app_id(5) }, .WindowFocused { window: window_id(21) }])
+    assert listed(w, ListOptions { windowless: .InOrder }) == [21, -5, 11, 12, 31, 41]
+    assert listed(w, ListOptions { windowless: .Last }) == [21, 11, 12, 31, 41, -5]
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [21, 11, 12, 31, 41]
+}
+
+test "an app that runs in the background is never listed without a window" {
+    let w = desk()
+    w.apply(.AppUpdated { app: bridge.App { background: true, ..an_app(5, "Finder") } })
+    assert listed(w, ListOptions {}) == [11, 21, 12, 31, 41]
+    w.apply(.WindowUpdated { window: a_window(51, 5, "Settings") })
+    assert listed(w, ListOptions {}) == [11, 21, 12, 31, 41, 51]
+}
+
+test "what the user is in leads the list, also before macOS has named the window" {
+    let w = desk()
+    w.apply(.AppFocused { app: app_id(3) })
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [31, 11, 21, 12, 41]
+    w.apply(.AppFocused { app: app_id(5) })
+    assert listed(w, ListOptions { windowless: .InOrder }) == [-5, 11, 21, 12, 31, 41]
+    w.raise(.Window { id: window_id(41) })
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [41, 11, 21, 12, 31]
+}
+
+test "the same-app list holds only the windows of the app that the user is in" {
+    let w = desk()
+    let same = ListOptions { scope: .CurrentApp }
+    assert listed(w, same) == [11, 12]
+    w.apply(.AppFocused { app: app_id(5) })
+    assert listed(w, same) == [-5]
+}
+
+test "windows that are tabs of each other count as one, shown as the tab used last" {
+    let w = desk()
+    let group = window_id(21)
+    for n in [21u32, 22, 23] { w.apply(.WindowUpdated { window: bridge.Window { tabs: .Some(group), ..a_window(n, 2, "Tab $n") } }) }
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [11, 21, 12, 31, 41]
+    w.apply(.WindowFocused { window: window_id(23) })
+    assert listed(w, ListOptions { windowless: .LeftOut }) == [23, 11, 12, 31, 41]
+}
+
+fn ignoring(w: World, move app: Option<str>, move title: Option<str>) -> Vec<i64> {
+    listed(w, ListOptions { ignore: [Rule.new(move app, move title)] })
+}
+
+test "an ignore rule leaves out an app by name or bundle ID, or windows by title" {
+    let w = desk()
+    assert ignoring(w, .Some("mail"), .None) == [21, 31, 41, -5]
+    assert ignoring(w, .Some("TEST.MAIL"), .None) == [21, 31, 41, -5]
+    assert ignoring(w, .Some("editeur"), .None) == [11, 21, 12, 31, -5]
+    assert ignoring(w, .Some("mai"), .None) == [11, 21, 12, 31, 41, -5]
+    assert ignoring(w, .Some("test.*"), .None) == []
+    assert ignoring(w, .Some("Finder"), .None) == [11, 21, 12, 31, 41]
+    assert ignoring(w, .None, .Some("*i*")) == [12, 41, -5]
+    assert ignoring(w, .Some("Mail"), .Some("draft")) == [11, 21, 31, 41, -5]
+    assert ignoring(w, .Some("Notes"), .Some("draft")) == [11, 21, 12, 31, 41, -5]
+    // A rule about titles says nothing about an app without a window, and one about windows that are all
+    // left out doesn't turn their app into one.
+    assert ignoring(w, .Some("Finder"), .Some("*")) == [11, 21, 12, 31, 41, -5]
+    assert ignoring(w, .Some("Safari"), .Some("*")) == [11, 21, 12, 41, -5]
+}
+
+test "sorted by name, a list goes by app and then by title" {
+    let w = desk()
+    // Accents don't matter: Éditeur comes before Finder.
+    assert listed(w, ListOptions { sort: .Name, windowless: .InOrder }) == [41, -5, 12, 11, 21, 31]
+    assert listed(w, ListOptions { sort: .Name, windowless: .Last }) == [41, 12, 11, 21, 31, -5]
+    // Two apps of one name stay apart.
+    play(mut w, [.AppUpdated { app: an_app(6, "Mail") }, .WindowUpdated { window: a_window(61, 6, "Entwurf") }])
+    assert listed(w, ListOptions { sort: .Name, windowless: .LeftOut }) == [41, 12, 11, 61, 21, 31]
+}
+
+fn of_space(number: u64) -> GroupOf { .Space { id: bridge.SpaceId { number } } }
+fn of_app(pid: i32) -> GroupOf { .App { id: app_id(pid) } }
+
+test "grouped by Space, the groups go by display and then as in Mission Control" {
+    let w = desk()
+    w.apply(.WindowUpdated { window: bridge.Window { on_every_space: true, ..a_window(22, 2, "Note") } })
+    let l = w.list(ListOptions { group: .Space }, .None)
+    assert shown(l) == [11, 12, 41, 31, 21, 22, -5]
+    assert l.groups == [
+        Group { of: of_space(51), start: 0 }, Group { of: of_space(52), start: 1 }, Group { of: of_space(53), start: 3 },
+        Group { of: of_space(61), start: 4 }, Group { of: .AnySpace, start: 5 },
+    ]
+    assert shown(w.list(ListOptions { group: .Space, sort: .Name }, .None)) == [11, 41, 12, 31, 21, 22, -5]
+}
+
+test "grouped by app, the groups go by last use or by name" {
+    let w = desk()
+    let recent = w.list(ListOptions { group: .App }, .None)
+    assert shown(recent) == [11, 12, 21, 31, 41, -5]
+    assert recent.groups == [
+        Group { of: of_app(1), start: 0 }, Group { of: of_app(2), start: 2 }, Group { of: of_app(3), start: 3 },
+        Group { of: of_app(4), start: 4 }, Group { of: of_app(5), start: 5 },
+    ]
+    assert shown(w.list(ListOptions { group: .App, sort: .Name }, .None)) == [41, 12, 11, 21, 31, -5]
+    assert w.list(ListOptions {}, .None).groups.is_empty()
+}
+
+test "an empty Mac gives an empty list" {
+    assert World {}.list(ListOptions { group: .Space }, .None) == List {}
+}

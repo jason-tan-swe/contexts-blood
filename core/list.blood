@@ -1,0 +1,278 @@
+/// Which windows a switcher shows, and in which order.
+namespace core
+
+/// Where items go that are used less.
+@derive(Copy, Eq, Show)
+pub enum Placement {
+    /// Among the others.
+    InOrder
+    Last
+    LeftOut
+}
+
+@derive(Copy, Eq, Show)
+pub enum SpaceFilter {
+    All
+    /// The Spaces that are on a screen now, and every full-screen window.
+    VisibleAndFullScreen
+    Visible
+}
+
+@derive(Copy, Eq, Show)
+pub enum Scope {
+    AllApps
+    /// Only the app that the user is in, as with Command-Backquote.
+    CurrentApp
+}
+
+@derive(Copy, Eq, Show)
+pub enum Sort {
+    /// The item that the user is in comes first, then the others by when they were last used.
+    Recent
+    /// By app, then by title.
+    Name
+}
+
+@derive(Copy, Eq, Show)
+pub enum Grouping { None, Space, App }
+
+/// Leaves items out. A rule without a title leaves out all of an app, also when it has no window.
+@derive(Eq, Show)
+pub struct Rule {
+    /// The app's name or bundle ID, as `fold` gives it. `*` stands for any text.
+    priv app: Option<str>
+    priv title: Option<str>
+}
+
+/// `app` is a name or a bundle ID. In both, `*` stands for any text, and case and accents don't count.
+pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Rule {
+    Rule { app: app.map { move a => fold(a) }, title: title.map { move t => fold(t) } }
+}
+
+priv fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
+    match r.app {
+        .Some(p) => matches_pattern(p, app.folded) || matches_pattern(p, fold(app.app.bundle_id))
+        .None => true
+    }
+}
+
+priv fn Rule.covers_window(r: Rule, app: AppEntry, window: WindowEntry) -> bool {
+    match r.title {
+        .Some(p) => matches_pattern(p, window.folded) && r.covers_app(app)
+        .None => r.covers_app(app)
+    }
+}
+
+priv fn ignores_window(rules: Vec<Rule>, app: AppEntry, window: WindowEntry) -> bool {
+    for r in rules { if r.covers_window(app, window) { return true } }
+    false
+}
+
+/// Whether a rule leaves out all of the app, and not only some of its windows.
+priv fn ignores_app(rules: Vec<Rule>, app: AppEntry) -> bool {
+    for r in rules { if r.title is .None && r.covers_app(app) { return true } }
+    false
+}
+
+pub struct ListOptions {
+    pub scope: Scope = .AllApps
+    pub spaces: SpaceFilter = .All
+    /// Only the windows on the display where the list is shown.
+    pub this_display: bool = false
+    pub minimized: Placement = .Last
+    /// Windows of apps that are hidden.
+    pub hidden: Placement = .Last
+    /// Apps that have no window.
+    pub windowless: Placement = .Last
+    pub sort: Sort = .Recent
+    pub group: Grouping = .None
+    pub ignore: Vec<Rule> = []
+}
+
+@derive(Copy, Eq, Show)
+pub struct Item {
+    pub target: Target
+    pub app: bridge.AppId
+    /// It is minimized, hidden or without a window, and went to the end for that.
+    pub last: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum GroupOf {
+    Space { id: bridge.SpaceId }
+    /// Windows on every Space, windows whose Space macOS hasn't said, and apps without a window.
+    AnySpace
+    App { id: bridge.AppId }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Group {
+    pub of: GroupOf
+    /// Its first item. It ends where the next group starts.
+    pub start: u64
+}
+
+@derive(Eq, Show)
+pub struct List {
+    pub items: Vec<Item> = []
+    /// Empty without grouping.
+    pub groups: Vec<Group> = []
+}
+
+/// The list that `options` describe. `display` is where it is shown, and only matters for `this_display`.
+pub fn World.list(w: World, options: ListOptions, display: Option<bridge.DisplayId>) -> List {
+    let current = w.current()
+    let current_app = w.current_app()
+    let items: Vec<Item> = []
+    let tabs: Vec<bridge.WindowId> = []
+
+    // Windows first, in the order they were used. The current one leads, also when macOS hasn't said yet
+    // which one that is.
+    let first: Option<u64> = match current { .Some(.Window { id }) => window_at(w, id), _ => .None }
+    for n in 0..w.windows.len() {
+        let i = match first {
+            .Some(f) => if n == 0 { f } else if n <= f { n - 1 } else { n }
+            .None => n
+        }
+        let e = w.windows[i]
+        if e.window.tabs is .Some(group) {
+            if tabs.contains(group) { continue }
+            tabs.push(group)
+        }
+        let .Some(a) = w.app(e.window.app) else { continue }
+        if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
+        if !on_space(w, e.window, options.spaces) { continue }
+        if options.this_display && e.window.display is .Some(d) && display is .Some(here) && d != here { continue }
+        if ignores_window(options.ignore, a, e) { continue }
+        let place = Placement.InOrder
+        if e.window.minimized { place = place.or_later(options.minimized) }
+        if a.app.hidden { place = place.or_later(options.hidden) }
+        if place == .LeftOut { continue }
+        items.push(Item { target: .Window { id: e.window.id }, app: a.app.id, last: place == .Last })
+    }
+
+    if options.windowless != .LeftOut { w.add_windowless(options, mut items) }
+    w.arrange(options, move items)
+}
+
+/// The place that keeps an item further back.
+priv fn Placement.or_later(a: Placement, b: Placement) -> Placement {
+    match (a, b) {
+        (.LeftOut, _) | (_, .LeftOut) => .LeftOut
+        (.Last, _) | (_, .Last) => .Last
+        (.InOrder, .InOrder) => .InOrder
+    }
+}
+
+/// Whether the filter lets a window through. What macOS hasn't said is no reason to leave one out.
+priv fn on_space(w: World, window: bridge.Window, filter: SpaceFilter) -> bool {
+    if filter == .All || window.on_every_space { return true }
+    let .Some(id) = window.space else { return true }
+    let .Some(space) = w.space(id) else { return true }
+    space.visible || filter == .VisibleAndFullScreen && space.fullscreen
+}
+
+/// Puts the apps without a window among the windows, by when they were last used.
+priv fn World.add_windowless(w: World, options: ListOptions, mut items: Vec<Item>) {
+    let current = w.current()
+    let current_app = w.current_app()
+    let apps: Vec<(u64, Item)> = []
+    for a in w.apps {
+        if a.app.background { continue }
+        if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
+        if has_windows(w, a.app.id) || ignores_app(options.ignore, a) { continue }
+        let place = options.windowless
+        if a.app.hidden { place = place.or_later(options.hidden) }
+        if place == .LeftOut { continue }
+        let target = Target.App { id: a.app.id }
+        let used = if current == .Some(target) { std.u64.MAX } else { a.used }
+        apps.push((used, Item { target, app: a.app.id, last: place == .Last }))
+    }
+    apps.sort_by { a, b => b.0.cmp(a.0) }
+
+    let windows = std.mem.take(mut items)
+    let next: u64 = 0
+    for i in windows {
+        let used = match i.target {
+            _ if current == .Some(i.target) => std.u64.MAX
+            .Window { id } => match w.window(id) { .Some(e) => e.used, .None => 0 }
+            .App { .. } => 0
+        }
+        while next < apps.len() && apps[next].0 > used {
+            items.push(apps[next].1)
+            next += 1
+        }
+        items.push(i)
+    }
+    while next < apps.len() {
+        items.push(apps[next].1)
+        next += 1
+    }
+}
+
+/// Sorts and groups items that are in the order of use.
+priv fn World.arrange(w: World, options: ListOptions, move items: Vec<Item>) -> List {
+    // Sorting keeps the order of equal items, so each step only has to say what it cares about.
+    if options.sort == .Name { items.sort_by { a, b => w.by_name(a, b) } }
+    items.sort_by { a, b => a.last.cmp(b.last) }
+    if options.group == .None { return List { items } }
+
+    let ranked: Vec<(u64, GroupOf)> = []
+    for i in items {
+        let of = w.group_of(options.group, i)
+        let known = ranked.find_index { r => r.1 == of }
+        if known is .None { ranked.push((w.space_rank(of), of)) }
+    }
+    ranked.sort_by { a, b => a.0.cmp(b.0) }
+
+    let list = List {}
+    for r in ranked {
+        list.groups.push(Group { of: r.1, start: list.items.len() })
+        for i in items { if w.group_of(options.group, i) == r.1 { list.items.push(i) } }
+    }
+    list
+}
+
+priv fn World.by_name(w: World, a: Item, b: Item) -> Ordering {
+    let by_app: Ordering = match (w.app(a.app), w.app(b.app)) {
+        (.Some(x), .Some(y)) => std.text.cmp(x.folded, y.folded)
+        _ => .Equal
+    }
+    if by_app != .Equal { return by_app }
+    // Two apps can have the same name.
+    if a.app != b.app { return a.app.pid.cmp(b.app.pid) }
+    match (a.target, b.target) {
+        (.Window { id: x }, .Window { id: y }) => match (w.window(x), w.window(y)) {
+            (.Some(s), .Some(t)) => std.text.cmp(s.folded, t.folded)
+            _ => .Equal
+        }
+        _ => .Equal
+    }
+}
+
+priv fn World.group_of(w: World, by: Grouping, i: Item) -> GroupOf {
+    if by == .App { return .App { id: i.app } }
+    let .Window { id } = i.target else { return .AnySpace }
+    let .Some(e) = w.window(id) else { return .AnySpace }
+    if e.window.on_every_space { return .AnySpace }
+    match e.window.space {
+        .Some(space) if w.space(space).is_some() => .Space { id: space }
+        _ => .AnySpace
+    }
+}
+
+/// Spaces go by display and then as in Mission Control, and what is on none of them comes last. Apps keep
+/// the order of their first item.
+priv fn World.space_rank(w: World, of: GroupOf) -> u64 {
+    match of {
+        .App { .. } => 0
+        .AnySpace => std.u64.MAX
+        .Space { id } => match w.space(id) {
+            .Some(s) => {
+                let at = w.displays.find_index { d => d.id == s.display } ?? w.displays.len()
+                (at << 32) + s.index.to_u64()
+            }
+            .None => std.u64.MAX
+        }
+    }
+}

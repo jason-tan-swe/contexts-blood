@@ -23,13 +23,29 @@ Blood could take over more later. Its own file watcher already receives Apple ca
 |---|---|---|
 | `app/` | The program and its screens | No |
 | `bridge/` | What the core and the Mac layer say to each other, and a fake Mac for tests | No |
+| `core/` | Everything the switcher decides: what is open and in which order, and what a list shows | No |
 | `mac/` | The Mac layer: the event queue and the Objective-C, and `mac.Live`, which makes them a `bridge.Mac` | Yes |
 | `mac/wire/` | The flat records that cross between Blood and C | No |
 | `mac/header/` | A small program that generates `mac/shim_types.h` from `mac/wire/` | No |
 | `probe/` | A program that reports which Mac calls work | Yes |
 | `pkg/` | A pinned copy of Blood's UI package. See [toolchain.md](toolchain.md) | Yes |
 
-The logic of milestone 1 gets a package of its own, `core/`, that depends only on `bridge/`.
+`core/` depends only on `bridge/` and on packages of Blood's own that touch nothing outside: `verify` for its
+tests. `package.lock` pins their contents.
+
+## The window list
+
+`core.World` takes in the bridge's events and keeps what is open, most recently used first. `World.list` turns
+that into one switcher's list. What the rules are:
+
+- **What the user is in leads the list,** also in the moment when macOS has named the app in front but not yet
+  its window: then it is that app's window that was used last. A window counts as used once it had the keyboard.
+- **A raise counts at once.** The window that the switcher just asked for is current until macOS says what
+  really is in front, so a second switch right after the first starts from the right place.
+- **A window that opens in the background goes last,** so that Command-Tab still leads back to the window
+  before.
+- **What macOS hasn't said hides nothing.** A window without a known Space or display passes every filter.
+- **Rules compare without case and accents,** and `*` stands for any text.
 
 ## Rules for the code
 

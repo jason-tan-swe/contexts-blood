@@ -6,7 +6,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 mkdir -p build
 
 blood check
-blood lint app bridge mac probe
+blood lint app bridge core mac probe
 blood test
 # The event queue is shared between threads, so it also runs under the race and memory checkers.
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"
