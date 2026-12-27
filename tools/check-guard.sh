@@ -17,6 +17,15 @@ expect() { # expect "WHAT IS OFF" "WHEN"
     echo "check-guard: $2: off are '$(ls "$HOME/off" | xargs)', not '$1'" >&2
     exit 1
 }
+# The guard answers after it switched, so an answer can come a moment after "expect" is content.
+answered() { # answered "ANSWERS"
+    for _ in $(seq 100); do
+        [ "$(cat "$HOME/answers")" = "$1" ] && return
+        sleep 0.05
+    done
+    echo "check-guard: answers: $(cat "$HOME/answers")" >&2
+    exit 1
+}
 forced() { for pid; do kill -9 "$pid"; wait "$pid" 2>/dev/null || true; done; }
 fresh() { rm -rf "${HOME:?}"/*; mkdir "$HOME/off"; mkfifo "$HOME/orders"; }
 # A guard, and an app that holds its input open and has sent it the orders in $1.
@@ -27,7 +36,7 @@ start() {
 
 fresh; start '1 0\n64 0\n'
 expect "1 64" "the app switched two off"
-[ "$(cat "$HOME/answers")" = $'ready\n1 0 1\n64 0 1' ] || { echo "check-guard: answers: $(cat "$HOME/answers")" >&2; exit 1; }
+answered $'ready\n1 0 1\n64 0 1'
 kill "$app_pid"; expect "" "the app quit"
 wait "$guard_pid"
 ! grep -q . "$record" || { echo "check-guard: something is still on record" >&2; exit 1; }
@@ -38,7 +47,7 @@ forced "$app_pid"; expect "" "the app was killed"
 
 fresh; touch "$HOME/off/64"; start '64 0\n1 0\n60 0\n60 1\n'
 expect "1 64" "one was off before, and one is on again"
-[ "$(cat "$HOME/answers")" = $'ready\n64 0 0\n1 0 1\n60 0 1\n60 1 1' ] || { echo "check-guard: answers: $(cat "$HOME/answers")" >&2; exit 1; }
+answered $'ready\n64 0 0\n1 0 1\n60 0 1\n60 1 1'
 forced "$app_pid"; expect "64" "what was off before stays off"
 
 fresh; touch "$HOME/off/64"; start '64 1\n'
