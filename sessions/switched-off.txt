@@ -15,10 +15,14 @@ list closed
 lift
 front Mail | Inbox
 
+focus general
 hold command
 press space in vain
 hold option
 press space
 release
-type slakc
-front Slack | general
+type inbix
+list for inbix
+  > Mail | Inbox
+press enter
+front Mail | Inbox
