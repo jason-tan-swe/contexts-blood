@@ -1,0 +1,26 @@
+# Milestone 0: B-01 to B-04
+
+## Round 1
+
+One checker on Fable 5.2 and three on Opus 5.6, all at medium effort, on commit `dc451bd`. Fable had no
+major finding. The three Opus checkers had four between them, all fixed:
+
+| Major finding | Fix |
+|---|---|
+| The bridge couldn't carry Fast Search, Fn, or left and right modifiers | `ClaimKeys` and `KeyPressed` |
+| A second gap in the queue could go unmarked, and a rescan had no start | One `Lost` for each gap, `ScanStarted` and `ScanEnded` |
+| The fake Mac's rescan came in the wrong order and left out what is in front | Rewritten to send the same scan as the start |
+| The raise checks started with the helper in front, so they didn't show a switch from another app | They start from the Finder, and a new check raises a window on another Space |
+
+Minor findings that were fixed:
+
+- **Bridge:** an app can be marked as one that runs in the background, Control-Space can be switched off, the
+  keyboard shortcut settings can be opened, and the documents say when `HoldScroll` ends.
+- **Tests:** commands are checked as the C side gets them, every flag is checked both ways, and so are long
+  texts and a restart after a backlog.
+- **Probe:** it now covers windows that open, close and change title, a badge that is known beforehand,
+  Command-Tab stopping while its shortcut is off, and a control run for the dropped events. It puts the
+  macOS shortcuts back when a check dies, says "can't tell here" for the trackpad, and refuses process
+  numbers that would signal many processes.
+
+Turned down: a keyboard name with a NUL character in it would be cut short. macOS names have none.

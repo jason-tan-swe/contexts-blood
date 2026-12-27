@@ -84,16 +84,24 @@ static id window_titled(pid_t pid, NSString *title) {
 static pid_t front_app(void) { return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier; }
 
 // Puts the Finder in front, so that a check starts from another app as a switch does.
-static BOOL leave_helper(pid_t helper) {
-    NSRunningApplication *finder = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"].firstObject;
-    if (!finder) return NO;
-    AXUIElementSetAttributeValue((__bridge AXUIElementRef)app_element(finder.processIdentifier), kAXFrontmostAttribute, kCFBooleanTrue);
-    return wait_for(3, ^{ return (BOOL)(front_app() != helper && front_app() == finder.processIdentifier); });
+static BOOL leave_helper(NSMutableString *detail) {
+    NSURL *finder = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.finder"];
+    NSWorkspaceOpenConfiguration *configuration = [NSWorkspaceOpenConfiguration configuration];
+    configuration.activates = YES;
+    if (finder) [NSWorkspace.sharedWorkspace openApplicationAtURL:finder configuration:configuration completionHandler:nil];
+    BOOL left = wait_for(3, ^{
+        return [NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqual:@"com.apple.finder"];
+    });
+    if (!left) [detail appendFormat:@"couldn't put the Finder in front, %@ stayed. ",
+                                    NSWorkspace.sharedWorkspace.frontmostApplication.localizedName];
+    return left;
 }
 
-static BOOL enter_helper(pid_t helper) {
+static BOOL enter_helper(pid_t helper, NSMutableString *detail) {
     AXUIElementSetAttributeValue((__bridge AXUIElementRef)app_element(helper), kAXFrontmostAttribute, kCFBooleanTrue);
-    return wait_for(3, ^{ return (BOOL)(front_app() == helper); });
+    BOOL entered = wait_for(3, ^{ return (BOOL)(front_app() == helper); });
+    if (!entered) [detail appendString:@"couldn't put the helper in front. "];
+    return entered;
 }
 
 // MARK: Permissions
@@ -316,10 +324,7 @@ static id window_numbered(NSArray *windows, uint32_t number) {
 // From the Finder to the helper's back window.
 static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
     NEED_PERMISSION();
-    if (!leave_helper(helper)) {
-        [detail appendString:@"couldn't put the Finder in front first"];
-        return FAILS;
-    }
+    if (!leave_helper(detail)) return FAILS;
     uint32_t number = window_numbers(helper).lastObject.unsignedIntValue;
     id window = window_numbered(app_windows(helper), number);
     if (!window) return FAILS;
@@ -332,10 +337,7 @@ static int32_t raise_exact(pid_t helper, NSMutableString *detail) {
 // The public way, also from the Finder: ask Accessibility for the window and then for the app.
 static int32_t raise_public(pid_t helper, NSMutableString *detail) {
     NEED_PERMISSION();
-    if (!leave_helper(helper)) {
-        [detail appendString:@"couldn't put the Finder in front first"];
-        return FAILS;
-    }
+    if (!leave_helper(detail)) return FAILS;
     uint32_t number = window_numbers(helper).lastObject.unsignedIntValue;
     id window = window_numbered(app_windows(helper), number);
     if (!window) return FAILS;
@@ -505,9 +507,8 @@ static void hold_command(bool down) {
 static int32_t command_tab_stops(pid_t helper, NSMutableString *detail) {
     USE(CGError, CGSSetSymbolicHotKeyEnabled, int, bool);
     NEED_PERMISSION();
+    BOOL (^start)(void) = ^{ return (BOOL)(leave_helper(detail) && enter_helper(helper, detail)); };
     BOOL (^switches)(void) = ^{
-        leave_helper(helper);
-        if (!enter_helper(helper)) return NO;
         wait_for(0.5, ^{ return NO; });
         hold_command(true);
         press_with(kCGEventFlagMaskCommand, kVK_Tab);
@@ -515,10 +516,13 @@ static int32_t command_tab_stops(pid_t helper, NSMutableString *detail) {
         hold_command(false);
         return wait_for(2, ^{ return (BOOL)(front_app() != helper); });
     };
+    if (!start()) return FAILS;
     BOOL while_on = switches();
+    if (!start()) return FAILS;
     CGSSetSymbolicHotKeyEnabled(1, false);
     BOOL while_off = switches();
     CGSSetSymbolicHotKeyEnabled(1, true);
+    if (!start()) return FAILS;
     BOOL again = switches();
     [detail appendFormat:@"macOS switched apps with it on %d, off %d, on again %d", while_on, while_off, again];
     return while_on && !while_off && again ? WORKS : FAILS;
@@ -623,7 +627,8 @@ static int32_t gesture_watch(pid_t helper, NSMutableString *detail) {
 // The helper turns Secure Input on, as an app does while a password field has the keyboard.
 // macOS names the app in front, so the helper has to be there.
 static int32_t secure_input(pid_t helper, NSMutableString *detail) {
-    enter_helper(helper);
+    NEED_PERMISSION();
+    if (!enter_helper(helper, detail)) return FAILS;
     BOOL before = IsSecureEventInputEnabled();
     __block NSNumber *owner = nil;
     BOOL (^helper_owns)(void) = ^{
