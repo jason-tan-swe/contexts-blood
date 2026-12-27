@@ -76,33 +76,36 @@ test "text arrives whole, and long text is cut between characters" {
     }
 }
 
-test "when Blood falls behind, it gets one Lost, and no command result goes missing" {
+/// Queues more than fits, then a command, and reads it all back.
+fn fall_behind_once() needs { bridge.Mac, Platform, std.sys.Poll } fails { std.sys.IoError } {
+    for i in 0..5000u64 { Platform.post(mac.wire.RawEvent { kind: 10, id: i }, .None, .None, .None) }
+    let ticket = bridge.Mac.send(.SetBadges { on: true })
+    let focused: u64 = 0
+    let lost: u64 = 0
+    let done: u64 = 0
+    while bridge.Mac.next() is .Some(event) {
+        match event {
+            .WindowFocused { window } => {
+                assert window.number.to_u64() == focused && lost == 0
+                focused += 1
+            }
+            .Lost => lost += 1
+            .Done { ticket: t, .. } => {
+                assert t == ticket && lost == 1
+                done += 1
+            }
+            _ => { assert false }
+        }
+    }
+    assert focused == 4096 && lost == 1 && done == 1
+    assert !wakes(0)?
+}
+
+test "each time Blood falls behind, it gets one Lost where the gap is, and no command result goes missing" {
     provide { std.sys.Poll.Live, Shim, Platform, Live() } {
         assert next_event()? is .Started { .. }
         assert next_event()? is .Ready
-        for i in 0..5000u64 { Platform.post(mac.wire.RawEvent { kind: 10, id: i }, .None, .None, .None) }
-        let ticket = bridge.Mac.send(.Rescan)
-        let focused: u64 = 0
-        let lost: u64 = 0
-        let done: u64 = 0
-        while bridge.Mac.next() is .Some(event) {
-            match event {
-                .WindowFocused { window } => {
-                    assert window.number.to_u64() == focused
-                    focused += 1
-                }
-                .Lost => lost += 1
-                .Done { ticket: t, .. } => {
-                    assert t == ticket && lost == 1
-                    done += 1
-                }
-                _ => { assert false }
-            }
-        }
-        assert focused == 4096 && lost == 1 && done == 1
-        assert !wakes(0)?
-
-        Platform.post(mac.wire.RawEvent { kind: 10, id: 1 }, .None, .None, .None)
-        assert next_event()? is .WindowFocused { .. }
+        fall_behind_once()?
+        fall_behind_once()?
     }
 }

@@ -4,6 +4,15 @@ The 32 tasks of the plan of December 27, 2026, and what counts as done for each.
 "No" means Linux is enough, "Hosted" means a hosted Mac can build and check it, and "Yes" means
 Jason's own Mac.
 
+## Changes since the plan
+
+Milestone 0 found two things that version 1 needs and no task named. They belong to these tasks:
+
+- **N-04** also drops the letters typed after a jump (`HoldKeys`). That takes a watch that may change
+  events, which the probe showed to work.
+- **N-06** also sets the keyboard's input source for search (`UseInputSource`), for the "Fixed keyboard
+  language" feature.
+
 ### Milestone 0: Proof
 
 | ID | Task | Scope | After | Done when | Mac |

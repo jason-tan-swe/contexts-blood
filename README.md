@@ -21,6 +21,7 @@ Both checks leave the programs in `build/`. `build/probe` reports which Mac call
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Blood and the UI copy](docs/toolchain.md)
+- [What the probe found](docs/probe.md)
 - [The review cycle](docs/review-cycle.md)
 
 The files under `pkg/` come from Blood and keep its [MIT licence](pkg/LICENSE).
