@@ -76,7 +76,11 @@ pub fn Bindings.of(settings: Settings, first_id: u32) -> Bindings {
     for i in 0..settings.switchers.len() {
         let s = settings.switchers[i]
         for shortcut in s.shortcuts { b.add(shortcut, .Switch { switcher: i, back: false }, holding(shortcut.mods)) }
-        for shortcut in s.back { b.add(shortcut, .Switch { switcher: i, back: true }, holding(shortcut.mods)) }
+        for shortcut in s.back {
+            // Where Shift is all that sets it apart from the way forward, it isn't what holds the list.
+            let forward = Shortcut { mods: shortcut.mods.without(SHIFT), key: shortcut.key }
+            b.add(shortcut, .Switch { switcher: i, back: true }, if s.shortcuts.contains(forward) { forward.mods } else { holding(shortcut.mods) })
+        }
     }
     // Shift for the other direction is only a default, so it gives way to every shortcut that was asked for.
     for i in 0..settings.switchers.len() {

@@ -185,7 +185,7 @@ pub fn Mods.parse(text: str) -> Mods fails { BadShortcut } {
     let out = Mods {}
     for w in words(text) {
         let .Some(m) = modifier(w) else { fail BadShortcut { reason: "\"$w\" is not a modifier key" } }
-        if out.bits & m.bits != 0 { fail BadShortcut { reason: "\"$w\" is there twice" } }
+        if out.either_side().bits & m.either_side().bits != 0 { fail BadShortcut { reason: "\"$w\" is there twice" } }
         out = out.with(m)
     }
     out

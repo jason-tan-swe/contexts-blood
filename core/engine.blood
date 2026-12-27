@@ -24,7 +24,8 @@ pub enum Input {
     Hotkey { id: u32 }
     /// It couldn't be registered.
     HotkeyRefused { id: u32 }
-    /// A key was pressed in the panel, with these modifiers. `repeat` when it is held down and comes again.
+    /// A key was pressed in the panel, with these modifiers. The key is what `Key.typing` gives for the text,
+    /// or else the key code. `repeat` when it is held down and comes again.
     Press { key: Key, mods: Mods, repeat: bool }
     /// The pointer moved onto an item. A panel that opens under a pointer at rest isn't that.
     Point { target: Target }
@@ -98,7 +99,9 @@ pub struct Engine {
     priv ask_at: Option<u64> = .None
     priv claims: Vec<Claim> = []
     /// Claims whose result isn't known yet.
-    priv claiming: Vec<(bridge.Ticket, Shortcut)> = []
+    priv claiming: Vec<(bridge.Ticket, Claim)> = []
+    /// Claims that macOS refused.
+    priv unclaimed: Vec<Claim> = []
     priv raises: Vec<(bridge.Ticket, Target)> = []
     priv rescan: Option<bridge.Ticket> = .None
     priv macos: Vec<MacosShortcut> = []
@@ -152,6 +155,9 @@ pub fn Engine.use_settings(mut e: Engine, move settings: Settings) needs { bridg
 priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
     e.hotkeys_revision += 1
     e.refused.clear()
+    let again = e.unclaimed.clone()
+    e.claims.retain { c => !again.contains(c) }
+    e.unclaimed.clear()
     for m in mut e.macos { m.failed = false }
     e.sync()
 }
@@ -200,7 +206,7 @@ priv fn Engine.hear(mut e: Engine, now: u64) needs { bridge.Mac } {
                 e.world.outdated = true
                 e.scan()
             }
-            .Done { ticket, outcome } => e.done(ticket, outcome == .Ok)
+            .Done { ticket, outcome } => e.done(ticket, outcome)
             .ModifiersChanged { held, .. } => e.hold(held, now)
             .KeyPressed { press } => e.claimed(press, now)
             .WatchChanged { watch: .Modifiers, running } => {
@@ -265,7 +271,8 @@ priv fn Engine.scan(mut e: Engine) needs { bridge.Mac } {
     if e.rescan is .None { e.rescan = .Some(bridge.Mac.send(.Rescan)) }
 }
 
-priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, ok: bool) needs { bridge.Mac } {
+priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, outcome: bridge.Outcome) needs { bridge.Mac } {
+    let ok = outcome == .Ok
     if e.rescan == .Some(ticket) {
         e.rescan = .None
         // More was lost during the scan. A scan that failed is tried again when a list opens.
@@ -285,18 +292,25 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, ok: bool) needs { brid
     }
     let claim = e.claiming.find_index { c => c.0 == ticket }
     if claim is .Some(i) {
-        let shortcut = e.claiming[i].1
+        let c = e.claiming[i].1
         let _ = e.claiming.try_remove(i)
-        if !ok && !e.refused.contains(shortcut) { e.refused.push(shortcut) }
+        if ok { return }
+        e.unclaimed.push(c)
+        // The settings can have changed since it was asked for.
+        if c.keys is .One { code } && e.bindings.by_press(Key { code }, c.held) is .Some(b) && !e.refused.contains(b.shortcut) {
+            e.refused.push(b.shortcut)
+        }
         return
     }
-    for m in mut e.macos {
-        let .Some(change) = m.change else { continue }
+    for i in 0..e.macos.len() {
+        let .Some(change) = e.macos[i].change else { continue }
         if change.0 != ticket { continue }
-        m.change = .None
-        if !ok { m.failed = true }
-        // Until macOS has it back, it stays the engine's to give back.
-        if ok && change.1 { m.ours = false }
+        e.macos[i].change = .None
+        // What isn't wanted any more needn't work.
+        if !ok && change.1 != e.replaces(e.macos[i].which) { e.macos[i].failed = true }
+        // Until macOS has it back, it stays the engine's to give back. If it was refused, the engine never had
+        // it. A timeout says neither.
+        if change.1 && ok || !change.1 && !ok && outcome != .TimedOut { e.macos[i].ours = false }
     }
     e.sync()
 }
@@ -351,14 +365,12 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, b: Binding, now: u
     let options = e.settings.switchers[switcher].list
     let app = e.world.current_app()
     let list = e.world.list_for(options, display, app)
-    if list.items.is_empty() {
-        e.close()
-        return
-    }
+    // An open list of another switcher stays.
+    if list.items.is_empty() { return }
     let count = list.items.len()
     let selected = if back { (list.current.unwrap_or(0) + count - 1) % count } else { list.start() }
     e.panel = Panel {
-        open: true, visible: e.settings.show_after_ms == 0, switcher, selected, display, list
+        open: true, visible: e.settings.show_after_ms == 0 || e.panel.visible, switcher, selected, display, list
         app, opened_with: b.shortcut.mods.either_side(), revision: e.world.revision
         hold: if e.settings.switchers[switcher].hold { b.holds } else { Mods {} }
         show_at: now + e.settings.show_after_ms.to_u64() * MS
@@ -536,18 +548,23 @@ priv fn Engine.sync(mut e: Engine) needs { bridge.Mac } {
     for c in wanted {
         if e.claims.contains(c) { continue }
         let ticket = bridge.Mac.send(.ClaimKeys { held: c.held, keys: c.keys, on: true })
-        if c.keys is .One { code } && e.bindings.by_press(Key { code }, c.held) is .Some(b) { e.claiming.push((ticket, b.shortcut)) }
+        e.claiming.push((ticket, c))
     }
     e.claims = wanted
 
-    for m in mut e.macos {
-        if m.change.is_some() || m.failed { continue }
-        let off = !e.paused && e.settings.replace_macos_shortcuts && e.bindings.needs(m.which).is_some()
-        if off && m.enabled {
-            m.ours = true
-            m.change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: false }), false))
-        } else if !off && !m.enabled && m.ours {
-            m.change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: m.which, enabled: true }), true))
+    for i in 0..e.macos.len() {
+        let off = e.replaces(e.macos[i].which)
+        if e.macos[i].change.is_some() || e.macos[i].failed { continue }
+        if off && e.macos[i].enabled {
+            e.macos[i].ours = true
+            e.macos[i].change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: e.macos[i].which, enabled: false }), false))
+        } else if !off && !e.macos[i].enabled && e.macos[i].ours {
+            e.macos[i].change = .Some((bridge.Mac.send(.SetSystemShortcut { shortcut: e.macos[i].which, enabled: true }), true))
         }
     }
+}
+
+/// Whether this macOS shortcut should be off now.
+priv fn Engine.replaces(e: Engine, which: bridge.SystemShortcut) -> bool {
+    !e.paused && e.settings.replace_macos_shortcuts && e.bindings.needs(which).is_some()
 }

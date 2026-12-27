@@ -51,6 +51,7 @@ test "a shortcut that can't be read says why" {
     assert complaint("comand+tab") == "\"comand\" is not a modifier key"
     assert complaint("command+tabb") == "\"tabb\" is not a key"
     assert complaint("command+left-command+a") == "\"left-command\" is there twice"
+    assert complaint("left-command+right-command+a") == "\"right-command\" is there twice"
     assert complaint("left-fn+a") == "\"left-fn\" is not a modifier key"
     assert complaint("a+b") == "\"a\" is not a modifier key"
 }

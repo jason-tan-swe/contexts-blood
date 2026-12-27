@@ -18,3 +18,21 @@ wasn't reported, the same-app list closed when its app hid, and Left and Right d
 now catch every change to the code that the checkers tried without a test failing.
 
 Left for C-07, the settings file: clashes between the keys inside a list.
+
+## Round 2
+
+The same four, on commit `7fc725f`: all approved, no major finding. These minor ones were fixed before merging:
+
+- A key that the Mac layer refused to hold back is asked for again when the settings change, and an old refusal
+  says nothing about new settings.
+- A macOS shortcut that the engine was refused to switch off is no longer switched on by it later.
+- A failure to do what is no longer wanted isn't reported.
+- Another switcher with nothing to list leaves the open list alone, and one with something shows it at once.
+- `shift+f13` written out as the way back behaves like the one that is there by default.
+- `left-command+right-command` is refused instead of silently meaning either side.
+- The bridge contract says what the core does when a watch stops, and more tests hold what was right already.
+
+Left for later: clashes between keys inside a list and macOS's own shortcuts (C-07), and whether a press can
+arrive twice when a registered and a claimed shortcut overlap, which only a Mac can tell (N-04).
+
+The list shows without a delay unless the settings ask for one. The requirements leave that open.

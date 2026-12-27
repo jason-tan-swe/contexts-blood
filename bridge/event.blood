@@ -193,7 +193,7 @@ pub enum Event {
     ModifiersChanged { held: Modifiers, time_ns: u64 }
     Touched { touch: Touch }
     /// A watch started or stopped, whether or not the core asked. After a stop, the core treats every
-    /// key and finger as released.
+    /// finger as lifted, and asks which modifiers are held.
     WatchChanged { watch: Watch, running: bool }
 
     /// Whether the Accessibility permission is granted.
