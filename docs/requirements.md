@@ -3,7 +3,8 @@
 What version 1 has to do. Checkers judge every change against this file, so change it only when the owner
 decides something. The owner is the one person this app is for.
 
-The core requirements come first and win wherever the rest differs. The rest is worked out from them.
+It is the requirements part of the plan that the owner agreed to. The core requirements come first and win
+wherever the rest differs.
 
 ## Core requirements
 
@@ -29,7 +30,7 @@ The core requirements come first and win wherever the rest differs. The rest is 
 - Where goals conflict, performance wins, then customization, then looks. The screens stay plain: rows
   of icon and title, no animation, no window previews.
 - Private Mac calls and a small Objective-C part are allowed. This follows the plan's recommendation,
-  which the owner saw before the work began.
+  which the owner saw and then said to begin.
 
 ## Still open
 
