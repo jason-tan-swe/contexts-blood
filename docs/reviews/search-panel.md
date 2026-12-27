@@ -32,5 +32,11 @@ in the tests:
 These minor findings were fixed too: a pointer at rest could select a row when the list turned into a search under
 it, and nothing tested that the panel leaves room for the field on a lower display.
 
-For A-04, on a real Mac: Command-Tab, then Command-Space, then typing at once. The line in `main` that sends the
+For A-03, on a real Mac: Command-Tab, then Command-Space, then typing at once. The line in `main` that sends the
 message is the only part of this that no test runs.
+
+## Round 3
+
+Four new checkers on commit `6497044`. None had a major finding, so the search panel is approved. Three of them
+note that a letter typed within the same few milliseconds as Command-Space in an open list is still lost, because
+the field only gets the keyboard with the next frame. The check for A-03 above covers it.
