@@ -170,14 +170,14 @@ test "a raised window counts as current at once, and as used when macOS confirms
     assert order(w) == [11, 21, 12, 22]
     play(mut w, [.AppFocused { app: app_id(1) }])
     assert w.current() == .Some(Target.Window { id: window_id(12) })
-    w.raised(true)
+    w.raised(.Window { id: window_id(12) }, true)
     assert order(w) == [12, 11, 21, 22] && w.focused == .Some(window_id(12))
 }
 
 test "a raise that failed leaves what was in front" {
     let w = scanned()
     w.raise(.Window { id: window_id(21) })
-    w.raised(false)
+    w.raised(.Window { id: window_id(21) }, false)
     assert w.current() == .Some(Target.Window { id: window_id(11) })
     assert order(w) == [11, 21, 12, 22]
 }
@@ -186,7 +186,7 @@ test "what macOS reports wins over a raise that is still under way" {
     let w = scanned()
     w.raise(.Window { id: window_id(21) })
     play(mut w, [.AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(12) }])
-    w.raised(true)
+    w.raised(.Window { id: window_id(21) }, true)
     assert w.current() == .Some(Target.Window { id: window_id(12) })
     // The same when the window or the app closes meanwhile.
     w.raise(.Window { id: window_id(21) })
@@ -198,6 +198,116 @@ test "what macOS reports wins over a raise that is still under way" {
     assert w.current() == .Some(Target.Window { id: window_id(12) })
     w.raise(.Window { id: window_id(21) })
     assert w.current() == .Some(Target.Window { id: window_id(12) })
+}
+
+test "the answer to a raise that another one has overtaken changes nothing" {
+    let w = scanned()
+    w.raise(.Window { id: window_id(21) })
+    w.raise(.Window { id: window_id(12) })
+    w.raised(.Window { id: window_id(21) }, true)
+    assert w.current() == .Some(Target.Window { id: window_id(12) }) && order(w) == [11, 21, 12, 22]
+    w.raised(.Window { id: window_id(12) }, true)
+    assert order(w) == [12, 11, 21, 22]
+}
+
+test "an app without a window can be raised, and then it is in front" {
+    let w = scanned()
+    w.apply(.AppUpdated { app: an_app(3, "Finder") })
+    w.raise(.App { id: app_id(3) })
+    w.raised(.App { id: app_id(3) }, true)
+    assert w.front == .Some(app_id(3)) && w.focused is .None
+    w.apply(.AppFocused { app: app_id(1) })
+    w.raise(.App { id: app_id(3) })
+    w.apply(.AppFocused { app: app_id(3) })
+    assert w.front == .Some(app_id(3))
+    w.raised(.App { id: app_id(3) }, false)
+    assert w.current() == .Some(Target.App { id: app_id(3) })
+}
+
+test "another app that comes to the front ends a raise, and a repeated report about the old window too" {
+    let w = scanned()
+    w.raise(.Window { id: window_id(12) })
+    w.apply(.AppFocused { app: app_id(2) })
+    assert w.current() == .Some(Target.Window { id: window_id(21) })
+    let again = scanned()
+    again.raise(.Window { id: window_id(12) })
+    again.apply(.WindowFocused { window: window_id(11) })
+    assert again.current() == .Some(Target.Window { id: window_id(11) })
+}
+
+test "a new name, bundle ID or title is compared from then on" {
+    let w = scanned()
+    play(mut w, [
+        .AppUpdated { app: bridge.App { bundle_id: "test.Post", ..an_app(1, "Póst") } }, .WindowUpdated { window: a_window(11, 1, "Entwürfe") },
+    ])
+    let .Some(a) = w.app(app_id(1)) else { assert false; return }
+    let .Some(e) = w.window(window_id(11)) else { assert false; return }
+    assert a.folded == "post" && a.folded_id == "test.post" && e.folded == "entwurfe"
+}
+
+test "Space and display reports outside a scan leave nothing behind" {
+    let w = scanned()
+    for i in 0..10u32 {
+        w.apply(.SpaceUpdated { space: a_space(5, 1, i, true, false) })
+        w.apply(.DisplayUpdated { display: a_display(1) })
+    }
+    assert w.scan.spaces.is_empty() && w.scan.displays.is_empty()
+}
+
+test "a rescan forgets Spaces and displays that it doesn't name" {
+    let w = scanned()
+    play(mut w, [
+        .SpaceUpdated { space: a_space(5, 1, 0, true, false) }, .SpaceUpdated { space: a_space(6, 1, 1, false, false) },
+        .DisplayUpdated { display: a_display(1) }, .DisplayUpdated { display: a_display(2) },
+        .ScanStarted, .DisplayUpdated { display: a_display(2) }, .SpaceUpdated { space: a_space(6, 1, 1, false, false) }, .ScanEnded,
+    ])
+    assert [s.id.number for s in w.spaces] == [6]
+    assert [d.id.number for d in w.displays] == [2]
+}
+
+/// A rescan of the two apps of `scanned` with these windows and front.
+fn rescan(mut w: World, windows: Vec<bridge.Window>, front: Vec<bridge.Event>) {
+    play(mut w, [.ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") }])
+    for window in windows { w.apply(.WindowUpdated { window: window.clone() }) }
+    play(mut w, front)
+    w.apply(.ScanEnded)
+}
+
+test "a window that a rescan finds goes where the scan saw it, and behind the one with the keyboard" {
+    let w = scanned()
+    w.apply(.WindowFocused { window: window_id(22) })
+    assert order(w) == [22, 11, 21, 12]
+    let all: Vec<bridge.Window> = [a_window(22, 2, "Ideas"), a_window(11, 1, "Inbox"), a_window(13, 1, "New"), a_window(21, 2, "List"), a_window(12, 1, "Draft")]
+    rescan(mut w, all, [.AppFocused { app: app_id(2) }, .WindowFocused { window: window_id(22) }])
+    assert order(w) == [22, 11, 13, 21, 12]
+    // It counts as used when its neighbour was, which keeps it ahead of an app that was used before that.
+    let .Some(new) = w.window(window_id(13)) else { assert false; return }
+    let .Some(neighbour) = w.window(window_id(11)) else { assert false; return }
+    assert new.used == neighbour.used
+
+    let first = scanned()
+    first.apply(.WindowFocused { window: window_id(12) })
+    let front_new: Vec<bridge.Window> = [a_window(23, 2, "New"), a_window(12, 1, "Draft"), a_window(11, 1, "Inbox"), a_window(21, 2, "List"), a_window(22, 2, "Ideas")]
+    rescan(mut first, front_new, [.AppFocused { app: app_id(1) }, .WindowFocused { window: window_id(12) }])
+    assert order(first) == [12, 23, 11, 21, 22]
+}
+
+test "a window that closes in the middle of a rescan doesn't move the next one to the front" {
+    let w = scanned()
+    play(mut w, [
+        .ScanStarted, .AppUpdated { app: an_app(1, "Mail") }, .AppUpdated { app: an_app(2, "Notes") },
+        .WindowUpdated { window: a_window(11, 1, "Inbox") }, .WindowUpdated { window: a_window(21, 2, "List") },
+        .WindowClosed { window: window_id(21) }, .WindowUpdated { window: a_window(13, 1, "New") },
+        .WindowFocused { window: window_id(11) }, .ScanEnded,
+    ])
+    assert order(w) == [11, 13]
+    assert w.front == .Some(app_id(1)) && w.focused == .Some(window_id(11))
+}
+
+test "a scan that names an app but no window with the keyboard leaves that open" {
+    let w = scanned()
+    rescan(mut w, [a_window(11, 1, "Inbox"), a_window(12, 1, "Draft")], [.AppFocused { app: app_id(1) }])
+    assert w.front == .Some(app_id(1)) && w.focused is .None
 }
 
 test "a rescan forgets what it doesn't name and keeps the order of use" {
@@ -237,60 +347,101 @@ test "a scan with a gap in it forgets nothing" {
     assert order(late) == [11, 21, 12, 22] && late.focused is .Some(_)
 }
 
+/// What `World` should know, written the plain way.
+struct Model {
+    apps: Vec<i32> = []
+    /// Number, process, the time it last got the keyboard, and whether it is minimized.
+    open: Vec<(u32, i32, u64, bool)> = []
+    front: Option<i32> = .None
+    focused: Option<u32> = .None
+    raising: Option<u32> = .None
+}
+
+fn Model.focus(mut m: Model, number: u32, now: u64) {
+    let .Some(i) = m.open.find_index { o => o.0 == number } else { return }
+    m.raising = .None
+    if m.focused != .Some(number) { m.open[i].2 = now }
+    m.front = .Some(m.open[i].1)
+    m.focused = .Some(number)
+}
+
+fn Model.order(m: Model) -> Vec<(u32, i32, u64, bool)> {
+    let out = m.open.clone()
+    out.sort_by { a, b => b.2.cmp(a.2) }
+    out
+}
+
+fn Model.current(m: Model) -> Option<Target> {
+    if m.raising is .Some(n) { return .Some(.Window { id: window_id(n) }) }
+    if m.focused is .Some(n) { return .Some(.Window { id: window_id(n) }) }
+    let front = m.front?
+    for o in m.order() { if o.1 == front && !o.3 { return .Some(.Window { id: window_id(o.0) }) } }
+    .Some(.App { id: app_id(front) })
+}
+
 /// Random events on three apps and six windows, checked against the plain meaning of "order of use".
 fn agrees_with_the_model(mut t: std.Tape) -> bool {
     let w = World {}
-    // What should be there: the open apps, and the open windows with the time they were last focused.
-    let apps: Vec<i32> = []
-    let open: Vec<(u32, i32, u64)> = []
-    let front: Option<i32> = .None
-    let focused: Option<u32> = .None
+    let m = Model {}
     for now in 1..=(t.pick(60) + 1) {
         let pid = t.pick(3).to_i32() + 1
         let number = pid.to_u32() * 10 + t.pick(2).to_u32()
-        let is_open = open.find_index { o => o.0 == number }.is_some()
-        let e: bridge.Event = match t.pick(7) {
-            0 => .AppUpdated { app: an_app(pid, "App") }
-            1 => .AppClosed { app: app_id(pid) }
-            2 => .AppFocused { app: app_id(pid) }
-            3 => .WindowUpdated { window: a_window(number, pid, "Window ${t.pick(3)}") }
-            4 => .WindowClosed { window: window_id(number) }
-            _ => .WindowFocused { window: window_id(number) }
-        }
-        w.apply(e)
-        match e {
-            .AppUpdated { .. } => if !apps.contains(pid) { apps.push(pid) }
-            .AppClosed { .. } => {
-                apps.retain { p => p != pid }
-                open.retain { o => o.1 != pid }
-                if front == .Some(pid) {
-                    front = .None
-                    focused = .None
+        let at = m.open.find_index { o => o.0 == number }
+        match t.pick(9) {
+            0 => {
+                w.apply(.AppUpdated { app: an_app(pid, "App") })
+                if !m.apps.contains(pid) { m.apps.push(pid) }
+            }
+            1 => {
+                w.apply(.AppClosed { app: app_id(pid) })
+                m.apps.retain { p => p != pid }
+                m.open.retain { o => o.1 != pid }
+                if m.front == .Some(pid) {
+                    m.front = .None
+                    m.focused = .None
+                }
+                if m.raising is .Some(n) && n / 10 == pid.to_u32() { m.raising = .None }
+            }
+            2 => {
+                w.apply(.AppFocused { app: app_id(pid) })
+                if !m.apps.contains(pid) { continue }
+                if m.raising is .Some(n) && n / 10 != pid.to_u32() { m.raising = .None }
+                if m.front != .Some(pid) { m.focused = .None }
+                m.front = .Some(pid)
+            }
+            3 => {
+                let minimized = t.pick(3) == 0
+                w.apply(.WindowUpdated { window: bridge.Window { minimized, ..a_window(number, pid, "Window ${t.pick(3)}") } })
+                if !m.apps.contains(pid) { continue }
+                match at { .Some(i) => m.open[i].3 = minimized, .None => m.open.push((number, pid, 0, minimized)) }
+                if minimized && m.focused == .Some(number) { m.focused = .None }
+            }
+            4 => {
+                w.apply(.WindowClosed { window: window_id(number) })
+                m.open.retain { o => o.0 != number }
+                if m.focused == .Some(number) { m.focused = .None }
+                if m.raising == .Some(number) { m.raising = .None }
+            }
+            5 => {
+                w.raise(.Window { id: window_id(number) })
+                if at.is_some() { m.raising = .Some(number) }
+            }
+            6 => {
+                let ok = t.bool()
+                w.raised(.Window { id: window_id(number) }, ok)
+                if m.raising == .Some(number) {
+                    m.raising = .None
+                    if ok { m.focus(number, now) }
                 }
             }
-            .AppFocused { .. } => if apps.contains(pid) && front != .Some(pid) {
-                front = .Some(pid)
-                focused = .None
+            _ => {
+                w.apply(.WindowFocused { window: window_id(number) })
+                m.focus(number, now)
             }
-            .WindowUpdated { .. } => if apps.contains(pid) && !is_open { open.push((number, pid, 0)) }
-            .WindowClosed { .. } => {
-                open.retain { o => o.0 != number }
-                if focused == .Some(number) { focused = .None }
-            }
-            .WindowFocused { .. } => if is_open {
-                for o in mut open { if o.0 == number && focused != .Some(number) { o.2 = now } }
-                front = .Some(pid)
-                focused = .Some(number)
-            }
-            _ => {}
         }
-        let expected = open.clone()
-        expected.sort_by { a, b => b.2.cmp(a.2) }
-        if order(w) != [o.0 for o in expected] { return false }
-        if w.front != front.map({ move p => app_id(p) }) { return false }
-        if w.focused != focused.map({ move n => window_id(n) }) { return false }
-        if w.current() is .Some(c) && !w.has(c) { return false }
-        if [a.app.id.pid for a in w.apps] != apps { return false }
+        if order(w) != [o.0 for o in m.order()] || w.current() != m.current() { return false }
+        if w.front != m.front.map({ move p => app_id(p) }) || w.focused != m.focused.map({ move n => window_id(n) }) { return false }
+        if [a.app.id.pid for a in w.apps] != m.apps { return false }
     }
     true
 }

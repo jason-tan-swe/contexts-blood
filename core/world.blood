@@ -5,6 +5,7 @@ pub struct AppEntry {
     pub app: bridge.App
     /// The app's name as `fold` gives it.
     pub folded: str
+    priv folded_id: str
     /// It stopped answering, so what is known about its windows may be old.
     pub stalled: bool = false
     /// The text on its Dock badge.
@@ -29,6 +30,7 @@ pub struct WindowEntry {
 }
 
 /// Something the user can switch to: a window, or an app that has none.
+/// `World.current` also names an app when all its windows are minimized.
 @derive(Copy, Eq, Hash, Show)
 pub enum Target {
     Window { id: bridge.WindowId }
@@ -132,9 +134,10 @@ pub fn World.raise(mut w: World, t: Target) {
     w.revision += 1
 }
 
-/// macOS answered the last `raise`. Without `ok`, whatever was in front still is.
-pub fn World.raised(mut w: World, ok: bool) {
-    let .Some(t) = w.raising else { return }
+/// macOS answered `raise(t)`. Without `ok`, whatever was in front still is. An answer that a later raise or
+/// a report from macOS has overtaken changes nothing.
+pub fn World.raised(mut w: World, t: Target, ok: bool) {
+    if w.raising != .Some(t) { return }
     w.raising = .None
     w.revision += 1
     if !ok { return }
@@ -181,7 +184,7 @@ pub fn World.apply(mut w: World, event: bridge.Event) {
         .WindowFocused { window } => w.focus_window(window)
 
         .SpaceUpdated { space } => {
-            w.scan.spaces.push(space.id)
+            if w.scan.running { w.scan.spaces.push(space.id) }
             let known = w.spaces.find_index { s => s.id == space.id }
             if known is .Some(i) && w.spaces[i] == space { return }
             match known {
@@ -196,7 +199,7 @@ pub fn World.apply(mut w: World, event: bridge.Event) {
             if w.spaces.len() != before { w.revision += 1 }
         }
         .DisplayUpdated { display } => {
-            w.scan.displays.push(display.id)
+            if w.scan.running { w.scan.displays.push(display.id) }
             let known = w.displays.find_index { d => d.id == display.id }
             if known is .Some(i) && w.displays[i] == display { return }
             match known {
@@ -237,19 +240,21 @@ priv fn World.end_scan(mut w: World) {
 }
 
 priv fn World.update_app(mut w: World, app: bridge.App) {
+    if app.hidden && w.front == .Some(app.id) {
+        w.front = .None
+        w.focused = .None
+        w.revision += 1
+    }
     let known = w.app_at(app.id)
     match known {
         .Some(i) => {
             w.apps[i].seen |= SEEN_APP
             if w.apps[i].app == app { return }
             if w.apps[i].app.name != app.name { w.apps[i].folded = fold(app.name) }
+            if w.apps[i].app.bundle_id != app.bundle_id { w.apps[i].folded_id = fold(app.bundle_id) }
             w.apps[i].app = app.clone()
         }
-        .None => w.apps.push(AppEntry { app: app.clone(), folded: fold(app.name), seen: SEEN_APP })
-    }
-    if app.hidden && w.front == .Some(app.id) {
-        w.front = .None
-        w.focused = .None
+        .None => w.apps.push(AppEntry { app: app.clone(), folded: fold(app.name), folded_id: fold(app.bundle_id), seen: SEEN_APP })
     }
     w.revision += 1
 }
@@ -289,6 +294,10 @@ priv fn World.app_of(w: World, id: bridge.WindowId) -> Option<bridge.AppId> {
 priv fn World.update_window(mut w: World, window: bridge.Window) {
     // Its app is gone, and this was still on its way.
     if w.app_at(window.app) is .None { return }
+    if window.minimized && w.focused == .Some(window.id) {
+        w.focused = .None
+        w.revision += 1
+    }
     let known = window_at(w, window.id)
     match known {
         .Some(i) => {
@@ -300,7 +309,6 @@ priv fn World.update_window(mut w: World, window: bridge.Window) {
         }
         .None => w.add_window(window)
     }
-    if window.minimized && w.focused == .Some(window.id) { w.focused = .None }
     w.revision += 1
 }
 
@@ -325,13 +333,16 @@ priv fn World.close_window(mut w: World, id: bridge.WindowId) {
     let _ = w.windows.try_remove(i)
     if w.focused == .Some(id) { w.focused = .None }
     if w.raising == .Some(.Window { id }) { w.raising = .None }
+    // The scan goes on behind the window before it.
+    if w.scan.after == .Some(id) { w.scan.after = if i > 0 { .Some(w.windows[i - 1].window.id) } else { .None } }
     w.revision += 1
 }
 
 priv fn World.focus_window(mut w: World, id: bridge.WindowId) {
     let .Some(i) = window_at(w, id) else { return }
     w.scan.focus = true
-    if w.focused == .Some(id) && w.raising is .None { return }
+    w.scan.front = true
+    if w.focused == .Some(id) && w.raising is .None && i == 0 { return }
     w.raising = .None
     w.focused = .Some(id)
     w.clock += 1

@@ -20,11 +20,22 @@ pub fn fold(s: str) -> str {
             'œ' | 'Œ' => out.push("oe")
             _ => match plain_letter(c) {
                 .Some(b) => out.push_scalar(b.to_u32())
-                .None => out.push_char(std.text.fold_char(c))
+                .None => out.push_char(without_accent(std.text.fold_char(c)))
             }
         }
     }
     out
+}
+
+/// The Greek and Cyrillic letters that also come as a letter and an accent. `c` is lower case.
+priv fn without_accent(c: std.text.Char) -> std.text.Char {
+    match c {
+        'ά' => 'α', 'έ' => 'ε', 'ή' => 'η', 'ό' => 'ο', 'ώ' => 'ω'
+        'ί' | 'ϊ' | 'ΐ' => 'ι'
+        'ύ' | 'ϋ' | 'ΰ' => 'υ'
+        'й' => 'и', 'ё' => 'е', 'ї' => 'і', 'ў' => 'у'
+        _ => c
+    }
 }
 
 priv fn plain_letter(c: u32) -> Option<u8> {

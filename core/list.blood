@@ -45,13 +45,15 @@ pub struct Rule {
 }
 
 /// `app` is a name or a bundle ID. In both, `*` stands for any text, and case and accents don't count.
-pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Rule {
-    Rule { app: app.map { move a => fold(a) }, title: title.map { move t => fold(t) } }
+/// `.None` when both are missing, because that would leave out everything.
+pub fn Rule.new(move app: Option<str>, move title: Option<str>) -> Option<Rule> {
+    if app is .None && title is .None { return .None }
+    .Some(Rule { app: app.map { move a => fold(a) }, title: title.map { move t => fold(t) } })
 }
 
 priv fn Rule.covers_app(r: Rule, app: AppEntry) -> bool {
     match r.app {
-        .Some(p) => matches_pattern(p, app.folded) || matches_pattern(p, fold(app.app.bundle_id))
+        .Some(p) => matches_pattern(p, app.folded) || matches_pattern(p, app.folded_id)
         .None => true
     }
 }
@@ -93,7 +95,8 @@ pub struct ListOptions {
 pub struct Item {
     pub target: Target
     pub app: bridge.AppId
-    /// It is minimized, hidden or without a window, and went to the end for that.
+    /// It is minimized, hidden or without a window, and went to the end for that. The item that the user is
+    /// in never does.
     pub last: bool = false
 }
 
@@ -117,6 +120,17 @@ pub struct List {
     pub items: Vec<Item> = []
     /// Empty without grouping.
     pub groups: Vec<Group> = []
+    /// Where the item that the user is in is. `.None` when the options leave it out.
+    pub current: Option<u64> = .None
+}
+
+/// Where a switcher starts: at the item after the one that the user is in, which is the second in a list by
+/// last use. When that one isn't listed, it starts at the first, because the user isn't in any of them.
+pub fn List.start(l: List) -> u64 {
+    match l.current {
+        .Some(i) if i + 1 < l.items.len() => i + 1
+        _ => 0
+    }
 }
 
 /// The list that `options` describe. `display` is where it is shown, and only matters for `this_display`.
@@ -135,10 +149,6 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
             .None => n
         }
         let e = w.windows[i]
-        if e.window.tabs is .Some(group) {
-            if tabs.contains(group) { continue }
-            tabs.push(group)
-        }
         let .Some(a) = w.app(e.window.app) else { continue }
         if options.scope == .CurrentApp && current_app != .Some(a.app.id) { continue }
         if !on_space(w, e.window, options.spaces) { continue }
@@ -148,7 +158,12 @@ pub fn World.list(w: World, options: ListOptions, display: Option<bridge.Display
         if e.window.minimized { place = place.or_later(options.minimized) }
         if a.app.hidden { place = place.or_later(options.hidden) }
         if place == .LeftOut { continue }
-        items.push(Item { target: .Window { id: e.window.id }, app: a.app.id, last: place == .Last })
+        if e.window.tabs is .Some(group) {
+            if tabs.contains(group) { continue }
+            tabs.push(group)
+        }
+        let target = Target.Window { id: e.window.id }
+        items.push(Item { target, app: a.app.id, last: place == .Last && current != .Some(target) })
     }
 
     if options.windowless != .LeftOut { w.add_windowless(options, mut items) }
@@ -186,7 +201,7 @@ priv fn World.add_windowless(w: World, options: ListOptions, mut items: Vec<Item
         if place == .LeftOut { continue }
         let target = Target.App { id: a.app.id }
         let used = if current == .Some(target) { std.u64.MAX } else { a.used }
-        apps.push((used, Item { target, app: a.app.id, last: place == .Last }))
+        apps.push((used, Item { target, app: a.app.id, last: place == .Last && current != .Some(target) }))
     }
     apps.sort_by { a, b => b.0.cmp(a.0) }
 
@@ -215,7 +230,8 @@ priv fn World.arrange(w: World, options: ListOptions, move items: Vec<Item>) -> 
     // Sorting keeps the order of equal items, so each step only has to say what it cares about.
     if options.sort == .Name { items.sort_by { a, b => w.by_name(a, b) } }
     items.sort_by { a, b => a.last.cmp(b.last) }
-    if options.group == .None { return List { items } }
+    let current = w.current()
+    if options.group == .None { return List { current: items.find_index { i => current == .Some(i.target) }, items } }
 
     let ranked: Vec<(u64, GroupOf)> = []
     for i in items {
@@ -230,6 +246,7 @@ priv fn World.arrange(w: World, options: ListOptions, move items: Vec<Item>) -> 
         list.groups.push(Group { of: r.1, start: list.items.len() })
         for i in items { if w.group_of(options.group, i) == r.1 { list.items.push(i) } }
     }
+    list.current = list.items.find_index { i => current == .Some(i.target) }
     list
 }
 

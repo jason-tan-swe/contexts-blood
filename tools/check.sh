@@ -5,6 +5,9 @@ cd "$(dirname -- "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
 mkdir -p build
 
+# The packages in package.lock, which a fresh machine doesn't have yet.
+blood pkg fetch
+
 blood check
 blood lint app bridge core mac probe
 blood test

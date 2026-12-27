@@ -8,6 +8,7 @@ test "text is compared without case and accents" {
         ("Café Zoë Ñandú Øl Łódź", "cafe zoe nandu ol lodz"),
         ("Æsop Œuvre", "aesop oeuvre"),
         ("ΑΒΓ Привет", "αβγ привет"),
+        ("Άλφα Йод Її", "αλφα иод іі"),
         ("日本語 — 1×2", "日本語 — 1×2"),
         ("", ""),
     ] {
@@ -19,6 +20,7 @@ test "accents that are written as characters of their own are dropped too" {
     // How macOS spells file names: the letter first, then its accents.
     assert fold("Pho\u{31B}\u{309}") == "pho"
     assert fold("e\u{301}te\u{301}") == "ete"
+    assert fold("и\u{306}од") == fold("йод")
 }
 
 test "a star in a pattern stands for any text" {

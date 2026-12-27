@@ -38,8 +38,11 @@ tests. `package.lock` pins their contents.
 `core.World` takes in the bridge's events and keeps what is open, most recently used first. `World.list` turns
 that into one switcher's list. What the rules are:
 
-- **What the user is in leads the list,** also in the moment when macOS has named the app in front but not yet
-  its window: then it is that app's window that was used last. A window counts as used once it had the keyboard.
+- **What the user is in leads a list by last use,** also when it would otherwise go last, like an app without a
+  window. A switcher starts at the item after it. When the options leave it out, `List.current` says so and the
+  switcher starts at the first item. So Command-Tab always leads to the window before.
+- **While macOS has named the app in front but not yet its window,** it is that app's window that was used last.
+  A window counts as used once it had the keyboard.
 - **A raise counts at once.** The window that the switcher just asked for is current until macOS says what
   really is in front, so a second switch right after the first starts from the right place.
 - **A window that opens in the background goes last,** so that Command-Tab still leads back to the window
