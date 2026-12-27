@@ -88,7 +88,7 @@ pub struct Engine {
     /// The app in front is one of `Settings.paused_in`.
     pub paused: bool = false
     /// Where the user paused the shortcuts in the sidebar, besides `Settings.paused_in`.
-    paused_apps: Vec<Rule> = []
+    paused_apps: Vec<str> = []
     /// The first scan is complete, so `world` is what is open.
     pub ready: bool = false
     /// What the Mac layer was last asked to do about badges.
@@ -620,7 +620,7 @@ fn Engine.notice_pause(mut e: Engine) needs { bridge.Mac } {
 
 priv fn Engine.is_paused(e: Engine) -> bool {
     match e.world.front {
-        .Some(id) => match e.world.app(id) { .Some(a) => ignores_app(e.settings.paused_in, a) || ignores_app(e.paused_apps, a), .None => false }
+        .Some(id) => match e.world.app(id) { .Some(a) => ignores_app(e.settings.paused_in, a) || e.paused_apps.contains(a.key()), .None => false }
         .None => false
     }
 }

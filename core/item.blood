@@ -29,7 +29,7 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
             return
         }
         .Ignore => {
-            e.world.ignored.push(only(a))
+            e.world.ignored.push(a.key())
             e.world.revision += 1
             e.follow()
             return
@@ -41,7 +41,8 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
             return
         }
         .Pause => {
-            if ignores_app(e.paused_apps, a) { e.paused_apps.retain { r => !r.covers_app(a) } } else { e.paused_apps.push(only(a)) }
+            let key = a.key()
+            if e.paused_apps.contains(key) { e.paused_apps.retain { k => k != key } } else { e.paused_apps.push(key) }
             e.notice_pause()
             return
         }
@@ -55,5 +56,5 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
 
 /// Whether the user paused the shortcuts in this app with `ItemAction.Pause`.
 pub fn Engine.paused_in(e: Engine, app: bridge.AppId) -> bool {
-    match e.world.app(app) { .Some(a) => ignores_app(e.paused_apps, a), .None => false }
+    match e.world.app(app) { .Some(a) => e.paused_apps.contains(a.key()), .None => false }
 }

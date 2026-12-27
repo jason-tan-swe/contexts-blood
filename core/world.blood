@@ -16,6 +16,9 @@ pub struct AppEntry {
     priv seen: u8 = 0
 }
 
+/// What tells it from every other app, also after it was started again: its bundle ID, or its name without one.
+pub fn AppEntry.key(a: AppEntry) -> str { if a.folded_id.is_empty() { a.folded.clone() } else { a.folded_id.clone() } }
+
 priv const SEEN_APP: u8 = 1
 priv const SEEN_STALLED: u8 = 2
 priv const SEEN_BADGE: u8 = 4
@@ -62,8 +65,8 @@ pub struct World {
     pub revision: u64 = 0
     /// Events were lost, so some of this may be wrong until a whole scan has arrived.
     pub outdated: bool = false
-    /// Apps that no list shows, whatever its options say. The user chose them in the sidebar.
-    pub ignored: Vec<Rule> = []
+    /// Apps that no list shows, whatever its options say, as `AppEntry.key`. The user chose them in the sidebar.
+    pub ignored: Vec<str> = []
     /// What the switcher is bringing to the front, until macOS says what is there.
     priv raising: Option<Target> = .None
     priv clock: u64 = 0
