@@ -321,6 +321,8 @@ test "shortcuts can be paused in an app, and work again after" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let ids = two_spaces()
         let s = Stage.open(core.Settings.default())
+        let all = DeskControl.registered()
+        assert !all.is_empty()
         s.right_click(LEFT, 10.0, row(1))
         s.click(LEFT, 10.0, row(7))
         assert DeskControl.registered() == [] && s.model.engine.paused
@@ -330,13 +332,13 @@ test "shortcuts can be paused in an app, and work again after" {
         // Only while it is in front.
         bridge.Mac.FakeControl.focus_window(ids[1])
         s.turn()
-        assert DeskControl.registered().len() == 4
+        assert DeskControl.registered() == all
         bridge.Mac.FakeControl.focus_window(ids[3])
         s.turn()
         s.right_click(LEFT, 10.0, row(1))
         assert s.on(LEFT)[7] == "* Resume shortcuts in Mail"
         s.click(LEFT, 10.0, row(7))
-        assert DeskControl.registered().len() == 4
+        assert DeskControl.registered() == all
     }
 }
 

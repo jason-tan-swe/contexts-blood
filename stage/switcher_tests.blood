@@ -312,6 +312,18 @@ test "a list that stays open closes when the user clicks elsewhere, and a held o
     }
 }
 
+test "a search closes when the user clicks elsewhere, whatever the switcher does" {
+    provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
+        let _ = desk()
+        let s = Stage.open(core.Settings.default())
+        s.hotkey(core.Key { code: 49 }, core.COMMAND)
+        assert s.panel().len() == 3
+        s.give_keyboard(.None)
+        s.turn()
+        assert s.panel() == [] && raised() == []
+    }
+}
+
 test "the app registers its shortcuts, and one that macOS refuses is a problem to tell the user about" {
     provide { bridge.Mac.Fake(), Desk.New(), ui.WindowHost } {
         let _ = desk()
@@ -319,7 +331,9 @@ test "the app registers its shortcuts, and one that macOS refuses is a problem t
         let s = Stage.open(core.Settings.default())
         let codes: Vec<u32> = []
         for h in DeskControl.registered() { codes.push(h.code) }
-        assert codes == [48, 48]
+        // Command-Tab, Command-Shift-Tab and Command-Space.
+        codes.sort_by { a, b => a.cmp(b) }
+        assert codes == [48, 48, 49]
         assert s.model.engine.problems().len() == 2
         // Paused, all are given back.
         let settings = core.Settings.default()
@@ -328,7 +342,7 @@ test "the app registers its shortcuts, and one that macOS refuses is a problem t
         assert DeskControl.registered() == []
         bridge.Mac.FakeControl.focus_window(bridge.WindowId { number: 2 })
         s.turn()
-        assert DeskControl.registered().len() == 2
+        assert DeskControl.registered().len() == 3
         // Only when they change.
         let asked = DeskControl.asked()
         s.command_tab()
@@ -336,6 +350,7 @@ test "the app registers its shortcuts, and one that macOS refuses is a problem t
         s.let_go()
         assert DeskControl.asked() == asked
         let other = core.Settings.default()
+        other.search.shortcuts.clear()
         other.switchers[0].shortcuts = [core.Shortcut { mods: core.OPTION, key: COMMAND_TAB }]
         for _ in 0..3u64 { s.use_settings(other.clone()) }
         for h in DeskControl.registered() { assert h.option && h.code == 48 }
@@ -561,6 +576,7 @@ test "with no switcher or no window there is nothing to show" {
         let _ = desk()
         let settings = core.Settings.default()
         settings.switchers.clear()
+        settings.search.shortcuts.clear()
         let s = Stage.open(move settings)
         assert DeskControl.registered() == [] && s.panel() == []
     }

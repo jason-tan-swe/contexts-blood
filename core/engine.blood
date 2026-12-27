@@ -16,7 +16,10 @@ priv const ASK_EVERY_BLIND: u64 = 50 * MS
 /// something after all, or the user chooses or cancels.
 priv const GIVE_UP_AFTER: u64 = 2500 * MS
 
-@derive(Copy, Eq, Show)
+/// Those that make a letter a shortcut.
+priv const MODIFIERS: u32 = COMMAND.bits | CONTROL.bits | OPTION.bits
+
+@derive(Eq, Show)
 pub enum Input {
     /// Events from the Mac wait, or the time of `wake_at` has come.
     Wake
@@ -30,6 +33,9 @@ pub enum Input {
     /// The pointer moved onto an item. A panel that opens under a pointer at rest isn't that.
     Point { target: Target }
     Click { target: Target }
+    /// The text in the search field changed, and this is all of it. Text that an input method is still composing
+    /// doesn't count yet.
+    Typed { text: str }
     /// The wheel turned by this many items, down when positive.
     Scroll { by: i64 }
     /// A click outside the panel.
@@ -48,14 +54,25 @@ pub struct Panel {
     /// Which of `Settings.switchers` it belongs to.
     pub switcher: u64 = 0
     pub list: List = List {}
-    /// The selected item of `list`, which is never empty while the panel is open.
+    /// The user types into it. Then `list` holds what fits `query`, the best first.
+    pub searching: bool = false
+    pub query: str = ""
+    /// The selected item of `list`. Only a search can leave the list empty while the panel is open.
     pub selected: u64 = 0
     /// Where it is shown, unless `Settings.show_on` says on every display. `.None` when no display is known.
     pub display: Option<bridge.DisplayId> = .None
     /// Letting go of any of these switches. Empty when the list stays until an item is chosen.
     priv hold: Mods = Mods {}
-    /// The modifiers of the shortcut that opened it.
+    /// The modifiers that may still be held from opening it. In a search also Command, which a letter needs to
+    /// be a key and not text.
     priv opened_with: Mods = Mods {}
+    /// A search opened with modifiers that nobody has let go of yet, as far as is known. Until then, a letter
+    /// typed too early is Command-Q, and nobody meant to quit anything.
+    priv too_early: bool = false
+    /// Fast Search: the letters come from the Mac layer, and letting go of the modifiers switches.
+    priv fast: bool = false
+    /// The search began in a switcher's list, and finds only what that lists.
+    priv in_switcher: bool = false
     /// The app that the user was in. A same-app list stays with it, also when it hides.
     priv app: Option<bridge.AppId> = .None
     /// The question that went out when it opened. What macOS said before the answer may be old news.
@@ -67,6 +84,11 @@ pub struct Panel {
     priv show_at: u64 = 0
     /// The `World.revision` that `list` was made from.
     priv revision: u64 = 0
+}
+
+/// Whether it stays open until the user chooses or turns to something else, whatever keys are held.
+pub fn Panel.stays(p: Panel, settings: Settings) -> bool {
+    if p.searching { p.hold.is_empty() } else { !settings.switchers[p.switcher].hold }
 }
 
 @derive(Copy)
@@ -89,6 +111,8 @@ pub struct Engine {
     pub paused: bool = false
     /// Where the user paused the shortcuts in the sidebar, besides `Settings.paused_in`.
     paused_apps: Vec<str> = []
+    /// What was chosen for which query. To keep it for the next run, save it when its revision goes up.
+    pub picks: Picks = Picks {}
     /// The first scan is complete, so `world` is what is open.
     pub ready: bool = false
     /// What the Mac layer was last asked to do about badges.
@@ -112,10 +136,14 @@ pub struct Engine {
     priv claiming: Vec<(bridge.Ticket, Claim)> = []
     /// Claims that macOS refused.
     priv unclaimed: Vec<Claim> = []
+    priv search: Search
+    /// The input source for searching is in use.
+    priv typing_source: bool = false
     priv raises: Vec<(bridge.Ticket, Target)> = []
     priv rescan: Option<bridge.Ticket> = .None
     priv macos: Vec<MacosShortcut> = []
     priv refused: Vec<Shortcut> = []
+    priv fast_refused: Vec<bridge.Modifiers> = []
     priv gesture: Gesture = Gesture {}
     /// The trackpad is watched, or will be when macOS has done what it was asked.
     priv touches: bool = false
@@ -127,7 +155,7 @@ pub struct Engine {
     priv seen: u64 = 0
 }
 
-pub fn Engine.new(move settings: Settings) -> Engine { Engine { bindings: Bindings.of(settings, 1), settings } }
+pub fn Engine.new(move settings: Settings) -> Engine { Engine { bindings: Bindings.of(settings, 1), search: Search.new(), settings } }
 
 /// The shortcuts to register now. None while paused.
 pub fn Engine.hotkeys(e: Engine) -> Vec<Hotkey> { if e.paused { [] } else { e.bindings.hotkeys.clone() } }
@@ -147,6 +175,7 @@ pub fn Engine.wake_at(e: Engine) -> Option<u64> {
 pub fn Engine.problems(e: Engine) -> Vec<Problem> {
     let out = e.bindings.clashes.clone()
     for shortcut in e.refused { out.push(.Refused { shortcut }) }
+    for held in e.fast_refused { out.push(.FastRefused { held }) }
     for m in e.macos {
         if m.enabled {
             if e.settings.replace_macos_shortcuts && !m.failed { continue }
@@ -173,6 +202,7 @@ pub fn Engine.use_settings(mut e: Engine, move settings: Settings) needs { bridg
 priv fn Engine.renew(mut e: Engine) needs { bridge.Mac } {
     e.hotkeys_revision += 1
     e.refused.clear()
+    e.fast_refused.clear()
     let again = e.unclaimed.clone()
     e.claims.retain { c => !again.contains(c) }
     e.unclaimed.clear()
@@ -197,7 +227,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
             // The panel sees the modifiers itself, except Fn. Without the ones that hold it, they were let go.
             let hold = e.panel.hold.without(FN)
             let held = e.panel.gave_up || hold.held_in(bridge.Modifiers { bits: mods.bits })
-            if held || bound(e.settings.list_keys.cancel, key, mods) { e.press(key, mods, repeat) } else { e.choose() }
+            if held || bound(e.settings.list_keys.cancel, key, mods) { e.press(key, mods, repeat) } else { e.let_go() }
         }
         .Point { target } => if e.find(target) is .Some(i) { e.panel.selected = i }
         .Click { target } => if e.find(target) is .Some(i) {
@@ -205,6 +235,10 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
             e.choose()
         }
         .Scroll { by } => e.scroll(by)
+        .Typed { text } => if e.panel.searching && !e.panel.fast {
+            e.modifiers_up()
+            e.look_for(text)
+        }
         .Dismiss => e.close()
         .PointerOn { .. } => {}
         .On { target, action } => e.on_item(target, action)
@@ -342,6 +376,7 @@ priv fn Engine.done(mut e: Engine, ticket: bridge.Ticket, outcome: bridge.Outcom
         if c.keys is .One { code } && e.bindings.by_press(Key { code }, c.held) is .Some(b) && !e.refused.contains(b.shortcut) {
             e.refused.push(b.shortcut)
         }
+        if c.keys is .LettersAndDigits && e.bindings.claims.contains(c) { e.fast_refused.push(c.held) }
         return
     }
     for i in 0..e.macos.len() {
@@ -406,7 +441,7 @@ priv fn Engine.touch(mut e: Engine, t: bridge.Touch, now: u64) needs { bridge.Ma
 
 /// Moves the selection without going around the ends.
 priv fn Engine.scroll(mut e: Engine, by: i64) {
-    if !e.panel.open { return }
+    if e.panel.list.items.is_empty() { return }
     let last = e.panel.list.items.len().to_i64() - 1
     e.panel.selected = std.num.clamp(e.panel.selected.to_i64() + std.num.clamp(by, 0 - last, last), 0, last).to_u64()
 }
@@ -426,7 +461,8 @@ priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bri
 priv fn Engine.settle(mut e: Engine) needs { bridge.Mac } {
     e.panel.doubt = .None
     // Without an answer it says nothing.
-    if e.panel.open && e.asked is .None && !e.panel.hold.held_in(e.held) { e.choose() }
+    if e.asked is .None && e.held.bits & MODIFIERS == 0 { e.modifiers_up() }
+    if e.panel.open && e.asked is .None && !e.panel.hold.held_in(e.held) { e.let_go() }
 }
 
 /// A claimed key was pressed, so no app and no panel gets it.
@@ -435,7 +471,16 @@ priv fn Engine.claimed(mut e: Engine, press: bridge.KeyPress, now: u64) needs { 
     let bound: Option<Binding> = if e.paused { .None } else { e.bindings.by_press(Key { code: press.code }, press.held) }
     if bound is .Some(b) {
         // Holding the key down goes through an open list, but opens nothing.
-        if !press.repeat || e.panel.open { e.act(b, now) }
+        if !press.repeat || e.panel.open && b.action is .Switch { .. } { e.act(b, now) }
+        return
+    }
+    // In a list that the keyboard already has, letters keep their meaning there.
+    if !e.paused && !press.text.is_empty() && (!e.panel.open || e.panel.fast) && e.bindings.fast_by(press.held) is .Some(held) {
+        if press.repeat { return }
+        if !e.panel.open { e.open_search(true, held, now) }
+        // With a language of its own, the search takes the letters where a US keyboard has them.
+        let letter = if e.settings.search.input_source.is_empty() { press.text.clone() } else { Key { code: press.code }.name() }
+        if e.panel.open { e.look_for("${e.panel.query}$letter") }
         return
     }
     if !e.panel.open { return }
@@ -445,13 +490,14 @@ priv fn Engine.claimed(mut e: Engine, press: bridge.KeyPress, now: u64) needs { 
 
 priv fn Engine.act(mut e: Engine, b: Binding, now: u64) needs { bridge.Mac } {
     match b.action {
-        .Switch { switcher, back } => if e.panel.open && e.panel.switcher == switcher {
+        .Switch { switcher, back } => if e.panel.open && !e.panel.searching && e.panel.switcher == switcher {
             e.advance(back)
             // This press shows that they are held again.
             if e.panel.gave_up { e.hold_open(now) }
         } else {
             e.open(switcher, back, .Some(b), now)
         }
+        .Search => if e.panel.searching { e.close() } else { e.open_search(false, b.shortcut.mods, now) }
     }
 }
 
@@ -471,6 +517,7 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, by: Option<Binding
     let count = list.items.len()
     let selected = if back { (list.current.unwrap_or(0) + count - 1) % count } else { list.start() }
     let nothing = Mods {}
+    e.use_source(false)
     e.panel = Panel {
         open: true, visible: e.settings.show_after_ms == 0 || e.panel.visible || by is .None, switcher, selected, display, list
         app, by_touch: by is .None, revision: e.world.revision
@@ -481,6 +528,125 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, by: Option<Binding
     e.hold_open(now)
     // Also takes back what the last list had claimed.
     e.sync()
+}
+
+/// Opens the search with these modifiers held. When it is `fast`, letting go of them switches.
+priv fn Engine.open_search(mut e: Engine, fast: bool, mods: Mods, now: u64) needs { bridge.Mac } {
+    if e.world.outdated { e.scan() }
+    e.watch_touches()
+    let display = e.display()
+    let app = e.world.current_app()
+    let list = e.world.list_for(to_search(e.settings.search.list), display, app)
+    if list.items.is_empty() { return }
+    e.hold_scroll(false)
+    let nothing = Mods {}
+    e.panel = Panel {
+        // Nobody types into what isn't there yet, so only Fast Search waits.
+        open: true, visible: !fast || e.settings.show_after_ms == 0 || e.panel.visible, display, app, revision: e.world.revision
+        searching: true, fast, hold: if fast { mods } else { nothing }, opened_with: mods.either_side().with(COMMAND)
+        too_early: mods.bits & MODIFIERS != 0, show_at: now + e.settings.show_after_ms.to_u64() * MS
+    }
+    if !fast { e.use_source(true) }
+    e.search.fill(e.world, list, app, e.settings.search.fixed_letters)
+    e.show_found(.None)
+    e.hold_open(now)
+    // The shortcut may have come before the news about its modifiers, or after they were up.
+    if e.panel.too_early && !fast {
+        e.asked = .None
+        e.panel.doubt = .Some(e.ask(now))
+    }
+    e.sync()
+}
+
+/// Goes on with the open list as a search. Nothing holds it any more, because typing needs the hands free.
+priv fn Engine.turn_into_search(mut e: Engine) needs { bridge.Mac } {
+    let selected = e.panel.list.items[e.panel.selected].target
+    e.panel.searching = true
+    e.panel.in_switcher = true
+    e.panel.by_touch = false
+    e.panel.hold = Mods {}
+    e.panel.visible = true
+    e.panel.opened_with = e.panel.opened_with.with(COMMAND)
+    e.use_source(true)
+    e.search.fill(e.world, e.world.list_for(e.listed(), e.panel.display, e.panel.app), e.panel.app, e.settings.search.fixed_letters)
+    e.show_found(.Some(selected))
+    e.sync()
+}
+
+/// What the open list is made with.
+priv fn Engine.listed(e: Engine) -> ListOptions {
+    if !e.panel.searching { return e.settings.switchers[e.panel.switcher].list.clone() }
+    to_search(if e.panel.in_switcher { e.settings.switchers[e.panel.switcher].list } else { e.settings.search.list })
+}
+
+/// The same items, in the order that a search needs.
+priv fn to_search(options: ListOptions) -> ListOptions { ListOptions { sort: .Recent, group: .None, ..options.clone() } }
+
+/// Switches to the input source for searching, or back.
+priv fn Engine.use_source(mut e: Engine, on: bool) needs { bridge.Mac } {
+    if on == e.typing_source || on && e.settings.search.input_source.is_empty() { return }
+    e.typing_source = on
+    let _ = bridge.Mac.send(.UseInputSource { id: if on { e.settings.search.input_source.clone() } else { "" } })
+}
+
+/// The query is `text` now.
+priv fn Engine.look_for(mut e: Engine, text: str) needs { bridge.Mac } {
+    if text == e.panel.query { return }
+    let before = e.search.asked().to_owned()
+    e.panel.query = text.clone()
+    e.show_found(.None)
+    // Deleting must not switch, however few apps are left. What is left then was all there before, in this order.
+    if e.panel.fast || is_left_of(before, e.search.asked()) { return }
+    // The windows of one app are looked for by title, and a jump at the first letter would end that.
+    if e.panel.in_switcher && e.settings.switchers[e.panel.switcher].list.scope == .CurrentApp { return }
+    if e.search.jump(e.settings.search.jump) is .Some(target) {
+        if e.settings.search.hold_keys_ms > 0 { let _ = bridge.Mac.send(.HoldKeys { ms: e.settings.search.hold_keys_ms }) }
+        e.close()
+        e.raise(target)
+    }
+}
+
+/// The modifiers from opening the search aren't held any more, so from now on they mean something.
+priv fn Engine.modifiers_up(mut e: Engine) {
+    e.panel.too_early = false
+    if e.panel.searching && !e.panel.fast { e.panel.opened_with = COMMAND }
+}
+
+priv fn without_last(text: str) -> str {
+    let n = text.len()
+    while n > 0 {
+        n -= 1
+        if text.is_char_boundary(n) { break }
+    }
+    "${text[..n]}"
+}
+
+/// Whether deleting can turn `before` into `after`.
+priv fn is_left_of(before: str, after: str) -> bool {
+    let k: u64 = 0
+    for i in 0..before.len() { if k < after.len() && before.byte(i) == after.byte(k) { k += 1 } }
+    k == after.len()
+}
+
+/// Lists what fits the query. The selection stays on `selected` if that is still there.
+priv fn Engine.show_found(mut e: Engine, selected: Option<Target>) {
+    e.search.ask(e.panel.query, e.settings.search.one_typo)
+    e.search.prefer(e.world, e.picks, e.settings.search.remember_up_to)
+    e.search.list_into(mut e.panel.list)
+    let kept: Option<u64> = match selected { .Some(t) => e.find(t), .None => .None }
+    e.panel.selected = kept.unwrap_or(if e.search.asked().is_empty() { e.panel.list.start() } else { 0 })
+}
+
+/// What to highlight in row `n` of a search.
+pub fn Engine.marks(mut e: Engine, n: u64) -> Marks {
+    if !e.panel.searching || n >= e.panel.list.items.len() { return Marks {} }
+    let item = e.panel.list.items[n]
+    let .Some(app) = e.world.app(item.app) else { return Marks {} }
+    let title = match item.target {
+        .Window { id } => match e.world.window(id) { .Some(w) => w.window.title.clone(), .None => "" }
+        .App { .. } => ""
+    }
+    e.search.marks(n, app.app.name, title)
 }
 
 /// The keys hold the open list from now on. The press of the shortcut can arrive ahead of the news that they are
@@ -496,20 +662,38 @@ priv fn Engine.hold_open(mut e: Engine, now: u64) needs { bridge.Mac } {
 priv fn Engine.close(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open { return }
     if e.panel.by_touch { e.gesture.stop() }
+    e.use_source(false)
     e.panel = Panel {}
     e.ask_at = .None
     e.sync()
 }
 
+/// The keys that held the list are up: switches, or closes it when nothing was found.
+priv fn Engine.let_go(mut e: Engine) needs { bridge.Mac } { if e.panel.list.items.is_empty() { e.close() } else { e.choose() } }
+
 /// Switches to the selected item.
 priv fn Engine.choose(mut e: Engine) needs { bridge.Mac } {
-    if !e.panel.open { return }
-    e.switch_to(e.panel.list.items[e.panel.selected].target)
+    if e.panel.list.items.is_empty() { return }
+    let item = e.panel.list.items[e.panel.selected]
+    if e.panel.searching { e.remember(item) }
+    e.switch_to(item.target)
 }
 
 /// Brings an item to the front. An open list closes.
 fn Engine.switch_to(mut e: Engine, target: Target) needs { bridge.Mac } {
     e.close()
+    e.raise(target)
+}
+
+/// What the user chose for this query comes first next time. A jump isn't remembered, because nobody chose.
+priv fn Engine.remember(mut e: Engine, item: Item) {
+    let query = e.search.asked().to_owned()
+    if query.is_empty() || letters_in(query) > e.settings.search.remember_up_to.to_u64() { return }
+    let .Some(app) = e.world.app(item.app) else { return }
+    e.picks.remember(query, app, match item.target { .Window { id } => e.world.window(id), .App { .. } => .None })
+}
+
+priv fn Engine.raise(mut e: Engine, target: Target) needs { bridge.Mac } {
     let ticket = bridge.Mac.send(match target {
         .Window { id } => .RaiseWindow { window: id }
         .App { id } => .ActivateApp { app: id }
@@ -520,6 +704,7 @@ fn Engine.switch_to(mut e: Engine, target: Target) needs { bridge.Mac } {
 
 priv fn Engine.advance(mut e: Engine, back: bool) {
     let count = e.panel.list.items.len()
+    if count == 0 { return }
     e.panel.selected = (e.panel.selected + (if back { count - 1 } else { 1 })) % count
 }
 
@@ -530,8 +715,31 @@ priv fn Engine.find(e: Engine, target: Target) -> Option<u64> {
 
 /// A key in the open list. The modifiers that the list was opened with may still be held, and so may Shift from
 /// going back, so a key that means nothing with them is tried without.
-priv fn Engine.press(mut e: Engine, key: Key, mods: Mods, repeat: bool) needs { bridge.Mac } {
+priv fn Engine.press(mut e: Engine, pressed: Key, mods: Mods, repeat: bool) needs { bridge.Mac } {
+    let key = pressed
     let all = mods.either_side()
+    if !e.panel.searching {
+        // For when the key turns the list into a search.
+        e.panel.too_early = mods.bits & MODIFIERS != 0
+    } else {
+        if mods.bits & MODIFIERS == 0 { e.modifiers_up() }
+        if e.panel.fast {
+            // With Fn held, Apple's keyboards send Forward Delete.
+            if key == BACKSPACE || key == FORWARD_DELETE {
+                e.look_for(without_last(e.panel.query))
+                return
+            }
+            // What Apple's keyboards make of the arrows while Fn is held.
+            if key == PAGE_UP { key = UP }
+            if key == PAGE_DOWN { key = DOWN }
+        }
+        // The search field takes it.
+        if key.edits_text() && all.bits & (COMMAND.bits | CONTROL.bits) == 0 { return }
+        if key.moves_cursor() {
+            let _ = e.key_means(key, all, repeat)
+            return
+        }
+    }
     let without = all.without(e.panel.opened_with)
     for m in [all, without, all.without(SHIFT), without.without(SHIFT)] { if e.key_means(key, m, repeat) { return } }
 }
@@ -547,18 +755,23 @@ priv fn Engine.key_means(mut e: Engine, key: Key, mods: Mods, repeat: bool) -> b
         e.advance(true)
         return true
     }
-    if bound(k.cancel, key, mods) {
-        if !repeat { e.close() }
-        return true
-    }
-    let action: ItemAction = if bound(k.choose, key, mods) { .Switch }
-        else if bound(k.close, key, mods) { .Close }
-        else if bound(k.quit, key, mods) { .Quit }
-        else if bound(k.minimize, key, mods) { .Minimize }
-        else if bound(k.hide, key, mods) { .Hide }
-        else { return false }
+    let cancel = bound(k.cancel, key, mods)
+    let search = !e.panel.searching && bound(k.search, key, mods)
+    let action: Option<ItemAction> = if bound(k.choose, key, mods) { .Some(.Switch) }
+        else if bound(k.close, key, mods) { .Some(.Close) }
+        else if bound(k.quit, key, mods) { .Some(.Quit) }
+        else if bound(k.minimize, key, mods) { .Some(.Minimize) }
+        else if bound(k.hide, key, mods) { .Some(.Hide) }
+        else { .None }
+    if !cancel && !search && action.is_none() { return false }
     // Holding such a key down would go on with the next item, which nobody asked for.
-    if !repeat { e.on_item(e.panel.list.items[e.panel.selected].target, action) }
+    if repeat { return true }
+    if cancel { e.close() }
+    else if action == .Some(.Switch) { e.choose() }
+    else if !e.panel.list.items.is_empty() && !(e.panel.searching && e.panel.too_early) {
+        if search { e.turn_into_search() }
+        else if action is .Some(a) { e.on_item(e.panel.list.items[e.panel.selected].target, a) }
+    }
     true
 }
 
@@ -587,17 +800,26 @@ priv fn Engine.on_time(mut e: Engine, now: u64) needs { bridge.Mac } {
 /// the user, and what is new goes to the end.
 fn Engine.follow(mut e: Engine) needs { bridge.Mac } {
     if !e.panel.open || e.panel.revision == e.world.revision { return }
-    let selected = e.panel.list.items[e.panel.selected].target
-    let options = e.settings.switchers[e.panel.switcher].list
-    let list = e.panel.list.updated(e.world.list_for(options, e.panel.display, e.panel.app))
-    if list.items.is_empty() {
+    let selected: Option<Target> = if e.panel.list.items.is_empty() { .None } else { .Some(e.panel.list.items[e.panel.selected].target) }
+    let fresh = e.world.list_for(e.listed(), e.panel.display, e.panel.app)
+    e.panel.revision = e.world.revision
+    if fresh.items.is_empty() {
         e.close()
         return
     }
-    let kept = list.items.find_index { i => i.target == selected }
+    if e.panel.searching {
+        e.search.fill(e.world, fresh, e.panel.app, e.settings.search.fixed_letters)
+        // When the selected one closed, the next one takes its place.
+        let at = e.panel.selected
+        e.show_found(selected)
+        let there = selected is .Some(t) && e.find(t).is_some()
+        if !there && !e.panel.list.items.is_empty() { e.panel.selected = std.num.min(at, e.panel.list.items.len() - 1) }
+        return
+    }
+    let list = e.panel.list.updated(move fresh)
+    let kept = list.items.find_index { i => Option.Some(i.target) == selected }
     e.panel.selected = kept.unwrap_or(std.num.min(e.panel.selected, list.items.len() - 1))
     e.panel.list = list
-    e.panel.revision = e.world.revision
 }
 
 /// The display for a panel that isn't on all of them, if one opened now.

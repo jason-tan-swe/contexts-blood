@@ -51,7 +51,7 @@ pub fn Stage.shown(s: Stage, win: app.Win) -> Option<view Window> {
 }
 
 /// Brings a message to the app as one of a window's.
-pub fn Stage.send(mut s: Stage, win: app.Win, first: app.Msg) needs { bridge.Mac, app.Desk } {
+pub fn Stage.send(mut s: Stage, win: app.Win, move first: app.Msg) needs { bridge.Mac, app.Desk } {
     let .Some(i) = s.at(win) else { return }
     let driver = ui.engine.InputDriver.for_dispatch(0)
     let next: ui.engine.Pump<app.Msg> = .On { msg: first }
@@ -70,7 +70,7 @@ pub fn Stage.send(mut s: Stage, win: app.Win, first: app.Msg) needs { bridge.Mac
     }
 }
 
-priv fn handle(mut m: app.Model, mut scene: ui.Scene<app.Msg>, msg: app.Msg) needs { bridge.Mac, app.Desk } {
+priv fn handle(mut m: app.Model, mut scene: ui.Scene<app.Msg>, move msg: app.Msg) needs { bridge.Mac, app.Desk } {
     let cmds = ui.dispatch_prepare(mut scene)
     m.on(msg, mut cmds)
     ui.dispatch_commit(mut scene, move cmds)
@@ -119,8 +119,8 @@ pub fn Stage.turn(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.
         let sh = ui.app.Shell.new<app.Win, app.Msg>()
         s.model.shell(mut sh)
         s.reconcile(sh)
-        if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx]) } }
-        for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx]) } }
+        if bridge.Mac.FakeControl.waiting() { for f in sh.fds { s.send(.Keeper, sh.msgs[f.msg_idx].clone()) } }
+        for a in sh.ats { if a.deadline_ns <= app.Desk.now() { s.send(.Keeper, sh.msgs[a.msg_idx].clone()) } }
     }
     let i: u64 = 0
     while i < s.windows.len() {

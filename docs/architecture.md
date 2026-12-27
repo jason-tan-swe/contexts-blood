@@ -125,6 +125,40 @@ Shortcuts that clash, that macOS refuses, that macOS has itself or that it didn'
 `Engine.problems`. Of two that clash, the first in the settings works. Checking the keys inside a list for
 clashes is part of reading the settings (C-07).
 
+## Search and the letter jump
+
+`core.Search` (`core/search.blood`) finds, `core.Picks` (`core/picks.blood`) remembers what was chosen, and the
+engine opens the panel and switches. The app passes the whole text of the search field on with `Input.Typed`,
+once an input method has finished composing it, and draws `Engine.marks` as the highlights.
+
+- **When the list changes**, the names and titles are written into one buffer without accents, with the letters
+  that the words of each app's name start with as one number per app. That is the first-letter index.
+- **On each keystroke**, only that buffer is read, and finding allocates nothing. `bench` checks it, and the time.
+  A word is looked for in the first 128 bytes first, which is several times faster, and in the rest only when it
+  isn't there.
+- **A query** is split at spaces, and every word has to fit the app's name and the title, letter after letter.
+  Blood's `fuzzy` package gives the scores. Two things are added: a word that fits the name alone is worth a bit
+  more, and an acronym counts at least as much as letters in a row inside a word.
+- **The order:** first the apps whose name has a word that starts like the query, last used first, then the rest
+  by score, then what fits only with a typo. What was chosen for the same query before comes first of all.
+- **One letter** lists only the apps with a word that starts with it. When there is none, it finds all that have
+  the letter anywhere.
+- **A word starts** after a space or a sign. TextEdit is one word, so E doesn't jump there. In the scores its E
+  does count as a start.
+- **A fixed letter** puts its app first in the list as well, before any remembered choice.
+- **The app that the user is in** doesn't count for a jump, also when its window isn't listed or is minimized.
+- **With one app left**, the jump goes to its window that was used last, even if another was chosen for this query.
+- **A jump** happens only while typing, never while deleting, and isn't remembered as a choice. With "always best
+  match" the usual pick is therefore what was last chosen after a space first, or with Fast Search.
+- **After a jump**, `HoldKeys` drops what is still being typed. It goes out before the window is raised.
+- **While the modifiers from opening are still down**, letters do nothing. The first one of a quick query would
+  otherwise be Command-Q or Command-W.
+- **Fast Search** is off until the settings name a key for it, because while that is held, no app gets letters or
+  digits, and macOS has shortcuts of its own with Fn. Letting go switches, so there is no jump. It takes what the
+  keys type in the current keyboard language, or on a US keyboard when the search has a language of its own.
+- **Search from a list** finds what that list shows, and Command can be let go to type. In the list of one app
+  nothing jumps, because its windows are looked for by title.
+
 ## The screens
 
 `app.Model` is the app without its windows. `on` takes in a message, `shell` says which windows should exist, and

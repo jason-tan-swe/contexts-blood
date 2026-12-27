@@ -114,6 +114,6 @@ fn Window.origin(w: Window) -> Option<ui.app.Point> {
 fn Stage.ask_to_quit(mut s: Stage) needs { bridge.Mac, bridge.Mac.FakeControl, app.Desk, ui.WindowHost } {
     let sh = ui.app.Shell.new<app.Win, app.Msg>()
     s.model.shell(mut sh)
-    for d in sh.items { if d.close_msg is .Some(i) { s.send(d.id, sh.msgs[i]) } }
+    for d in sh.items { if d.close_msg is .Some(i) { s.send(d.id, sh.msgs[i].clone()) } }
     s.turn()
 }

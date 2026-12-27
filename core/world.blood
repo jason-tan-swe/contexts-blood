@@ -16,9 +16,6 @@ pub struct AppEntry {
     priv seen: u8 = 0
 }
 
-/// What tells it from every other app, also after it was started again: its bundle ID, or its name without one.
-pub fn AppEntry.key(a: AppEntry) -> str { if a.folded_id.is_empty() { a.folded.clone() } else { a.folded_id.clone() } }
-
 priv const SEEN_APP: u8 = 1
 priv const SEEN_STALLED: u8 = 2
 priv const SEEN_BADGE: u8 = 4
@@ -72,6 +69,8 @@ pub struct World {
     priv clock: u64 = 0
     priv scan: Scan = Scan {}
 }
+
+pub fn World.new() -> World { World {} }
 
 /// Where an app is in `apps`.
 priv fn World.app_at(w: World, id: bridge.AppId) -> Option<u64> { w.apps.find_index { a => a.app.id == id } }

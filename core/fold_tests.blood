@@ -9,7 +9,7 @@ test "text is compared without case and accents" {
         ("Æsop Œuvre Straße", "aesop oeuvre strasse"),
         ("ΑΒΓ Привет", "αβγ привет"),
         ("Άλφα Йод Її", "αλφα иод іі"),
-        ("日本語 — 1×2", "日本語 — 1×2"),
+        ("日本語 — 1×2", "日本語 - 1×2"),
         ("", ""),
     ] {
         assert fold(pair.0) == pair.1
@@ -41,4 +41,10 @@ test "a star in a pattern stands for any text" {
     ] {
         assert matches_pattern(c.0, c.1) == c.2
     }
+}
+
+test "dashes, quotes, spaces and invisible marks are compared by what they look like" {
+    assert fold("a–b—c") == "a-b-c" && fold("Don’t “x” «y»…") == "don't \"x\" \"y\"..."
+    assert fold("Adobe\u{A0}Photoshop") == "adobe photoshop"
+    assert fold("\u{200E}WhatsApp\u{FEFF}") == "whatsapp" && fold("soft\u{AD}ware") == "software"
 }

@@ -8,8 +8,8 @@ priv fn turns(mut r: ui.app.Runner<app.Win, app.Msg>, mut m: app.Model) needs { 
     }
 }
 
-priv fn say(mut r: ui.app.Runner<app.Win, app.Msg>, mut m: app.Model, win: app.Win, msg: app.Msg) needs { bridge.Mac, app.Desk, ui.WindowHost } {
-    let _ = r.send(mut m, win, msg) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
+priv fn say(mut r: ui.app.Runner<app.Win, app.Msg>, mut m: app.Model, win: app.Win, move msg: app.Msg) needs { bridge.Mac, app.Desk, ui.WindowHost } {
+    let _ = r.send(mut m, win, move msg) { mut m, move msg, mut cmds => m.on(msg, mut cmds) }
     turns(mut r, mut m)
 }
 

@@ -14,7 +14,7 @@ pub enum Win {
     Side { display: bridge.DisplayId }
 }
 
-@derive(Copy, Eq)
+@derive(Eq)
 pub enum Msg {
     /// The keeper is open.
     Opened { window: u64 }
@@ -116,7 +116,7 @@ pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.M
             if !m.engine.panel.open { return }
             if on {
                 m.had_keyboard = true
-            } else if m.had_keyboard && !m.engine.settings.switchers[m.engine.panel.switcher].hold {
+            } else if m.had_keyboard && m.engine.panel.stays(m.engine.settings) {
                 m.step(.Dismiss)
             }
         }

@@ -7,6 +7,8 @@ namespace core
 pub enum Action {
     /// Opens a switcher, or moves its selection while it is open.
     Switch { switcher: u64, back: bool }
+    /// Opens the search, or closes it.
+    Search
 }
 
 @derive(Copy)
@@ -43,6 +45,8 @@ pub enum Problem {
     Clash { first: Shortcut, second: Shortcut }
     /// macOS didn't let the app register it or hold back its key. Another app may have it.
     Refused { shortcut: Shortcut }
+    /// macOS didn't hold back the letters for Fast Search with these modifiers.
+    FastRefused { held: bridge.Modifiers }
     /// macOS has this shortcut itself and wasn't told to give it up, or didn't.
     MacosHasIt { shortcut: Shortcut, by: bridge.SystemShortcut }
     /// The switcher had switched this macOS shortcut off, and macOS didn't switch it on again.
@@ -59,6 +63,8 @@ pub struct Bindings {
     priv first_id: u32 = 1
     priv hotkeys: Vec<Hotkey> = []
     priv claims: Vec<Claim> = []
+    /// The modifiers of Fast Search.
+    priv fast: Vec<Mods> = []
     priv clashes: Vec<Problem> = []
 }
 
@@ -81,6 +87,15 @@ pub fn Bindings.of(settings: Settings, first_id: u32) -> Bindings {
             let forward = Shortcut { mods: shortcut.mods.without(SHIFT), key: shortcut.key }
             b.add(shortcut, .Switch { switcher: i, back: true }, if s.shortcuts.contains(forward) { forward.mods } else { holding(shortcut.mods) })
         }
+    }
+    // What is typed needs the modifiers up, so nothing holds it.
+    for shortcut in settings.search.shortcuts { b.add(shortcut, .Search, Mods {}) }
+    for held in settings.search.fast {
+        for state in held.states() {
+            let claim = Claim { held: state, keys: .LettersAndDigits }
+            if !b.claims.contains(claim) { b.claims.push(claim) }
+        }
+        b.fast.push(held)
     }
     // Shift for the other direction is only a default, so it gives way to every shortcut that was asked for.
     for i in 0..settings.switchers.len() {
@@ -138,6 +153,12 @@ pub fn Bindings.by_id(b: Bindings, id: u32) -> Option<Binding> {
 /// The binding that a press of a claimed key means.
 pub fn Bindings.by_press(b: Bindings, key: Key, held: bridge.Modifiers) -> Option<Binding> {
     for known in b.all { if known.shortcut.key == key && known.shortcut.mods.matches(held) { return .Some(known) } }
+    .None
+}
+
+/// What a letter typed with these held is for: Fast Search with these modifiers, or not.
+pub fn Bindings.fast_by(b: Bindings, held: bridge.Modifiers) -> Option<Mods> {
+    for m in b.fast { if m.matches(held) { return .Some(m) } }
     .None
 }
 

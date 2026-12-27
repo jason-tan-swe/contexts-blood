@@ -1,0 +1,98 @@
+/// Times what the core does while the user waits, with 200 windows open.
+namespace bench
+
+const WINDOWS: u64 = 200
+const APPS: u64 = 40
+const ROUNDS: u64 = 1000
+/// The first ones let the buffers grow.
+const WARM_UP: u64 = 100
+const QUERIES: [str; 12] = ["s", "sl", "chr", "vsc", "phở", "inbox", "pull request", "switcher main", "excel plan", "quarterly plan second draft", "slakc", "zzzzzzzz"]
+/// The most that finding a query may take, from docs/requirements.md.
+const SEARCH_LIMIT_NS: u64 = 200_000
+/// Something else may keep the machine busy for a moment, so what is too slow gets this many tries.
+const TRIES: u64 = 4
+
+/// Names and titles as long as real ones, or with `more` behind each title.
+fn desk(more: str) -> core.World {
+    let names = ["Safari", "Google Chrome", "Visual Studio Code", "Mail", "Terminal", "Notes", "Slack", "Microsoft Excel"]
+    let titles = ["Inbox (3 messages) - work account", "Pull request 812: faster search by first letter", "main.rs - switcher - 3 changes", "Quarterly plan, second draft with comments", "Phở and other recipes for the weekend"]
+    let w = core.World.new()
+    w.apply(.ScanStarted)
+    for i in 0..APPS {
+        w.apply(.AppUpdated { app: bridge.App { id: bridge.AppId { pid: i.to_i32() + 1 }, name: "${names[i % names.len()]} $i", bundle_id: "test.app$i" } })
+    }
+    for i in 0..WINDOWS {
+        let id = bridge.WindowId { number: i.to_u32() + 1 }
+        w.apply(.WindowUpdated { window: bridge.Window { id, app: bridge.AppId { pid: (i % APPS).to_i32() + 1 }, title: "${titles[i % titles.len()]} $i$more" } })
+    }
+    w.apply(.AppFocused { app: bridge.AppId { pid: 1 } })
+    w.apply(.WindowFocused { window: bridge.WindowId { number: 1 } })
+    w.apply(.ScanEnded)
+    w
+}
+
+/// What one try took: the middle, and what 95 of 100 stayed within. Then how often memory was allocated.
+@derive(Copy)
+struct Took { middle: u64, most: u64, allocations: u64 }
+
+/// Times `step`, which does one thing that the user waits for.
+fn time(step: () -> ()) -> Took {
+    let times: Vec<u64> = []
+    let allocations: u64 = 0
+    for round in 0..ROUNDS + WARM_UP {
+        let heap = std.perf.heap_allocs()
+        let from = std.perf.now_ns()
+        step()
+        let took = std.perf.now_ns() - from
+        if round < WARM_UP { continue }
+        allocations += std.perf.heap_allocs() - heap
+        times.push(took)
+    }
+    times.sort()
+    Took { middle: times[times.len() / 2], most: times[times.len() * 95 / 100], allocations }
+}
+
+/// Times it until it is quick enough or has had its tries. Whether it was.
+fn check(name: str, limit_ns: u64, step: () -> ()) -> bool needs { std.sys.Stdio } {
+    let best = time(step)
+    for _ in 1..TRIES {
+        if best.most <= limit_ns { break }
+        let again = time(step)
+        if again.most < best.most { best = again }
+    }
+    let good = best.most <= limit_ns && best.allocations == 0
+    let verdict = if good { "ok  " } else { "SLOW" }
+    std.sys.Stdio.eprintln("$verdict $name: ${best.middle / 1000} µs, 95 of 100 within ${best.most / 1000} µs, ${best.allocations} allocations")
+    good
+}
+
+/// Finds what fits each query, as on a keystroke.
+fn search(name: str, w: core.World, limit_ns: u64) -> bool needs { std.sys.Stdio } {
+    let list = w.list(core.ListOptions {}, .None)
+    let s = core.Search.new()
+    let picks = core.Picks {}
+    for i in 0..core.MAX_PICKS { picks.all.push(core.Pick.saved("${i % 10}q$i", "test.app${i % APPS}", "")) }
+    for i in 0..QUERIES.len() { picks.all[i * 9].query = core.fold(QUERIES[i]) }
+    let out = core.List {}
+    s.fill(w, list, w.current_app(), [])
+    let good = true
+    for q in QUERIES {
+        for one_typo in [false, true] {
+            let quick = check("$name, \"$q\"${if one_typo { " with a typo" } else { "" }}", limit_ns, { =>
+                s.ask(q, one_typo)
+                s.prefer(w, picks, 100)
+                let _ = s.jump(.WhenUnique).is_some().black_box()
+                s.list_into(mut out)
+            })
+            if !quick { good = false }
+        }
+    }
+    good
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let usual = search("search", desk(""), SEARCH_LIMIT_NS)
+    // Far longer than usual, all 200 of them. That only has to stay unnoticed.
+    let long = search("search in long titles", desk(" and then some more words, as web pages like to have them in their titles, up to about 160 characters - Example"), 2 * SEARCH_LIMIT_NS)
+    if usual && long { 0 } else { 1 }
+}

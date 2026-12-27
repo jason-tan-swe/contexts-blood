@@ -1,0 +1,539 @@
+namespace core
+
+/// Windows as (app, title), the last used first, so that the user is in the first one. Windows are numbered
+/// from 1. An app without a title has no window.
+fn office(rows: Vec<(str, str)>) -> World {
+    let w = World {}
+    let names: Vec<str> = []
+    w.apply(.ScanStarted)
+    for r in rows { if !names.contains(r.0) { names.push(r.0.clone()) } }
+    for i in 0..names.len() { w.apply(.AppUpdated { app: an_app(i.to_i32() + 1, names[i]) }) }
+    let front = false
+    for i in 0..rows.len() {
+        if rows[i].1.is_empty() { continue }
+        let pid = (names.index_of(rows[i].0) ?? 0).to_i32() + 1
+        w.apply(.WindowUpdated { window: a_window(i.to_u32() + 1, pid, rows[i].1) })
+        if !front {
+            w.apply(.AppFocused { app: app_id(pid) })
+            w.apply(.WindowFocused { window: window_id(i.to_u32() + 1) })
+            front = true
+        }
+    }
+    w.apply(.ScanEnded)
+    w
+}
+
+fn searching(w: World, fixed: Vec<FixedLetter>) -> Search {
+    let s = Search.new()
+    s.fill(w, w.list(ListOptions {}, .None), w.current_app(), fixed)
+    s
+}
+
+fn results(s: Search) -> Vec<i64> {
+    let out = List {}
+    s.list_into(mut out)
+    shown(out)
+}
+
+/// The windows that `query` finds, the best first.
+fn finds(w: World, query: str) -> Vec<i64> {
+    let s = searching(w, [])
+    s.ask(query, false)
+    results(s)
+}
+
+fn typo(w: World, query: str) -> Vec<i64> {
+    let s = searching(w, [])
+    s.ask(query, true)
+    results(s)
+}
+
+/// Where `query` goes without Enter, as a window number, or 0.
+fn jumps(w: World, query: str, how: Jump) -> i64 {
+    let s = searching(w, [])
+    s.ask(query, false)
+    match s.jump(how) { .Some(.Window { id }) => id.number.to_i64(), .Some(.App { id }) => 0 - id.pid.to_i64(), .None => 0 }
+}
+
+fn always(c: str, app: str) -> FixedLetter {
+    let rule = Rule.new(.Some(app.clone()), .None)
+    FixedLetter { letter: fold(c), app: rule.unwrap_or(Rule { app: .None, title: .None }) }
+}
+
+/// The user is in Notes. Slack has two windows, and Finder none.
+fn busy() -> World {
+    office([
+        ("Notes", "Shopping"), ("Slack", "general - Acme"), ("Google Chrome", "Phở recipes"), ("Visual Studio Code", "main.blood"),
+        ("Slack", "Sam"), ("Safari", "Slack pricing"), ("Notes", "Ideas"), ("Finder", ""),
+    ])
+}
+
+test "an empty query lists everything, with the window that the user is in first" {
+    assert finds(busy(), "") == [1, 2, 3, 4, 5, 6, 7, -6]
+    assert finds(busy(), "  ") == [1, 2, 3, 4, 5, 6, 7, -6]
+}
+
+test "letters are found in the app's name and the title, in order but with gaps" {
+    let w = busy()
+    assert finds(w, "phr") == [3]
+    assert finds(w, "mblood") == [4]
+    // From the name and on into the title.
+    assert finds(w, "slgen") == [2]
+    assert finds(w, "zzz") == []
+    // The other way round it doesn't fit as one word, but as two.
+    assert finds(w, "gensl") == []
+    assert finds(w, "gen sl") == [2]
+    assert finds(w, "  SL   gen ") == [2]
+}
+
+test "accents and capitals don't matter, on either side" {
+    let w = office([("Notes", "x"), ("Éditeur", "Đà Nẵng"), ("Mail", "Straße")])
+    assert finds(w, "edi") == [2] && finds(w, "ÉDI") == [2]
+    assert finds(w, "da nang") == [2] && finds(w, "đà nẵng") == [2]
+    assert finds(w, "strasse") == [3]
+    assert finds(busy(), "pho") == [3] && finds(busy(), "phở") == [3]
+}
+
+test "words of other alphabets are found, too" {
+    let w = office([("Notes", "x"), ("Телеграм", "Привет"), ("Mail", "日本語")])
+    assert finds(w, "теле") == [2] && finds(w, "привет") == [2] && finds(w, "本語") == [3]
+    assert jumps(w, "т", .WhenUnique) == 2
+}
+
+test "word starts, acronyms and names rank higher" {
+    // The letters start words in the second one only.
+    assert finds(office([("Zzz", "x"), ("Preview", "ensconced"), ("Mail", "new sales call")]), "nsc") == [3, 2]
+    assert finds(office([("Zzz", "x"), ("Preview", "suitestep"), ("Mail", "cat TextEdit")]), "te") == [3, 2]
+    // A word that starts with all of it is better still.
+    assert finds(office([("Zzz", "x"), ("Mail", "tiny envelope"), ("Mail", "my tedium")]), "te") == [3, 2]
+    assert finds(office([("Zzz", "x"), ("Mail", "tedslack"), ("Mail", "my slack")]), "slack") == [3, 2]
+    assert finds(office([("Zzz", "x"), ("Mail", "atmsx"), ("Mail", "iTunesMusicStore")]), "tms") == [3, 2]
+    // The app's own name wins over a title that fits as well.
+    assert finds(office([("Zzz", "x"), ("Mail", "chart"), ("Chart", "Mail")]), "chrt") == [3, 2]
+    assert finds(office([("Zzz", "x"), ("Mail", "my chart x"), ("My Chart", "x")]), "chrt") == [3, 2]
+    // With equal scores, the one used last.
+    assert finds(office([("Zzz", "x"), ("Mail", "report"), ("Pages", "report")]), "report") == [2, 3]
+}
+
+test "an app whose name has a word that starts like the query comes before all titles" {
+    let w = office([("Notes", "x"), ("Mail", "do it"), ("Docker", "containers"), ("Safari", "Docs")])
+    assert finds(w, "do") == [3, 2, 4]
+    // Of the app that the user is in, the other windows come after the other apps.
+    assert finds(busy(), "s") == [2, 4, 5, 6]
+    assert finds(office([("Slack", "a"), ("Safari", "b"), ("Slack", "c")]), "s") == [2, 3, 1]
+    assert finds(office([("Slack", "a"), ("Notes", "b"), ("Slack", "c")]), "sl") == [3, 1]
+}
+
+test "a single letter lists the apps with such a word, and titles only when there is none" {
+    // "general" and "Google" both have a g, but only Google Chrome starts with one.
+    assert finds(busy(), "g") == [3]
+    assert finds(busy(), "x") == []
+    assert finds(busy(), "z") == []
+    assert finds(office([("Notes", "x"), ("Mail", "quote")]), "q") == [2]
+}
+
+test "one wrong character is forgiven when that is on, after everything that fits" {
+    let w = office([("Notes", "x"), ("Slack", "general"), ("Mail", "slaxk")])
+    // Wrong, one too many, and two that changed places.
+    assert typo(w, "slaxk") == [3, 2]
+    assert typo(w, "slacck") == [2]
+    assert typo(w, "salck") == [2]
+    assert typo(w, "slakc") == [2, 3]
+    assert finds(w, "salck") == []
+    // Not two, and not in a short word.
+    assert typo(w, "sxlxk") == [3] && typo(w, "sxxck") == []
+    assert typo(w, "zla") == []
+    // One for the whole query.
+    assert typo(w, "slxck gennral") == []
+    assert typo(w, "slack gennral") == [2] && typo(w, "slxck general") == [2]
+    // Letters of more than one byte count as one.
+    assert typo(office([("Notes", "x"), ("Mail", "привет")]), "прижет") == [2]
+    assert typo(office([("Notes", "x"), ("Mail", "привет")]), "при本вет") == [2]
+}
+
+/// `text` with the marked parts in brackets.
+fn marked(text: str, marks: Vec<(u64, u64)>) -> str {
+    let out = ""
+    let at: u64 = 0
+    for m in marks {
+        out = "$out${text[at..m.0]}[${text[m.0..m.1]}]"
+        at = m.1
+    }
+    "$out${text[at..]}"
+}
+
+/// How the first result for `query` is highlighted.
+fn highlight(app: str, title: str, query: str) -> str {
+    let s = searching(office([("Zzz", "zzz"), (app.clone(), title.clone())]), [])
+    s.ask(query, true)
+    let m = s.marks(0, app, title)
+    "${marked(app, m.name)} ${marked(title, m.title)}"
+}
+
+test "what fits is highlighted in the name and the title as macOS gave them" {
+    assert highlight("Slack", "general", "") == "Slack general"
+    assert highlight("Slack", "general", "sla") == "[Sla]ck general"
+    assert highlight("Google Chrome", "x", "ch") == "Google [Ch]rome x"
+    assert highlight("Slack", "general", "slgen") == "[Sl]ack [gen]eral"
+    assert highlight("Slack", "general", "gen sla") == "[Sla]ck [gen]eral"
+    assert highlight("Preview", "Phở bò.pdf", "pho bo") == "Preview [Phở] [bò].pdf"
+    // One letter that is compared as two, and an accent of its own.
+    assert highlight("Preview", "Straße 5", "strasse") == "Preview [Straße] 5"
+    assert highlight("Preview", "caf\u{65}\u{301} x", "cafe") == "Preview [caf\u{65}\u{301}] x"
+    // Without the wrong letter.
+    assert highlight("Preview", "general", "genxral") == "Preview [gen]e[ral]"
+}
+
+test "highlights are asked for by row" {
+    let s = searching(busy(), [])
+    s.ask("s", false)
+    assert s.marks(9, "a", "b").name == []
+    assert marked("Safari", s.marks(2, "Safari", "Slack pricing").name) == "[S]afari"
+    // Only the name counted for the jump.
+    assert s.marks(2, "Safari", "Slack pricing").title == []
+}
+
+test "a letter goes to the only app that has a word starting with it" {
+    let w = busy()
+    assert jumps(w, "g", .WhenUnique) == 3 && jumps(w, "c", .Never) == 0
+    // Google Chrome and Visual Studio Code both have a C, and S has Slack, Safari and Studio.
+    assert jumps(w, "c", .WhenUnique) == 0 && jumps(w, "s", .WhenUnique) == 0
+    assert jumps(w, "v", .WhenUnique) == 4
+    // Never by a letter inside a word, and never by a title.
+    assert jumps(w, "h", .WhenUnique) == 0 && jumps(w, "m", .WhenUnique) == 0
+    // To an app without a window, too.
+    assert jumps(w, "f", .WhenUnique) == -6
+    assert jumps(w, "", .WhenUnique) == 0 && jumps(w, "zz", .BestMatch) == 0
+}
+
+test "a letter reaches an app whose name begins with an invisible mark, or has a space of another kind" {
+    let w = office([("Notes", "x"), ("\u{200E}WhatsApp", "Chats"), ("Adobe\u{A0}Photoshop", "a.psd"), ("Mail", "work")])
+    assert jumps(w, "w", .WhenUnique) == 2 && jumps(w, "p", .WhenUnique) == 3
+    let s = searching(w, [always("z", "whatsapp")])
+    s.ask("z", false)
+    assert s.jump(.Never) == .Some(Target.Window { id: window_id(2) })
+}
+
+test "the app that the user is in doesn't count either when its window isn't listed" {
+    let w = office([("Slack", "Huddle"), ("Safari", "b"), ("Slack", "c")])
+    let .Some(rule) = Rule.new(.None, .Some("Huddle")) else { assert false; return }
+    let s = Search.new()
+    s.fill(w, w.list(ListOptions { ignore: [move rule] }, .None), w.current_app(), [])
+    s.ask("s", false)
+    assert results(s) == [2, 3] && s.jump(.WhenUnique) == .Some(Target.Window { id: window_id(2) })
+    assert s.jump(.BestMatch) == .Some(Target.Window { id: window_id(2) })
+    s.ask("", false)
+    assert results(s) == [2, 3]
+}
+
+test "a title that was picked before is never what a jump goes to" {
+    let w = office([("Notes", "x"), ("Slack", "general"), ("Slides", "Deck"), ("Mail", "x"), ("Mail", "y"), ("Safari", "Slack pricing")])
+    let picks = Picks {}
+    let .Some(safari) = w.app(app_id(5)) else { assert false; return }
+    // The names of Slack and Slides start like that, and only the title of Safari's window does.
+    picks.remember("sl", safari, w.window(window_id(6)))
+    let s = searching(w, [])
+    s.ask("sl", false)
+    s.prefer(w, picks, 3)
+    assert results(s)[0] == 6 && s.jump(.BestMatch) == .Some(Target.Window { id: window_id(2) })
+}
+
+test "apps count and not windows, and the window used last is opened" {
+    assert jumps(busy(), "sl", .WhenUnique) == 2
+}
+
+test "more letters narrow it down until one app is left" {
+    let w = office([("Notes", "x"), ("Slides", "Deck"), ("Slack", "general"), ("Safari", "a"), ("Safari Technology Preview", "b")])
+    assert jumps(w, "s", .WhenUnique) == 0 && jumps(w, "sl", .WhenUnique) == 0
+    assert jumps(w, "sla", .WhenUnique) == 3
+    // One name goes on where the other ends, so only more of it can tell them apart.
+    assert jumps(w, "safari", .WhenUnique) == 0
+    assert jumps(w, "safari t", .WhenUnique) == 5
+    assert jumps(w, "tech", .WhenUnique) == 5
+}
+
+test "the app that the user is in counts only when nothing else fits, and then its next window is meant" {
+    assert jumps(office([("Slack", "a"), ("Safari", "b"), ("Slack", "c")]), "s", .WhenUnique) == 2
+    assert jumps(office([("Slack", "a"), ("Safari", "b"), ("Slack", "c")]), "s", .BestMatch) == 2
+    assert jumps(busy(), "n", .WhenUnique) == 7
+    // It has no other.
+    assert jumps(office([("Slack", "a"), ("Notes", "b")]), "s", .WhenUnique) == 1
+}
+
+test "always the best match goes to the usual pick, or the app used last" {
+    let w = busy()
+    assert jumps(w, "s", .BestMatch) == 2 && jumps(w, "c", .BestMatch) == 3
+    let s = searching(w, [])
+    let picks = Picks {}
+    let .Some(safari) = w.app(app_id(5)) else { assert false; return }
+    picks.remember("s", safari, w.window(window_id(6)))
+    s.ask("s", false)
+    s.prefer(w, picks, 3)
+    assert s.jump(.BestMatch) == .Some(Target.Window { id: window_id(6) })
+    assert s.jump(.WhenUnique) is .None
+}
+
+test "a space first turns the jump off, and finds everything" {
+    let w = busy()
+    for how in [Jump.WhenUnique, .BestMatch] { assert jumps(w, " g", how) == 0 && jumps(w, " slack", how) == 0 }
+    let s = searching(w, [always("g", "Google Chrome")])
+    s.ask(" g", false)
+    assert s.jump(.WhenUnique) is .None
+    // "general" too, and "Shopping".
+    assert results(s).len() == 4 && results(s)[0] == 3
+    // A fixed letter has no say then.
+    let other = searching(w, [always("g", "Safari")])
+    other.ask(" g", false)
+    assert results(other)[0] == 3
+}
+
+test "a fixed letter goes to its app whatever else is open, in every mode" {
+    let w = busy()
+    for how in [Jump.WhenUnique, .Never, .BestMatch] {
+        let s = searching(w, [always("S", "slack"), always("x", "test.google chrome")])
+        s.ask("s", false)
+        assert s.jump(how) == .Some(Target.Window { id: window_id(2) })
+        s.ask("X", false)
+        assert s.jump(how) == .Some(Target.Window { id: window_id(3) })
+        // It leads the list, too, for Fast Search and for when Enter is pressed anyway, and no pick changes that.
+        assert results(s)[0] == 3
+        let picks = Picks {}
+        let .Some(safari) = w.app(app_id(5)) else { assert false; return }
+        picks.remember("s", safari, w.window(window_id(6)))
+        s.ask("s", false)
+        s.prefer(w, picks, 3)
+        assert results(s) == [2, 4, 5, 6]
+        // Only the letter alone.
+        s.ask("sa", false)
+        assert s.jump(.Never) is .None
+    }
+}
+
+test "a fixed letter for an app that isn't running opens nothing, and the letter waits for Enter" {
+    let w = busy()
+    let s = searching(w, [always("g", "Ghostty")])
+    s.ask("g", false)
+    assert s.jump(.WhenUnique) is .None && s.jump(.BestMatch) is .None
+    assert results(s) == [3]
+    // Of two that are running, the first one in the settings has it.
+    let both = searching(w, [always("g", "Safari"), always("g", "Slack")])
+    both.ask("g", false)
+    assert both.jump(.WhenUnique) == .Some(Target.Window { id: window_id(6) })
+    // Another app with the same letter takes over when it is running.
+    let two = searching(w, [always("g", "Ghostty"), always("g", "Slack")])
+    two.ask("g", false)
+    assert two.jump(.WhenUnique) == .Some(Target.Window { id: window_id(2) })
+}
+
+test "a fixed letter for the app that the user is in goes to its next window" {
+    let s = searching(busy(), [always("s", "Notes")])
+    s.ask("s", false)
+    assert s.jump(.WhenUnique) == .Some(Target.Window { id: window_id(7) })
+}
+
+test "what was chosen for a query comes first next time, for the same query only" {
+    let w = busy()
+    let s = searching(w, [])
+    let picks = Picks {}
+    let .Some(slack) = w.app(app_id(2)) else { assert false; return }
+    picks.remember("s", slack, w.window(window_id(5)))
+    s.ask("S", false)
+    s.prefer(w, picks, 1)
+    assert results(s) == [5, 2, 4, 6]
+    s.ask("sl", false)
+    s.prefer(w, picks, 3)
+    assert results(s)[0] == 2
+    // Characters count, and not bytes.
+    let cyrillic = office([("Zzz", "x"), ("Notes", "фото"), ("Mail", "фото")])
+    let .Some(mail) = cyrillic.app(app_id(3)) else { assert false; return }
+    picks.remember("ф", mail, cyrillic.window(window_id(3)))
+    let c = searching(cyrillic, [])
+    c.ask("ф", false)
+    c.prefer(cyrillic, picks, 1)
+    assert results(c) == [3, 2]
+    // Too long to be remembered, or switched off.
+    s.ask("s", false)
+    s.prefer(w, picks, 0)
+    assert results(s)[0] == 2
+    // The last choice counts, and there is one for each query.
+    picks.remember("s", slack, w.window(window_id(2)))
+    assert picks.all.len() == 2 && picks.revision == 3
+}
+
+test "a pick finds its window again by its title, and then the app, after a restart" {
+    let w = busy()
+    let picks = Picks { all: [Pick { query: "s", app: "test.slack", title: "sam" }] }
+    let s = searching(w, [])
+    s.ask("s", false)
+    s.prefer(w, picks, 3)
+    assert results(s)[0] == 5
+    picks.all[0].title = "long gone"
+    s.ask("s", false)
+    s.prefer(w, picks, 3)
+    assert results(s)[0] == 2
+    // The app has no such window and nothing else fits it, so nothing changes.
+    picks.all[0].app = "test.gone"
+    s.ask("s", false)
+    s.prefer(w, picks, 3)
+    assert results(s) == [2, 4, 5, 6]
+}
+
+test "a pick knows its window by more than the title while the app runs" {
+    let w = office([("Notes", "x"), ("Terminal", "zsh"), ("Terminal", "zsh"), ("Terminal", "vim")])
+    let .Some(terminal) = w.app(app_id(2)) else { assert false; return }
+    let picks = Picks {}
+    picks.remember("t", terminal, w.window(window_id(3)))
+    let s = searching(w, [])
+    s.ask("t", false)
+    s.prefer(w, picks, 3)
+    assert results(s) == [3, 2, 4]
+    // Its title changed meanwhile, and another has the old one now.
+    w.apply(.WindowUpdated { window: a_window(3, 2, "make") })
+    s.ask("t", false)
+    s.prefer(w, picks, 3)
+    assert results(s) == [3, 2, 4]
+}
+
+test "a pick of an app without a window finds that app again" {
+    let w = office([("Notes", "x"), ("Finder", "")])
+    let .Some(finder) = w.app(app_id(2)) else { assert false; return }
+    let picks = Picks {}
+    picks.remember("fi", finder, .None)
+    assert picks.all[0].fits(finder, .None) == 2 && picks.all[0].title == ""
+}
+
+test "with several words, all of them count for the order" {
+    // The second word fits both the same, and the first fits the older one better.
+    assert finds(office([("Zzz", "x"), ("Mail", "aplan report"), ("Mail", "plan report")]), "plan rep") == [3, 2]
+    assert finds(office([("Zzz", "x"), ("Mail", "report aplan"), ("Mail", "report plan")]), "plan rep") == [3, 2]
+}
+
+test "a pick doesn't bring up the window or the app that the user is in" {
+    let w = office([("Slack", "a"), ("Safari", "b"), ("Slack", "c")])
+    let picks = Picks {}
+    let .Some(slack) = w.app(app_id(1)) else { assert false; return }
+    picks.remember("s", slack, w.window(window_id(3)))
+    let s = searching(w, [])
+    s.ask("s", false)
+    s.prefer(w, picks, 3)
+    assert results(s) == [2, 3, 1]
+    // Nor when it is the only app.
+    let alone = office([("Slack", "a"), ("Notes", "b"), ("Slack", "c")])
+    let only = searching(alone, [])
+    picks.remember("s", slack, alone.window(window_id(1)))
+    only.ask("s", false)
+    only.prefer(alone, picks, 3)
+    assert results(only) == [3, 1]
+}
+
+test "with one app left, the jump goes to the window used last, whatever was picked before" {
+    let w = busy()
+    let picks = Picks {}
+    let .Some(slack) = w.app(app_id(2)) else { assert false; return }
+    picks.remember("sl", slack, w.window(window_id(5)))
+    let s = searching(w, [])
+    s.ask("sl", false)
+    s.prefer(w, picks, 3)
+    assert results(s)[0] == 5 && s.jump(.WhenUnique) == .Some(Target.Window { id: window_id(2) })
+}
+
+test "only the first part of an endless title is searched" {
+    let long = ""
+    for _ in 0..100 { long.push("a ") }
+    let w = office([("Notes", "x"), ("Safari", "$long zebra $long yellow")])
+    assert finds(w, "zebra") == [2] && finds(w, "yellow") == []
+    let s = searching(w, [])
+    s.ask("zebra", false)
+    assert marked("$long zebra", s.marks(0, "Safari", "$long zebra").title) == "$long [zebra]"
+    // The first part ends in the middle of a letter here, which is still found.
+    let odd = ""
+    for _ in 0..61 { odd.push("жы") }
+    assert finds(office([("Notes", "x"), ("Safari", "x${odd}щ")]), "ж щ") == [2]
+}
+
+test "the oldest picks go when there are too many" {
+    let w = busy()
+    let picks = Picks {}
+    let .Some(slack) = w.app(app_id(2)) else { assert false; return }
+    for i in 0..MAX_PICKS + 5 { picks.remember("q$i", slack, .None) }
+    assert picks.all.len() == MAX_PICKS && picks.all[0].query == "q5"
+}
+
+test "a keystroke allocates nothing once the buffers have grown" {
+    let rows: Vec<(str, str)> = []
+    for i in 0..200u64 { rows.push(("App ${i % 40}", "Window $i of the project, chapter ${i * 7}")) }
+    let w = office(rows)
+    let s = searching(w, [])
+    let picks = Picks {}
+    let list = List {}
+    let used: Vec<u64> = []
+    // The second time around everything has its size.
+    for _ in 0..2 {
+        for q in ["", "a", "ap", "app 3", "wndw", "chapter", "project 1", "wimdow", " a"] {
+            let before = std.perf.heap_allocs()
+            s.ask(q, true)
+            s.prefer(w, picks, 3)
+            let _ = s.jump(.WhenUnique)
+            s.list_into(mut list)
+            used.push(std.perf.heap_allocs() - before)
+        }
+    }
+    let second: u64 = 0
+    for n in used[9..] { second += n }
+    assert second == 0
+}
+
+fn some_text(mut t: std.Tape, most: u64) -> str {
+    let out = ""
+    let from = "aabc é"
+    let letters: Vec<str> = [std.text.from_scalar(c) for c in from.chars()]
+    for _ in 0..t.pick(most) { out.push(letters[t.pick(letters.len())]) }
+    out
+}
+
+priv fn in_order(word: str, text: str) -> bool {
+    let at: u64 = 0
+    for i in 0..text.len() { if at < word.len() && text.byte(i) == word.byte(at) { at += 1 } }
+    at == word.len()
+}
+
+/// Every word of the query, letter after letter, is somewhere in the name and the title, or it isn't found. With a
+/// space first, no jump gets in the way.
+fn finds_exactly(mut t: std.Tape) -> bool {
+    let rows: Vec<(str, str)> = [("Zzz", "zzz")]
+    for i in 0..4u64 { rows.push(("$i${some_text(mut t, 5)}", "w${some_text(mut t, 12)}")) }
+    let w = office(rows)
+    let query = " ${some_text(mut t, 6)}"
+    let expected: Vec<i64> = []
+    let words: Vec<str> = [x.clone() for x in fold(query).split(" ") if !x.is_empty()]
+    for i in 0..rows.len() {
+        let text = fold("${rows[i].0} ${rows[i].1}")
+        let all = true
+        for x in words { if !in_order(x, text) { all = false } }
+        if all { expected.push(i.to_i64() + 1) }
+    }
+    let found = finds(w, query)
+    found.sort()
+    found == expected
+}
+
+test "what is found is exactly what has the letters in order" {
+    verify.property(name: "finds exactly", seed: 9, trials: 3000) { mut t => finds_exactly(mut t) }
+}
+
+/// One wrong character is forgiven exactly when the word fits without one of its characters.
+fn forgives_one(mut t: std.Tape) -> bool {
+    let title = "w${some_text(mut t, 12)}"
+    let word = fold(some_text(mut t, 9).replace(" ", "b"))
+    let w = office([("Zzz", "zzz"), ("1", title.clone())])
+    let text = fold("1 $title")
+    let fits = word.is_empty() || in_order(word, text)
+    if !fits && word.len() >= 4 {
+        for k in 0..word.len() { if in_order("${word[..k]}${word[k + 1..]}", text) { fits = true } }
+    }
+    typo(w, " $word").contains(2) == fits
+}
+
+test "with one typo allowed, exactly what fits without one character is found, too" {
+    verify.property(name: "forgives one", seed: 10, trials: 3000) { mut t => forgives_one(mut t) }
+}

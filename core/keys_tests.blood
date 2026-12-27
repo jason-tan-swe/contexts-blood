@@ -93,3 +93,10 @@ test "two shortcuts overlap when one press fits both" {
     }
     assert !chord("command+a").overlaps(chord("command+b"))
 }
+
+test "a text field uses what types, deletes or moves the cursor" {
+    for name in ["a", "0", "space", "comma", "keypad-5", "keypad-plus", "backspace", "forward-delete", "left", "right", "home", "end"] {
+        assert chord(name).key.edits_text()
+    }
+    for name in ["tab", "enter", "keypad-enter", "escape", "up", "down", "page-up", "f5", "key-93"] { assert !chord(name).key.edits_text() }
+}

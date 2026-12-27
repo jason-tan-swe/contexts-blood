@@ -29,7 +29,7 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
             return
         }
         .Ignore => {
-            e.world.ignored.push(a.key())
+            e.world.ignored.push(a.key().to_owned())
             e.world.revision += 1
             e.follow()
             return
@@ -41,7 +41,7 @@ fn Engine.on_item(mut e: Engine, target: Target, action: ItemAction) needs { bri
             return
         }
         .Pause => {
-            let key = a.key()
+            let key = a.key().to_owned()
             if e.paused_apps.contains(key) { e.paused_apps.retain { k => k != key } } else { e.paused_apps.push(key) }
             e.notice_pause()
             return
