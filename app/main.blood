@@ -11,7 +11,7 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
     defer runner.close()
     let model = Model.new(files.look() ?? core.Settings.default())
     files.tell()
-    model.engine.picks = files.picks()
+    files.restore(mut model.engine)
     let look_at = Desk.now() + LOOK_EVERY
     let started = false
     let until = Desk.now() + CHECK_SECONDS.to_u64() * 1_000_000_000
@@ -44,7 +44,7 @@ fn run(check: bool, move files: Files) -> u8 needs { bridge.Mac, Desk, ui.Window
         if model.quitting { return 0 }
         if check && (model.engine.ready || Desk.now() >= until) { return if model.engine.ready { 0 } else { 1 } }
     }
-    files.save(model.engine.picks)
+    files.save(model.engine)
     0
 }
 

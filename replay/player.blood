@@ -1,0 +1,306 @@
+/// Plays a session script: what the user does, and what should come of it. `docs/sessions.md` explains the lines.
+namespace replay
+
+/// The script and the switcher disagree, or a line makes no sense.
+@derive(Eq, Show)
+pub struct Wrong { pub line: u32, pub reason: str }
+
+priv struct Player {
+    engine: core.Engine
+    now: u64 = 0
+    /// The line that is playing.
+    line: u32 = 0
+    apps: Vec<(str, bridge.AppId)> = []
+    windows: Vec<(str, bridge.WindowId)> = []
+    held: bridge.Modifiers = bridge.Modifiers { bits: 0 }
+    fingers: Vec<(f32, f32)> = []
+    /// How many of the commands sent have been looked at.
+    looked: u64 = 0
+    /// Until when the Mac drops what is typed.
+    dropping: u64 = 0
+    /// What was typed while no search was open, and nothing dropped it.
+    landed: str = ""
+}
+
+priv const MS: u64 = 1_000_000
+
+pub fn play(script: str) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
+    let lines: Vec<str> = script.split("\n")
+    let (settings, first) = read_settings(lines)?
+    for shortcut in [bridge.SystemShortcut.NextApp, .PreviousApp, .NextWindow, .Spotlight, .PreviousInputSource] {
+        bridge.Mac.FakeControl.emit(.SystemShortcutChanged { shortcut, enabled: true })
+    }
+    let p = Player { engine: core.Engine.new(move settings) }
+    p.wake()
+    let i = first
+    while i < lines.len() {
+        p.line = i.to_u32() + 1
+        let line = lines[i].trim_end()
+        i += 1
+        if line.is_empty() || line.starts_with("#") { continue }
+        // What belongs to a line stands below it, further in.
+        let block: Vec<str> = []
+        while i < lines.len() && lines[i].starts_with("  ") {
+            block.push(lines[i].trim())
+            i += 1
+        }
+        p.act(line, block)?
+    }
+    if !p.landed.is_empty() { fail Wrong { line: p.line, reason: "at the end, \"${p.landed}\" was typed into the app in front" } }
+}
+
+/// The settings at the top of the script, and the index of the line after them.
+priv fn read_settings(lines: Vec<str>) -> (core.Settings, u64) fails { Wrong } {
+    let i: u64 = 0
+    while i < lines.len() && (lines[i].trim().is_empty() || lines[i].starts_with("#")) { i += 1 }
+    if i == lines.len() || lines[i].trim_end() != "settings" { return (core.Settings.default(), i) }
+    let from = i + 1
+    let text = ""
+    i = from
+    while i < lines.len() && (lines[i].starts_with("  ") || lines[i].trim().is_empty()) {
+        text.push(lines[i].trim())
+        text.push("\n")
+        i += 1
+    }
+    let s = try { core.Settings.parse(text)? } catch {
+        core.Mistakes { all } => fail Wrong { line: from.to_u32() + all[0].line, reason: all[0].reason.clone() }
+    }
+    (s, i)
+}
+
+priv fn Player.act(mut p: Player, line: str, block: Vec<str>) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
+    let words = line.split(" ")
+    let what = words[0].clone()
+    let rest = line[what.len()..].trim()
+    if what != "list" && !block.is_empty() { fail Wrong { line: p.line, reason: "nothing goes below \"$what\"" } }
+    match what {
+        "open" => p.open(rest)
+        "close" => bridge.Mac.FakeControl.close_window(p.window(rest)?)
+        "focus" => bridge.Mac.FakeControl.focus_window(p.window(rest)?)
+        "quit" => bridge.Mac.FakeControl.quit_app(p.app(rest)?)
+        // The Mac layer had to drop the news.
+        "release-unheard" => {
+            p.hold(bridge.Modifiers { bits: 0 })
+            bridge.Mac.FakeControl.lose_waiting()
+        }
+        "hold" => p.hold(p.modifiers(rest)?.states()[0])
+        "release" => p.hold(bridge.Modifiers { bits: 0 })
+        "press" => p.press(rest)?
+        "type" => p.type_in(rest)
+        "delete" => {
+            let n = p.number(rest)?
+            for _ in 0..n.to_u64() {
+                let query = p.engine.panel.query.clone()
+                if !p.engine.panel.searching || query.is_empty() { fail Wrong { line: p.line, reason: "there is nothing to delete" } }
+                let end = query.len() - 1
+                while !query.is_char_boundary(end) { end -= 1 }
+                p.step(.Typed { text: "${query[..end]}" })
+            }
+        }
+        "click" => p.step(.Click { target: p.target(rest)? })
+        "point" => p.step(.Point { target: p.target(rest)? })
+        "scroll" => p.step(.Scroll { by: p.number(rest)?.to_i64() })
+        "elsewhere" => p.step(.Dismiss)
+        "wait" => p.wait(p.number(rest)?.to_u64() * MS)
+        "fingers" => p.land(words)?
+        "slide" => p.slide(words)?
+        "lift" => p.lift()
+        "list" => p.expect_list(rest, block)?
+        "front" => p.expect_front(rest)?
+        "landed" => {
+            if p.landed != rest { fail Wrong { line: p.line, reason: "\"${p.landed}\" was typed into the app" } }
+            p.landed = ""
+        }
+        _ => fail Wrong { line: p.line, reason: "there is no step \"$what\"" }
+    }
+    p.wake()
+    if what != "type" && what != "landed" && !p.landed.is_empty() {
+        fail Wrong { line: p.line, reason: "before this, \"${p.landed}\" was typed into the app in front" }
+    }
+}
+
+// What the user does.
+
+priv fn Player.step(mut p: Player, input: core.Input) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    p.engine.step(input, p.now)
+    let sent = bridge.Mac.FakeControl.sent()
+    for i in p.looked..sent.len() { if sent[i] is .HoldKeys { ms } { p.dropping = p.now + ms.to_u64() * MS } }
+    p.looked = sent.len()
+}
+
+priv fn Player.wake(mut p: Player) needs { bridge.Mac, bridge.Mac.FakeControl } { p.step(.Wake) }
+
+priv fn Player.wait(mut p: Player, ns: u64) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    let end = p.now + ns
+    while p.engine.wake_at() is .Some(at) && at <= end {
+        p.now = std.num.max(at, p.now)
+        p.wake()
+    }
+    p.now = end
+}
+
+/// `open App` or `open App | Title`.
+priv fn Player.open(mut p: Player, text: str) needs { bridge.Mac.FakeControl } {
+    let parts = text.split(" | ")
+    let name = parts[0].clone()
+    let id = match p.apps.find_index({ a => a.0 == name }) {
+        .Some(i) => p.apps[i].1
+        .None => {
+            let id = bridge.Mac.FakeControl.open_app(name)
+            p.apps.push((name, id))
+            id
+        }
+    }
+    if parts.len() > 1 { p.windows.push((parts[1].clone(), bridge.Mac.FakeControl.open_window(id, parts[1]))) }
+}
+
+priv fn Player.hold(mut p: Player, held: bridge.Modifiers) needs { bridge.Mac.FakeControl } {
+    p.held = held
+    bridge.Mac.FakeControl.emit(.ModifiersChanged { held, time_ns: p.now })
+}
+
+/// Presses a key with what is held. It goes where macOS would send it: to a shortcut that the app has registered,
+/// to a key that it has claimed, or to the panel.
+priv fn Player.press(mut p: Player, text: str) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
+    let .Some(key) = core.Key.named(text) else { fail Wrong { line: p.line, reason: "\"$text\" is not a key" } }
+    for h in p.engine.hotkeys() {
+        let mods = core.Mods {}
+        if h.command { mods = mods.with(core.COMMAND) }
+        if h.option { mods = mods.with(core.OPTION) }
+        if h.control { mods = mods.with(core.CONTROL) }
+        if h.shift { mods = mods.with(core.SHIFT) }
+        if h.code == key.code && mods.matches(p.held) {
+            p.step(.Hotkey { id: h.id })
+            return
+        }
+    }
+    let sent = bridge.Mac.FakeControl.sent()
+    let claimed = false
+    for c in sent {
+        if c is .ClaimKeys { held, keys, on } && held == p.held {
+            let same = match keys { .One { code } => code == key.code, .LettersAndDigits => text.len() == 1 }
+            if same { claimed = on }
+        }
+    }
+    if claimed {
+        let press = bridge.KeyPress { code: key.code, text: if text.len() == 1 { text.clone() } else { "" }, held: p.held, repeat: false, time_ns: p.now }
+        bridge.Mac.FakeControl.emit(.KeyPressed { press })
+        return
+    }
+    if !p.engine.panel.open { fail Wrong { line: p.line, reason: "nothing of the switcher takes \"$text\" now" } }
+    p.step(.Press { key, mods: core.Mods { bits: p.held.bits }.either_side().without(core.FN), repeat: false })
+}
+
+/// Types one character after the other, all at the same moment. They go into the search while one is open.
+priv fn Player.type_in(mut p: Player, text: str) needs { bridge.Mac, bridge.Mac.FakeControl } {
+    let letters = if text.starts_with("\"") && text.ends_with("\"") && text.len() > 1 { text[1..text.len() - 1].clone() } else { text.clone() }
+    for c in letters.chars() {
+        let query = p.engine.panel.query.clone()
+        query.push_char(c)
+        if p.engine.panel.open && p.engine.panel.searching {
+            p.step(.Typed { text: query })
+        } else if p.now >= p.dropping {
+            p.landed.push_char(c)
+        }
+    }
+}
+
+/// `fingers 0.1,0.95 0.2,0.95`: these land, in this order.
+priv fn Player.land(mut p: Player, words: Vec<str>) needs { bridge.Mac.FakeControl } fails { Wrong } {
+    for w in words[1..] {
+        let at = w.split(",")
+        if at.len() != 2 { fail Wrong { line: p.line, reason: "a finger is \"x,y\"" } }
+        p.fingers.push((p.number(at[0])?, p.number(at[1])?))
+        p.touch(p.fingers.len() - 1, .Began)
+    }
+}
+
+/// `slide 0.05 -0.1`: all fingers go this far to the right and this far up, in ten steps.
+priv fn Player.slide(mut p: Player, words: Vec<str>) needs { bridge.Mac, bridge.Mac.FakeControl } fails { Wrong } {
+    if words.len() != 3 { fail Wrong { line: p.line, reason: "a slide is how far to the right and how far up" } }
+    let x = p.number(words[1])? / 10.0
+    let y = p.number(words[2])? / 10.0
+    for _ in 0..10u64 {
+        for i in 0..p.fingers.len() {
+            p.fingers[i] = (p.fingers[i].0 + x, p.fingers[i].1 + y)
+            p.touch(i, .Moved)
+        }
+        p.wake()
+    }
+}
+
+priv fn Player.lift(mut p: Player) needs { bridge.Mac.FakeControl } {
+    for i in 0..p.fingers.len() { p.touch(i, .Ended) }
+    p.fingers.clear()
+}
+
+priv fn Player.touch(p: Player, i: u64, phase: bridge.TouchPhase) needs { bridge.Mac.FakeControl } {
+    bridge.Mac.FakeControl.emit(.Touched { touch: bridge.Touch { finger: i.to_u32() + 1, phase, x: p.fingers[i].0, y: p.fingers[i].1, time_ns: p.now } })
+}
+
+// What should come of it.
+
+/// `list` with a row for each item below it, `> ` before the selected one. `list closed` when there is none.
+priv fn Player.expect_list(p: Player, how: str, block: Vec<str>) fails { Wrong } {
+    let panel = p.engine.panel
+    let now: Vec<str> = []
+    if panel.open {
+        for i in 0..panel.list.items.len() {
+            let mark = if i == panel.selected { "> " } else { "" }
+            now.push("$mark${p.name(panel.list.items[i].target)}")
+        }
+    }
+    let state = if !panel.open { "closed" } else if !panel.visible { "hidden" } else if panel.searching { "for ${panel.query}".trim_end().clone() } else { "" }
+    if state == how && now == block { return }
+    let rows = ""
+    for r in now { rows.push("\n  $r") }
+    fail Wrong { line: p.line, reason: "the list is ${if state.is_empty() { "open" } else { state }}$rows" }
+}
+
+/// What the user is in.
+priv fn Player.expect_front(p: Player, name: str) fails { Wrong } {
+    let now = match p.engine.world.current() { .Some(t) => p.name(t), .None => "nothing" }
+    if now != name { fail Wrong { line: p.line, reason: "in front is $now" } }
+}
+
+/// `App | Title`, or `App` for one without a window.
+priv fn Player.name(p: Player, t: core.Target) -> str {
+    match t {
+        .Window { id } => match p.engine.world.window(id) {
+            .Some(w) => {
+                let title = w.window.title.clone()
+                let app = w.window.app
+                "${match p.engine.world.app(app) { .Some(a) => a.app.name.clone(), .None => "?" }} | $title"
+            }
+            .None => "a window that is gone"
+        }
+        .App { id } => match p.engine.world.app(id) { .Some(a) => a.app.name.clone(), .None => "an app that is gone" }
+    }
+}
+
+// Reading a line.
+
+priv fn Player.number(p: Player, text: str) -> f32 fails { Wrong } {
+    try { std.num.parse_f64(text)?.to_f32() } catch { _ => fail Wrong { line: p.line, reason: "\"$text\" is not a number" } }
+}
+
+priv fn Player.modifiers(p: Player, text: str) -> core.Mods fails { Wrong } {
+    try { core.Mods.parse(text)? } catch { core.BadShortcut { reason } => fail Wrong { line: p.line, reason } }
+}
+
+priv fn Player.app(p: Player, name: str) -> bridge.AppId fails { Wrong } {
+    for a in p.apps { if a.0 == name { return a.1 } }
+    fail Wrong { line: p.line, reason: "there is no app \"$name\"" }
+}
+
+/// By its title alone.
+priv fn Player.window(p: Player, title: str) -> bridge.WindowId fails { Wrong } {
+    for w in p.windows { if w.0 == title { return w.1 } }
+    fail Wrong { line: p.line, reason: "there is no window \"$title\"" }
+}
+
+/// An item of the open list, as `list` writes it.
+priv fn Player.target(p: Player, name: str) -> core.Target fails { Wrong } {
+    for i in p.engine.panel.list.items { if p.name(i.target) == name { return i.target } }
+    fail Wrong { line: p.line, reason: "\"$name\" isn't in the list" }
+}

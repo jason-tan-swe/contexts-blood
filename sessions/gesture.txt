@@ -1,0 +1,37 @@
+# Two fingers slide down from a top corner. The selection follows, and lifting switches.
+open Notes | Ideas
+open Mail | Draft
+open Mail | Inbox
+
+fingers 0.05,0.95 0.15,0.95
+slide 0 -0.09
+list
+  Mail | Inbox
+  > Mail | Draft
+  Notes | Ideas
+slide 0 -0.06
+list
+  Mail | Inbox
+  Mail | Draft
+  > Notes | Ideas
+lift
+list closed
+front Notes | Ideas
+
+# From the middle, or to the side, it is no gesture.
+fingers 0.45,0.95 0.55,0.95
+slide 0 -0.3
+list closed
+lift
+fingers 0.9,0.95 0.95,0.95
+slide -0.3 0
+list closed
+lift
+
+# Escape cancels, and lifting then does nothing.
+fingers 0.9,0.95 0.95,0.95
+slide 0 -0.09
+press escape
+list closed
+lift
+front Notes | Ideas

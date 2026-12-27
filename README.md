@@ -28,6 +28,7 @@ that you want to change, into `~/.config/contexts-blood/settings.toml`. The runn
 - [Architecture](docs/architecture.md)
 - [Blood and the UI copy](docs/toolchain.md)
 - [What the probe found](docs/probe.md)
+- [Session scripts](docs/sessions.md)
 - [The review cycle](docs/review-cycle.md)
 
 The files under `pkg/` come from Blood and keep its [MIT licence](pkg/LICENSE).

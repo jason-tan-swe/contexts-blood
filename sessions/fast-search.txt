@@ -1,0 +1,31 @@
+# Fast Search: hold Fn, type a letter or two, let go.
+settings
+  [search]
+  fast = ["fn"]
+open Safari | News
+open Notes | Ideas
+open Mail | Inbox
+
+hold fn
+press n
+list for n
+  > Notes | Ideas
+release
+list closed
+front Notes | Ideas
+# Two letters, and the selection can go on before letting go.
+hold fn
+press s
+press a
+list for sa
+  > Safari | News
+  Notes | Ideas
+press down
+press up
+release
+front Safari | News
+hold fn
+press m
+press escape
+release
+front Safari | News

@@ -1,0 +1,27 @@
+# A fixed letter switches at once whatever else is open, and never opens an app.
+settings
+  [search.fixed-letters]
+  s = "Slack"
+  t = "Terminal"
+open Safari | News
+open Slack | general
+open TextEdit | Letter
+open Mail | Inbox
+
+hold command
+press space
+release
+type s
+list closed
+front Slack | general
+wait 300
+
+# Terminal isn't running, so T is an ordinary letter that waits for Enter.
+hold command
+press space
+release
+type t
+list for t
+  > TextEdit | Letter
+press enter
+front TextEdit | Letter

@@ -1,0 +1,41 @@
+namespace bench
+
+priv struct StillState { events: Vec<bridge.Event> = [], next: u64 = 0, sent: u64 = 0 }
+
+/// The bench's side of `Still`.
+service Feed {
+    fn push(event: bridge.Event)
+}
+
+/// A Mac that keeps nothing that is over, so that all that grows is the core's. It answers what the engine waits
+/// for: how a command ended, which modifiers are held, and which window has the keyboard.
+layer Still(): bridge.Mac, Feed {
+    let state: std.sync.Mutex<StillState> = std.sync.Mutex.new(StillState {})
+
+    fn wake_fd() -> i32 { -1 }
+    fn next() -> Option<bridge.Event> {
+        state.with { mut s =>
+            if s.next == s.events.len() {
+                s.events.clear()
+                s.next = 0
+                return .None
+            }
+            s.next += 1
+            .Some(s.events[s.next - 1].clone())
+        }
+    }
+    fn send(command: bridge.Command) -> bridge.Ticket {
+        state.with { mut s =>
+            s.sent += 1
+            if command is .SetWatch { watch: .Modifiers, .. } { s.events.push(.ModifiersChanged { held: bridge.Modifiers { bits: bridge.LEFT_COMMAND }, time_ns: 0 }) }
+            if command is .RaiseWindow { window } {
+                s.events.push(.AppFocused { app: owner(window.number.to_u64() - 1) })
+                s.events.push(.WindowFocused { window })
+            }
+            let ticket = bridge.Ticket { number: s.sent }
+            s.events.push(.Done { ticket, outcome: .Ok })
+            ticket
+        }
+    }
+    fn push(event: bridge.Event) { state.with { mut s => s.events.push(event.clone()) } }
+}

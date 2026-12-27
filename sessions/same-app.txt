@@ -1,0 +1,27 @@
+# Command-Backquote: only the windows of the app that the user is in.
+open Notes | Ideas
+open Mail | Draft
+open Notes | Shopping
+open Notes | Recipes
+
+hold command
+press backquote
+list
+  Notes | Recipes
+  > Notes | Shopping
+  Notes | Ideas
+press backquote
+release
+front Notes | Ideas
+
+# Command-Tab in the same go changes the list.
+hold command
+press backquote
+press tab
+list
+  Notes | Ideas
+  > Notes | Recipes
+  Notes | Shopping
+  Mail | Draft
+release
+front Notes | Recipes

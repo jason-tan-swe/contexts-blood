@@ -66,26 +66,33 @@ test "the settings follow the file, and a mistake keeps the last good ones" {
     }
 }
 
-test "what was chosen is there again in the next run, and is only written when there is more of it" {
+test "what the app remembers is there again in the next run, and is only written when it is new" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.new()?
         defer { (move dir).close_quiet() }
         let f = Files.of(dir.path())
-        let picks = f.picks()
-        assert picks.all.is_empty()
-        f.save(picks)
+        let e = core.Engine.new(core.Settings.default())
+        f.restore(mut e)
+        assert e.picks.all.is_empty()
+        f.save(e)
         assert !std.sys.Fs.exists(f.state)?
-        picks.all.push(core.Pick.saved("n", "com.example.notes", "a \"title\"\\ [x]\n= 1"))
-        picks.revision += 1
-        f.save(picks)
-        let again = Files.of(dir.path()).picks()
-        assert again.all.len() == 1 && again.all[0].query == "n" && again.all[0].app == "com.example.notes" && again.all[0].title == "a \"title\"\\ [x]\n= 1"
+        e.picks.all.push(core.Pick.saved("n", "com.example.notes", "a \"title\"\\ [x]\n= 1"))
+        e.picks.revision += 1
+        e.world.ignored.push("dock")
+        f.save(e)
+        let next = core.Engine.new(core.Settings.default())
+        let g = Files.of(dir.path())
+        g.restore(mut next)
+        assert next.picks.all.len() == 1 && next.picks.all[0].query == "n" && next.picks.all[0].app == "com.example.notes"
+        assert next.picks.all[0].title == "a \"title\"\\ [x]\n= 1" && next.world.ignored == ["dock"]
         std.sys.Fs.remove(f.state)?
-        f.save(picks)
+        f.save(e)
+        g.save(next)
         assert !std.sys.Fs.exists(f.state)?
         // A state file that is broken starts over.
         write(f.state, "[[pick]\nquery")?
-        assert f.picks().all.is_empty()
+        g.restore(mut next)
+        assert next.picks.all.is_empty() && next.world.ignored == []
         // It never touches the user's file.
         assert !std.sys.Fs.exists(f.settings)?
     }
@@ -145,7 +152,8 @@ test "a running app takes in what the file says, and keeps what it had when that
         m.engine.picks.all.push(core.Pick.saved("n", "notes", ""))
         m.engine.picks.revision += 1
         f.follow(mut m)
-        assert f.picks().all.len() == 1
+        f.restore(mut m.engine)
+        assert m.engine.picks.all.len() == 1
     }
 }
 
@@ -156,11 +164,12 @@ test "when the state can't be written, it is tried again" {
         let f = Files.of(dir.path())
         // Something is in the way.
         std.sys.Fs.make_dir_all(f.state)?
-        let picks = core.Picks { revision: 1 }
-        f.save(picks)
+        let e = core.Engine.new(core.Settings.default())
+        e.world.ignored.push("dock")
+        f.save(e)
         assert f.cannot_save
         std.sys.Fs.remove_tree(f.state)?
-        f.save(picks)
+        f.save(e)
         assert std.sys.Fs.exists(f.state)? && !f.cannot_save
     }
 }

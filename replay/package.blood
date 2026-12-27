@@ -1,0 +1,9 @@
+/// `replay`: plays the scripts in `sessions/`, which are whole sessions of a user at a Mac made of plain data.
+Package {
+    name: "replay"
+    entry: "replay.main"
+    deps: [
+        Dep { name: "bridge" }
+        Dep { name: "core" }
+    ]
+}

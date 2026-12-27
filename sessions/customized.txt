@@ -1,0 +1,65 @@
+# Other shortcuts, a list that stays, K and J, a delay, and a second switcher with rules of its own.
+settings
+  show-after-ms = 200
+  [[switcher]]
+  name = "all"
+  shortcuts = ["option+tab"]
+  ignore = ["Finder*"]
+  [[switcher]]
+  name = "by name"
+  shortcuts = ["control+space"]
+  hold = false
+  sort = "name"
+  [list-keys]
+  next = ["tab", "j"]
+  previous = ["k"]
+  search = ["slash"]
+  [search]
+  shortcuts = ["command+shift+space"]
+  jump = "never"
+open Finder
+open Safari | News
+open Mail | Inbox
+open Mail | Draft
+
+# Quicker than the delay, nothing shows.
+hold option
+press tab
+list hidden
+  Mail | Draft
+  > Mail | Inbox
+  Safari | News
+release
+front Mail | Inbox
+hold option
+press tab
+wait 250
+press j
+press k
+list
+  Mail | Inbox
+  > Mail | Draft
+  Safari | News
+press escape
+release
+
+hold control
+press space
+release
+wait 200
+list
+  Mail | Draft
+  Mail | Inbox
+  > Safari | News
+  Finder
+press enter
+front Safari | News
+
+hold command+shift
+press space
+release
+type inb
+list for inb
+  > Mail | Inbox
+press enter
+front Mail | Inbox

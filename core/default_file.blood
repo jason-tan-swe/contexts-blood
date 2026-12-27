@@ -82,6 +82,30 @@ shortcuts = ["command+backquote"]
 scope = "current-app"
 
 
+# The list along an edge of every display. It opens under the pointer, and a click switches. The right button has a
+# menu for closing, hiding, ignoring and pausing.
+[sidebar]
+# While the pointer is elsewhere: "always" shows a strip of icons, "at-edge" a thin line, and "off" nothing at all.
+show = "always"
+# "left" or "right".
+edge = "left"
+# Leave it out on a display that shows an app in full screen.
+hide-in-full-screen = true
+# When it is open, in points.
+width = 260
+# "recent" for last used first, or "name" for the alphabet.
+sort = "name"
+# Headings: "none", "space" or "app".
+group = "space"
+# What it lists, as in [[switcher]].
+spaces = "all"
+this-display = false
+minimized = "last"
+hidden = "last"
+windowless = "last"
+ignore = []
+
+
 # What keys do while a list is open. They work with or without the modifiers that hold the list, so "w" is also
 # Command-W. Fn and the difference between left and right don't exist here. The shortcuts above come first: in a
 # list that Command holds, a backquote is Command-Backquote.

@@ -9,7 +9,7 @@ mkdir -p build
 blood pkg fetch
 
 blood check
-blood lint app bench bridge core mac probe stage stage.windows
+blood lint app bench bridge core mac probe replay stage stage.windows
 blood test
 # The event queue is shared between threads, so it also runs under the race and memory checkers.
 blood test mac/live_tests.blood --release --tsan 2>&1 | grep -v "ld.lld: warning"
@@ -21,7 +21,10 @@ build/contexts-blood --check-settings build/settings.toml > /dev/null
 printf 'badges = true\nshow-on = "here"\n' > build/broken.toml
 if build/contexts-blood --check-settings build/broken.toml 2> build/broken.log; then echo "a broken settings file passed" >&2; exit 1; fi
 grep -q "^build/broken.toml:2: " build/broken.log
-# Fails when something that the user waits for takes too long or allocates memory each time.
+# Whole sessions of a user, from scripts.
+blood build replay.main -o build/replay
+build/replay sessions/*.txt
+# Fails when something that the user waits for takes too long or allocates more memory, and when memory grows.
 blood build --release bench.main -o build/bench
 build/bench
 blood build probe.main -o build/probe

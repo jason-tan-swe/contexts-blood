@@ -190,8 +190,7 @@ change:
 - **An always visible Dock on the same edge covers the strip,** because it is above it. The sidebar belongs on
   the other edge then.
 - **"Don't list" and "Pause shortcuts" are kept in the engine,** in `World.ignored` and `Engine.paused_in`, apart
-  from the settings, because the app never writes to the settings file. They last until the app ends, and from
-  C-07 on they belong into its state file.
+  from the settings, because the app never writes to the settings file. The state file keeps them.
 
 The tests in `stage/` press keys, move the pointer and read what is in the windows. `tools/check.sh` draws the
 pictures again and compares them, so no change to the look goes unseen. In them the font is the viewer's, and app
@@ -217,13 +216,24 @@ the same as `Settings.default()`.
 - **An option is in four places:** the struct it belongs to, `config.blood`, `default_file.blood` and the test with
   every option. The one with the defaults fails when the default file and the code differ.
 - `Files.mistakes` is what a warning should show. Until there is one, they go to the program's error output.
-- **What was chosen for a query** is in `~/Library/Application Support/contexts-blood/state.toml`, written at most every
-  two seconds and when the app quits. It holds window titles, and nothing in it is ever sent anywhere.
+- **What the app remembers by itself** (`core/state.blood`) is in
+  `~/Library/Application Support/contexts-blood/state.toml`: what was chosen for a query, and the apps ignored or paused
+  in the sidebar. It is written at most every two seconds and when the app quits. It holds window titles, and
+  nothing in it is ever sent anywhere.
 
 `--key-names` opens a small window that says what the settings call each press. While it has the keyboard, it claims every
 key from the Mac layer with exactly the modifiers held, so macOS's own shortcuts and those of menus show, too. That
 needs the permission. Without it, only what the UI package reports is left: what a key types and not which key it is,
 nothing for F13 and up, and nothing for what macOS or a menu takes. The names are in `core/keys.blood`.
+
+## Whole sessions and speed
+
+`sessions/` has scripts of what a user does and what should come of it. `replay` plays them with the engine and the
+bridge's fake Mac, and `docs/sessions.md` explains the lines. `bench` times the search and the engine with 200 windows,
+counts how often they allocate memory, and plays 30,000 sessions to see whether memory grows. Its limits are far below
+the targets in `docs/requirements.md` and several times what it takes now, because the machines that run it differ.
+It also times how long the app needs to draw the panel, without what macOS and the graphics chip add.
+`tools/check.sh` runs both, so a session that goes another way, a slowdown or a leak fails the build.
 
 ## Staying idle
 

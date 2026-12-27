@@ -1,4 +1,4 @@
 Workspace {
-    members: ["app", "bench", "bridge", "core", "mac", "mac/header", "mac/wire", "probe", "stage", "stage/windows", "pkg/abi", "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"]
+    members: ["app", "bench", "bridge", "core", "mac", "mac/header", "mac/wire", "probe", "replay", "stage", "stage/windows", "pkg/abi", "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"]
     toolchain: "0.0.23"
 }
