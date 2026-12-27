@@ -43,11 +43,17 @@ bool filter_needs_keys(const KeyFilter *filter, uint64_t now);
 // Forgets which keys were kept, for when presses or releases may have been missed.
 void filter_forget_keys(KeyFilter *filter);
 
-// SCROLL_ENDING: the hold is over, and what is left of the scrolling that it held is still dropped.
-enum { SCROLL_FREE = 0, SCROLL_HELD = 1, SCROLL_ENDING = 2 };
+// SCROLL_ENDING: the fingers have lifted, and what is left of the scrolling that was held is still dropped.
+// SCROLL_RESUMING: the hold is over while fingers still scroll, and no app saw that scrolling begin.
+enum { SCROLL_FREE = 0, SCROLL_HELD = 1, SCROLL_ENDING = 2, SCROLL_RESUMING = 3 };
+
+typedef uint32_t ScrollVerdict;
+enum { SCROLL_PASSES = 0, SCROLL_DROPPED = 1, SCROLL_PASSES_AS_BEGIN = 2 };
 
 typedef struct {
     uint32_t hold;
+    // A beginning was dropped since the hold started.
+    bool dropped_begin;
     // The scrolling that is dropped now began before the hold, so an app is still waiting for its end.
     bool app_waits;
 } ScrollFilter;
@@ -59,8 +65,8 @@ typedef struct { bool may_begin, began, ended; } ScrollEvent;
 void filter_hold_scroll(ScrollFilter *filter, bool on, uint32_t fingers);
 // The last finger lifted.
 void filter_lifted(ScrollFilter *filter);
-// Scrolling on the trackpad. Returns whether to drop it.
-bool filter_scroll(ScrollFilter *filter, ScrollEvent event);
+// Scrolling on the trackpad.
+ScrollVerdict filter_scroll(ScrollFilter *filter, ScrollEvent event);
 
 enum { MAX_FINGERS = 32 };
 

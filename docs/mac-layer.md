@@ -54,7 +54,9 @@ core.
   layer starts it again by itself, if the core still wants it.
 - Fn counts as lifted as soon as any key arrives without it, because its lift can go unseen while a password
   field has the keyboard.
-- When a hold on scrolling ends in the middle of a gesture, the rest of the gesture still doesn't reach the apps.
+- After a held gesture, what is left of its scrolling doesn't reach the apps either. When the core lets go while
+  fingers are still down, because it wasn't a gesture, their scrolling goes on, and an app that didn't see it begin
+  is told that it begins there.
 - Without the permission a watch that may drop keys would freeze the keyboard, so it ends when the permission
   goes.
 

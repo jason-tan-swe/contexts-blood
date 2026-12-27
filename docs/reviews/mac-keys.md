@@ -63,3 +63,7 @@ an order that the guard was still working on when the permission went was carrie
 had just been let go, and a shortcut changed in System Settings wasn't noticed until the next scan. A second copy of the
 app can't start any more. New tests cover the rest after repeated cut-offs, a stop right after the guard was killed, the
 word that the permission changed, a shortcut that was off before, and two cases of the filter.
+
+After the round, the gesture (C-06) was merged. It lets go of the scrolling while fingers are still down when they do
+something else, and expects them to scroll then. The fix of round 1 for "the rest of a held scroll" had made that
+impossible, so it now depends on whether fingers are down. The checkers of the window part looked at this change too.

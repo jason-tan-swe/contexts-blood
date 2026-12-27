@@ -332,10 +332,11 @@ static CGEventRef on_scroll(CGEventTapProxy proxy, CGEventType type, CGEventRef 
     int64_t momentum = CGEventGetIntegerValueField(event, kCGScrollWheelEventMomentumPhase);
     // A mouse wheel has no phases, and is never part of a gesture.
     if (!phase && !momentum) return event;
-    BOOL drop = filter_scroll(&scrolls, (ScrollEvent){.may_begin = (phase & kCGScrollPhaseMayBegin) != 0, .began = (phase & kCGScrollPhaseBegan) != 0,
-                                                       .ended = (phase & (kCGScrollPhaseEnded | kCGScrollPhaseCancelled)) != 0});
+    ScrollVerdict verdict = filter_scroll(&scrolls, (ScrollEvent){.may_begin = (phase & kCGScrollPhaseMayBegin) != 0, .began = (phase & kCGScrollPhaseBegan) != 0,
+                                                                  .ended = (phase & (kCGScrollPhaseEnded | kCGScrollPhaseCancelled)) != 0});
     if (scrolls.hold == SCROLL_FREE) update_scroll_tap();
-    return drop ? NULL : event;
+    if (verdict == SCROLL_PASSES_AS_BEGIN) CGEventSetIntegerValueField(event, kCGScrollWheelEventScrollPhase, kCGScrollPhaseBegan);
+    return verdict == SCROLL_DROPPED ? NULL : event;
 }
 
 // MARK: Turning watches on and off

@@ -45,8 +45,8 @@ pub enum Command {
     /// shortcuts can't do: Fn, one side of a modifier, and typing while a modifier is held.
     ClaimKeys { held: Modifiers, keys: Keys, on: bool }
     /// Keep scrolling away from other apps while a gesture is being followed. The Mac layer lets go by
-    /// itself when the last finger lifts, in case the core is stuck. Either way the rest of that scrolling
-    /// stays away too, and the next one reaches the apps.
+    /// itself when the last finger lifts, in case the core is stuck, and then still keeps away what is left of
+    /// that scrolling. Switched off while fingers are down, their scrolling reaches the apps from then on.
     HoldScroll { on: bool }
     /// Drop key presses for this long, so that letters typed after a jump don't reach the app. Claimed keys
     /// still come to the core, and keys with Command or Control still work, such as a quick Command-Tab.

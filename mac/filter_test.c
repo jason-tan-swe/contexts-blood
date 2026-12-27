@@ -126,10 +126,10 @@ static void it_needs_keys_only_for_a_reason(void) {
     CHECK(press(&filter, KEY_CODES, FN_KEY, 1) == KEY_PASSES);
 }
 
-static bool scrolls(ScrollFilter *filter) { return !filter_scroll(filter, (ScrollEvent){0}); }
-static bool begins(ScrollFilter *filter) { return !filter_scroll(filter, (ScrollEvent){.began = true}); }
-static bool rests(ScrollFilter *filter) { return !filter_scroll(filter, (ScrollEvent){.may_begin = true}); }
-static bool ends(ScrollFilter *filter) { return !filter_scroll(filter, (ScrollEvent){.ended = true}); }
+static bool scrolls(ScrollFilter *filter) { return filter_scroll(filter, (ScrollEvent){0}) == SCROLL_PASSES; }
+static bool begins(ScrollFilter *filter) { return filter_scroll(filter, (ScrollEvent){.began = true}) == SCROLL_PASSES; }
+static bool rests(ScrollFilter *filter) { return filter_scroll(filter, (ScrollEvent){.may_begin = true}) == SCROLL_PASSES; }
+static bool ends(ScrollFilter *filter) { return filter_scroll(filter, (ScrollEvent){.ended = true}) == SCROLL_PASSES; }
 
 static void scrolling_stays_away_until_the_gesture_is_over(void) {
     ScrollFilter filter = {0};
@@ -157,13 +157,49 @@ static void scrolling_stays_away_until_the_gesture_is_over(void) {
     CHECK(!ends(&filter));
     filter_lifted(&filter);
     CHECK(begins(&filter) && ends(&filter));
-    // Nothing of a scroll that starts while it is held gets through, also when the hold ends before it.
+    // Nothing of a scroll that starts while it is held gets through.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!rests(&filter) && !begins(&filter) && !scrolls(&filter) && !ends(&filter) && !scrolls(&filter));
+    filter_lifted(&filter);
+    CHECK(rests(&filter) && begins(&filter) && ends(&filter));
+}
+
+static void scrolling_goes_on_when_it_was_no_gesture(void) {
+    ScrollFilter filter = {0};
+    // The app didn't see it begin, so what comes next has to say so.
     filter_hold_scroll(&filter, true, 2);
     CHECK(!rests(&filter) && !begins(&filter) && !scrolls(&filter));
-    filter_hold_scroll(&filter, false, 1);
-    CHECK(filter.hold == SCROLL_ENDING);
-    CHECK(!scrolls(&filter) && !ends(&filter) && !scrolls(&filter));
-    CHECK(rests(&filter) && begins(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(filter_scroll(&filter, (ScrollEvent){0}) == SCROLL_PASSES_AS_BEGIN);
+    CHECK(filter.hold == SCROLL_FREE && scrolls(&filter) && ends(&filter));
+    // It ended before anything passed.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!rests(&filter) && !begins(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(!ends(&filter) && !scrolls(&filter) && begins(&filter));
+    // The fingers lift, or begin again.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!begins(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    filter_lifted(&filter);
+    CHECK(filter.hold == SCROLL_FREE);
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!begins(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(begins(&filter) && filter.hold == SCROLL_FREE);
+    // It is held again before anything passed, and the app still hasn't seen it begin.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!rests(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!scrolls(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(filter_scroll(&filter, (ScrollEvent){0}) == SCROLL_PASSES_AS_BEGIN);
+    // A scroll that the app saw begin just goes on.
+    filter_hold_scroll(&filter, true, 2);
+    CHECK(!scrolls(&filter));
+    filter_hold_scroll(&filter, false, 2);
+    CHECK(filter.hold == SCROLL_FREE && scrolls(&filter));
     filter = (ScrollFilter){0};
     filter_lifted(&filter);
     CHECK(filter.hold == SCROLL_FREE);
@@ -240,6 +276,7 @@ int main(void) {
     shortcuts_work_while_keys_are_held();
     it_needs_keys_only_for_a_reason();
     scrolling_stays_away_until_the_gesture_is_over();
+    scrolling_goes_on_when_it_was_no_gesture();
     each_finger_keeps_its_number();
     a_watch_that_keeps_being_cut_off_stays_off();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
