@@ -206,7 +206,6 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
         .HotkeyRefused { id } => if e.bindings.by_id(id) is .Some(b) && !e.refused.contains(b.shortcut) { e.refused.push(b.shortcut) }
         .Press { key, mods, repeat } => if e.panel.open {
             // The panel sees the modifiers itself, except Fn. Without the ones that hold it, they were let go.
-            if mods.bits & MODIFIERS == 0 { e.panel.too_early = false }
             let hold = e.panel.hold.without(FN)
             let held = e.panel.gave_up || hold.held_in(bridge.Modifiers { bits: mods.bits })
             if held || bound(e.settings.list_keys.cancel, key, mods) { e.press(key, mods, repeat) } else { e.let_go() }
@@ -218,7 +217,7 @@ pub fn Engine.step(mut e: Engine, input: Input, now: u64) needs { bridge.Mac } {
         }
         .Scroll { by } => e.scroll(by)
         .Typed { text } => if e.panel.searching && !e.panel.fast {
-            e.panel.too_early = false
+            e.modifiers_up()
             e.look_for(text)
         }
         .Dismiss => e.close()
@@ -426,7 +425,6 @@ priv fn Engine.scroll(mut e: Engine, by: i64) {
 priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bridge.Mac } {
     e.held = held
     e.asked = .None
-    if held.bits & MODIFIERS == 0 { e.panel.too_early = false }
     if e.panel.gave_up {
         e.panel.gave_up = false
         e.ask_later(now)
@@ -437,6 +435,7 @@ priv fn Engine.hold(mut e: Engine, held: bridge.Modifiers, now: u64) needs { bri
 /// What macOS last said about the keys is true now.
 priv fn Engine.settle(mut e: Engine) needs { bridge.Mac } {
     e.panel.doubt = .None
+    if e.held.bits & MODIFIERS == 0 { e.modifiers_up() }
     // Without an answer it says nothing.
     if e.panel.open && e.asked is .None && !e.panel.hold.held_in(e.held) { e.let_go() }
 }
@@ -526,6 +525,11 @@ priv fn Engine.open_search(mut e: Engine, fast: bool, mods: Mods, now: u64) need
     e.search.fill(e.world, list, app, e.settings.search.fixed_letters)
     e.show_found(.None)
     e.hold_open(now)
+    // The shortcut may have come before the news about its modifiers, or after they were up.
+    if e.panel.too_early && !fast {
+        e.asked = .None
+        e.panel.doubt = .Some(e.ask(now))
+    }
     e.sync()
 }
 
@@ -536,7 +540,7 @@ priv fn Engine.turn_into_search(mut e: Engine) needs { bridge.Mac } {
     e.panel.in_switcher = true
     e.panel.by_touch = false
     e.panel.hold = Mods {}
-    e.panel.too_early = e.panel.opened_with.bits & MODIFIERS != 0
+    e.panel.visible = true
     e.panel.opened_with = e.panel.opened_with.with(COMMAND)
     e.use_source(true)
     e.search.fill(e.world, e.world.list_for(e.listed(), e.panel.display, e.panel.app), e.panel.app, e.settings.search.fixed_letters)
@@ -575,6 +579,21 @@ priv fn Engine.look_for(mut e: Engine, text: str) needs { bridge.Mac } {
         e.close()
         e.raise(target)
     }
+}
+
+/// The modifiers from opening the search aren't held any more, so from now on they mean something.
+priv fn Engine.modifiers_up(mut e: Engine) {
+    e.panel.too_early = false
+    if e.panel.searching && !e.panel.fast { e.panel.opened_with = COMMAND }
+}
+
+priv fn without_last(text: str) -> str {
+    let n = text.len()
+    while n > 0 {
+        n -= 1
+        if text.is_char_boundary(n) { break }
+    }
+    "${text[..n]}"
 }
 
 /// Whether deleting can turn `before` into `after`.
@@ -666,10 +685,30 @@ priv fn Engine.find(e: Engine, target: Target) -> Option<u64> {
 
 /// A key in the open list. The modifiers that the list was opened with may still be held, and so may Shift from
 /// going back, so a key that means nothing with them is tried without.
-priv fn Engine.press(mut e: Engine, key: Key, mods: Mods, repeat: bool) needs { bridge.Mac } {
+priv fn Engine.press(mut e: Engine, pressed: Key, mods: Mods, repeat: bool) needs { bridge.Mac } {
+    let key = pressed
     let all = mods.either_side()
-    // The search field takes it.
-    if e.panel.searching && key.edits_text() && all.bits & (COMMAND.bits | CONTROL.bits) == 0 { return }
+    if !e.panel.searching {
+        // For when the key turns the list into a search.
+        e.panel.too_early = mods.bits & MODIFIERS != 0
+    } else {
+        if mods.bits & MODIFIERS == 0 { e.modifiers_up() }
+        if e.panel.fast {
+            if key == BACKSPACE {
+                e.look_for(without_last(e.panel.query))
+                return
+            }
+            // What Apple's keyboards make of the arrows while Fn is held.
+            if key == PAGE_UP { key = UP }
+            if key == PAGE_DOWN { key = DOWN }
+        }
+        // The search field takes it.
+        if key.edits_text() && all.bits & (COMMAND.bits | CONTROL.bits) == 0 { return }
+        if key.moves_cursor() {
+            let _ = e.key_means(key, all, repeat)
+            return
+        }
+    }
     let without = all.without(e.panel.opened_with)
     for m in [all, without, all.without(SHIFT), without.without(SHIFT)] { if e.key_means(key, m, repeat) { return } }
 }

@@ -68,13 +68,17 @@ pub fn Key.name(k: Key) -> str {
     "key-${k.code}"
 }
 
+/// Backspace and Forward Delete, then Left, Right, Home and End. A text field uses these with modifiers, too.
+pub fn Key.moves_cursor(k: Key) -> bool {
+    k.code == 51 || k.code == 117 || k.code == 123 || k.code == 124 || k.code == 115 || k.code == 119
+}
+
 /// Whether a text field uses this key when neither Command nor Control is held: it types something, deletes or
 /// moves the cursor.
 pub fn Key.edits_text(k: Key) -> bool {
     for code in LETTERS { if code == k.code { return true } }
     for code in DIGITS { if code == k.code { return true } }
-    // Space, Backspace and Forward Delete, then Left, Right, Home and End.
-    if k.code == 49 || k.code == 51 || k.code == 117 || k.code == 123 || k.code == 124 || k.code == 115 || k.code == 119 { return true }
+    if k == SPACE || k.moves_cursor() { return true }
     for n in NAMED { if n.code == k.code { return !n.plain.is_empty() || n.name.starts_with("keypad-") && n.name != "keypad-enter" } }
     false
 }

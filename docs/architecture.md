@@ -131,7 +131,9 @@ once an input method has finished composing it, and draws `Engine.marks` as the 
 
 - **When the list changes**, the names and titles are written into one buffer without accents, with the letters
   that the words of each app's name start with as one number per app. That is the first-letter index.
-- **On each keystroke**, only that buffer is read, and nothing is allocated. `bench` checks it, and the time.
+- **On each keystroke**, only that buffer is read, and finding allocates nothing. `bench` checks it, and the time.
+  A word is looked for in the first 128 bytes first, which is several times faster, and in the rest only when it
+  isn't there.
 - **A query** is split at spaces, and every word has to fit the app's name and the title, letter after letter.
   Blood's `fuzzy` package gives the scores. Two things are added: a word that fits the name alone is worth a bit
   more, and an acronym counts at least as much as letters in a row inside a word.

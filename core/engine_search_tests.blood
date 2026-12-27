@@ -220,6 +220,81 @@ test "Command that is still down from opening turns no letter into a window acti
     }
 }
 
+test "what is held when the search opens is asked for, because the news can come late" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(Settings.default())
+        // The keys were up again before the shortcut arrived.
+        d.holds(CMD)
+        d.holds(0)
+        d.hotkey("command+space")
+        d.press("command+m")
+        assert bridge.Mac.FakeControl.sent()[bridge.Mac.FakeControl.sent().len() - 1] is .MinimizeWindow { .. }
+        d.press("escape")
+    }
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(Settings.default())
+        Mac.LateControl.hold_back(true)
+        // Shift was down and up before. All that is heard only after the search opened.
+        d.holds(bridge.LEFT_SHIFT)
+        d.holds(0)
+        d.holds(CMD)
+        d.hotkey("command+space")
+        Mac.LateControl.hold_back(false)
+        d.wake()
+        d.press("command+w")
+        d.wake()
+        assert d.engine.world.windows.len() == 4
+    }
+}
+
+test "once the modifiers are up, only Command makes a letter a key" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s => { s.shortcuts = [chord("control+space")]; s.jump = .Never } }))
+        d.holds(bridge.LEFT_CONTROL)
+        d.hotkey("control+space")
+        d.holds(0)
+        d.type_in("no")
+        let before = bridge.Mac.FakeControl.sent().len()
+        // Mac text fields delete backwards with this one.
+        d.press("control+h")
+        assert bridge.Mac.FakeControl.sent().len() == before
+        d.press("command+h")
+        assert bridge.Mac.FakeControl.sent()[before] is .HideApp { .. }
+    }
+}
+
+test "in the search field, Command with the arrows left and right moves the cursor, too" {
+    provide { bridge.Mac.Fake() } {
+        let s = with_search({ mut s => s.jump = .Never })
+        s.list_keys.cancel.push(chord("command+end"))
+        let d = Desk.open(move s)
+        d.search()
+        let selected = d.engine.panel.selected
+        for key in ["command+left", "command+right", "command+backspace", "control+right"] { d.press(key) }
+        assert d.engine.panel.selected == selected
+        // What is set for exactly that still counts.
+        d.press("command+end")
+        assert !d.engine.panel.open
+    }
+}
+
+test "Command-S works in a list that Option holds, and shows at once" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        s.switchers = [Switcher { name: "a", shortcuts: [chord("option+tab")] }]
+        s.show_after_ms = 1000
+        let d = Desk.open(move s)
+        d.holds(bridge.LEFT_OPTION)
+        d.hotkey("option+tab")
+        assert !d.engine.panel.visible
+        d.press("option+s")
+        assert d.engine.panel.searching && d.engine.panel.visible
+        let selected = d.engine.panel.selected
+        d.press("option+down")
+        assert d.engine.panel.selected == selected + 1
+    }
+}
+
 test "Enter counts at once, also while Command is still down" {
     provide { bridge.Mac.Fake() } {
         let d = Desk.open(Settings.default())
@@ -563,6 +638,71 @@ test "the list keys work while any Fast Search modifier is held" {
             assert raised() == []
         }
     }
+}
+
+test "Fast Search with Fn: the arrows arrive as Page Up and Page Down, and Backspace deletes" {
+    provide { bridge.Mac.Fake() } {
+        let d = Desk.open(with_search({ mut s => s.fast = [FN] }))
+        d.holds(bridge.FN)
+        d.claimed("n", "n", bridge.FN)
+        d.press("page-down")
+        assert d.selected() == window(IDEAS)
+        d.press("page-up")
+        assert d.selected() == window(LIST)
+        d.claimed("x", "я", bridge.FN)
+        assert d.engine.panel.query == "nя" && d.engine.panel.list.items.is_empty()
+        d.press("backspace")
+        assert d.engine.panel.query == "n" && d.selected() == window(LIST)
+        d.press("backspace")
+        d.press("backspace")
+        assert d.engine.panel.query == "" && d.engine.panel.open
+        // The other shortcut doesn't start over.
+        d.claimed("n", "n", bridge.FN)
+        d.hotkey("command+space")
+        assert !d.engine.panel.open
+    }
+}
+
+/// A random session with everything about search in it. It may not crash, the selection has to exist, and once
+/// the keys are up and Escape was pressed, nothing is open and the input source is the user's again.
+fn search_holds_together(mut t: std.Tape) -> bool {
+    provide { bridge.Mac.Fake(), Mac.Late() } {
+        let d = Desk.open(with_search({ mut s =>
+            s.fast = [FN]
+            s.input_source = "abc"
+            s.jump = [Jump.WhenUnique, .Never, .BestMatch][t.pick(3)]
+            s.one_typo = t.bool()
+        }))
+        let keys = ["down", "up", "tab", "enter", "escape", "command+w", "command+m", "command+s", "command+left", "a", "backspace", "page-down"]
+        let texts = ["", "n", "no", "ma", " d", "x", "inbox", "draft"]
+        for _ in 0..t.pick(40) {
+            match t.pick(12) {
+                0 => d.holds(CMD)
+                1 => d.holds(0)
+                2 => { let _ = d.hotkey("command+space") }
+                3 => { let _ = d.hotkey("command+tab") }
+                4 | 5 | 6 => d.type_in(texts[t.pick(texts.len())])
+                7 | 8 => d.press(keys[t.pick(keys.len())])
+                9 => d.claimed("n", "n", bridge.FN)
+                10 => Mac.LateControl.hold_back(t.bool())
+                _ => { let _ = bridge.Mac.FakeControl.open_window(d.notes, "Draft") }
+            }
+            let p = d.engine.panel
+            if p.open && !p.list.items.is_empty() && p.selected >= p.list.items.len() { return false }
+            if p.open && p.list.items.is_empty() && !p.searching { return false }
+        }
+        Mac.LateControl.hold_back(false)
+        d.holds(0)
+        d.wait(3 * SECOND)
+        d.press("escape")
+        let source = ""
+        for c in bridge.Mac.FakeControl.sent() { if c is .UseInputSource { id } { source = id.clone() } }
+        !d.engine.panel.open && source.is_empty()
+    }
+}
+
+test "however a search goes, it leaves nothing behind" {
+    verify.property(name: "search holds together", seed: 12, trials: 1000) { mut t => search_holds_together(mut t) }
 }
 
 test "a fixed letter is also what Fast Search finds first" {

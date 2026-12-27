@@ -281,6 +281,10 @@ test "a space first turns the jump off, and finds everything" {
     assert s.jump(.WhenUnique) is .None
     // "general" too, and "Shopping".
     assert results(s).len() == 4 && results(s)[0] == 3
+    // A fixed letter has no say then.
+    let other = searching(w, [always("g", "Safari")])
+    other.ask(" g", false)
+    assert results(other)[0] == 3
 }
 
 test "a fixed letter goes to its app whatever else is open, in every mode" {
@@ -388,6 +392,14 @@ test "a pick knows its window by more than the title while the app runs" {
     s.ask("t", false)
     s.prefer(w, picks, 3)
     assert results(s) == [3, 2, 4]
+}
+
+test "a pick of an app without a window finds that app again" {
+    let w = office([("Notes", "x"), ("Finder", "")])
+    let .Some(finder) = w.app(app_id(2)) else { assert false; return }
+    let picks = Picks {}
+    picks.remember("fi", finder, .None)
+    assert picks.all[0].fits(finder, .None) == 2 && picks.all[0].title == ""
 }
 
 test "with several words, all of them count for the order" {
