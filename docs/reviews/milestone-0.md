@@ -24,3 +24,16 @@ Minor findings that were fixed:
   numbers that would signal many processes.
 
 Turned down: a keyboard name with a NUL character in it would be cut short. macOS names have none.
+
+## Round 2
+
+Four new checkers with the same models, on commit `25e1ada`. All four confirmed the round 1 fixes, and none
+had a major finding. Each minor one was fixed:
+
+- **Fake Mac:** it could report a window as having the keyboard while another app was in front, and nothing
+  tested what it forgets when something closes. Activating an app now also brings its windows forward, as a
+  click on the Dock does.
+- **Bridge's rules:** a scan with a `Lost` in it forgets nothing, `Lost` lifts every finger, the `Modifiers`
+  watch covers claimed keys, and a scan includes badges and stalled apps.
+- **Probe:** the macOS shortcuts are put back when a check can't start, the keyboard is checked before the
+  raise action, and a window on another Space is also raised from the Finder.

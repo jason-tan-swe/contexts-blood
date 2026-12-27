@@ -103,6 +103,10 @@ fn shortcuts(program: str, states: str) -> str needs { std.sys.Process } fails {
     std.text.from_utf8_lossy(child.close()?.stdout)
 }
 
+fn put_back(program: str, states: str) needs { std.sys.Process } {
+    if states != "" { let _ = shortcuts(program, states) ?? "" }
+}
+
 fn whole_report(program: str) -> str needs { Checks, std.sys.Process } fails { std.sys.IoError } {
     let buffer: [u8; 128] = [0; 128]
     Checks.system(mut buffer)
@@ -113,9 +117,9 @@ fn whole_report(program: str) -> str needs { Checks, std.sys.Process } fails { s
     let ready = std.bytes.Bytes.new()
     let _ = helper.read_stdout_within(mut ready, HELPER_NS)?
     let before = shortcuts(program, "")?
+    defer put_back(program, before)
     let rows: Vec<Row> = []
     for i in 0..Checks.count() { rows.push(run_check(program, i, helper.pid())?) }
-    if before != "" { let _ = shortcuts(program, before)? }
     report(c_text(buffer), rows)
 }
 

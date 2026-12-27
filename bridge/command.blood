@@ -16,8 +16,9 @@ pub enum SettingsPage { Permission, KeyboardShortcuts }
 @derive(Eq, Show)
 pub enum Command {
     /// Send everything that is true now, between `ScanStarted` and `ScanEnded`: displays, Spaces, apps,
-    /// their windows front to back, what is focused, the modifiers held, and the state of the watches,
-    /// the permission, Secure Input, the macOS shortcuts and the login item.
+    /// which of them are stalled, their badges while those are on, the windows front to back, what is
+    /// focused, the modifiers held, and the state of the watches, the permission, Secure Input, the macOS
+    /// shortcuts and the login item.
     Rescan
 
     /// Bring this exact window to the front and give it the keyboard.
@@ -25,7 +26,8 @@ pub enum Command {
     CloseWindow { window: WindowId }
     MinimizeWindow { window: WindowId, on: bool }
 
-    /// What a click on the app's Dock icon does.
+    /// What a click on the app's Dock icon does: its windows come forward and the front one gets the
+    /// keyboard.
     ActivateApp { app: AppId }
     HideApp { app: AppId, on: bool }
     QuitApp { app: AppId }

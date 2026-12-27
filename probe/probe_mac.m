@@ -275,6 +275,14 @@ static BOOL is_front(pid_t helper, NSNumber *window) {
     return NO;
 }
 
+static CGWindowID focused_window(pid_t helper) {
+    AXError (*_AXUIElementGetWindow)(AXUIElementRef, CGWindowID *) = find("_AXUIElementGetWindow");
+    id focus = copy_attribute((__bridge AXUIElementRef)app_element(helper), kAXFocusedWindowAttribute);
+    CGWindowID number = 0;
+    if (_AXUIElementGetWindow && focus) _AXUIElementGetWindow((__bridge AXUIElementRef)focus, &number);
+    return number;
+}
+
 // The first windows on the screen, front first, for the detail of a failure.
 static NSString *front_windows(void) {
     NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(
@@ -310,21 +318,14 @@ static BOOL bring_forward(pid_t helper, id window, uint32_t number, NSMutableStr
         SLPSPostEventRecordTo(&process, record);
     }
     BOOL app_first = wait_for(1, ^{ return (BOOL)(front_app() == helper); });
+    BOOL keyboard = wait_for(1, ^{ return (BOOL)(focused_window(helper) == number); });
     BOOL alone = wait_for(0.5, ^{ return is_front(helper, @(number)); });
     AXError raised = AXUIElementPerformAction((__bridge AXUIElementRef)window, kAXRaiseAction);
     BOOL front = wait_for(3, ^{ return is_front(helper, @(number)); });
-    [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window in front %d. After the raise action (error %d): %d. ",
-                         (int)status, error, app_first, alone, raised, front];
+    [detail appendFormat:@"private calls (errors %d, %d): app in front %d, window has the keyboard %d and is in front %d. After the raise action (error %d): %d. ",
+                         (int)status, error, app_first, keyboard, alone, raised, front];
     if (!front) [detail appendFormat:@"Wanted %u, front first: %@. ", number, front_windows()];
     return app_first && front;
-}
-
-static CGWindowID focused_window(pid_t helper) {
-    AXError (*_AXUIElementGetWindow)(AXUIElementRef, CGWindowID *) = find("_AXUIElementGetWindow");
-    id focus = copy_attribute((__bridge AXUIElementRef)app_element(helper), kAXFocusedWindowAttribute);
-    CGWindowID number = 0;
-    if (_AXUIElementGetWindow && focus) _AXUIElementGetWindow((__bridge AXUIElementRef)focus, &number);
-    return number;
 }
 
 static id window_numbered(NSArray *windows, uint32_t number) {
@@ -416,7 +417,8 @@ static int32_t windows_of_space(pid_t helper, NSMutableString *detail) {
     return ours == 2 ? WORKS : FAILS;
 }
 
-// Makes window A full screen, which gives it a Space of its own and leaves window B on another one.
+// Makes window A full screen, which gives it a Space of its own and leaves window B on another one. Then
+// it goes from A to B, and from the Finder, which is on B's Space, back to A.
 static int32_t other_space(pid_t helper, NSMutableString *detail) {
     USE(int, SLSMainConnectionID, void);
     USE(CFArrayRef, SLSCopySpacesForWindows, int, int, CFArrayRef);
@@ -443,11 +445,15 @@ static int32_t other_space(pid_t helper, NSMutableString *detail) {
     id reached = window_numbered(windows_by_number(_AXUIElementCreateWithRemoteToken, helper), b_number);
     [detail appendFormat:@"on another Space %d, in the app's own list %d, reached by number %d. ", apart, listed, reached != nil];
     BOOL raised = reached && bring_forward(helper, reached, b_number, detail);
+    BOOL left = leave_helper(detail) && ![window_numbers(helper) containsObject:@(a_number)];
+    id full = window_numbered(windows_by_number(_AXUIElementCreateWithRemoteToken, helper), a_number);
+    [detail appendFormat:@"From the Finder, with the full-screen window out of sight %d: ", left];
+    BOOL returned = left && full && bring_forward(helper, full, a_number, detail);
     AXUIElementSetAttributeValue((__bridge AXUIElementRef)a, CFSTR("AXFullScreen"), kCFBooleanFalse);
     BOOL back = wait_for(5, ^{ return [space_of(a_number) isEqual:space_of(b_number)]; });
     wait_for(1, ^{ return NO; });
     [detail appendFormat:@"Back together %d", back];
-    return apart && reached && raised ? WORKS : FAILS;
+    return apart && raised && returned ? WORKS : FAILS;
 }
 
 // MARK: macOS shortcuts

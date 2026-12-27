@@ -98,7 +98,59 @@ test "minimizing and hiding can be undone, and raising a window undoes both" {
         let _ = Mac.send(.HideApp { app: mail, on: true })
         let _ = drain()
         let activate = Mac.send(.ActivateApp { app: mail })
-        assert drain() == [visible, Event.AppFocused { app: mail }, .Done { ticket: activate, outcome: .Ok }]
+        assert drain() == [visible, Event.AppFocused { app: mail }, .WindowFocused { window: inbox }, .Done { ticket: activate, outcome: .Ok }]
+    }
+}
+
+/// The part of a scan that says which windows there are and what is in front.
+fn scanned() -> Vec<Event> needs { Mac } {
+    let _ = drain()
+    let _ = Mac.send(.Rescan)
+    let seen = drain()
+    seen.retain { e => e is .WindowUpdated { .. } || e is .AppFocused { .. } || e is .WindowFocused { .. } }
+    seen
+}
+
+test "activating an app brings its windows forward and gives the front one the keyboard" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let draft = Mac.FakeControl.open_window(mail, "Draft")
+        let notes = Mac.FakeControl.open_app("Notes")
+        let list = Mac.FakeControl.open_window(notes, "List")
+        let empty = Mac.FakeControl.open_app("Empty")
+        let _ = drain()
+        let _ = Mac.send(.MinimizeWindow { window: draft, on: true })
+        let _ = Mac.send(.ActivateApp { app: mail })
+        let draft_is = Event.WindowUpdated { window: Window { id: draft, app: mail, title: "Draft", minimized: true } }
+        let inbox_is = Event.WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } }
+        let list_is = Event.WindowUpdated { window: Window { id: list, app: notes, title: "List" } }
+        assert scanned() == [inbox_is.clone(), draft_is.clone(), list_is.clone(), .AppFocused { app: mail }, .WindowFocused { window: inbox }]
+
+        // An app without windows takes the keyboard from the others.
+        let _ = Mac.send(.ActivateApp { app: empty })
+        assert scanned() == [inbox_is, draft_is, list_is, .AppFocused { app: empty }]
+
+        // With every window minimized, one comes back.
+        let _ = Mac.send(.MinimizeWindow { window: inbox, on: true })
+        let _ = Mac.send(.ActivateApp { app: mail })
+        assert scanned()[0] == Event.WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } }
+    }
+}
+
+test "a window that closes or is minimized, and an app that hides, are no longer in front" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let inbox_is = Event.WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } }
+        let _ = Mac.send(.HideApp { app: mail, on: true })
+        assert scanned() == [inbox_is]
+        Mac.FakeControl.focus_window(inbox)
+        let _ = Mac.send(.MinimizeWindow { window: inbox, on: true })
+        assert scanned() == [Event.WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox", minimized: true } }, .AppFocused { app: mail }]
+        Mac.FakeControl.focus_window(inbox)
+        Mac.FakeControl.close_window(inbox)
+        assert scanned() == [Event.AppFocused { app: mail }]
     }
 }
 
@@ -174,6 +226,50 @@ test "Rescan sends everything that is true now, windows front to back" {
             .PermissionChanged { granted: true },
             .ScanEnded, .Done { ticket: rescan, outcome: .Ok },
         ]
+    }
+}
+
+test "Rescan keeps the order of a scan for every kind of fact, and leaves out what is gone" {
+    provide { Mac.Fake() } {
+        let mail = Mac.FakeControl.open_app("Mail")
+        let inbox = Mac.FakeControl.open_window(mail, "Inbox")
+        let space = SpaceId { number: 4 }
+        let display = DisplayId { number: 1 }
+        let lasting: Vec<Event> = [
+            .DisplayUpdated { display: Display { id: display, x: 0.0, y: 0.0, width: 1512.0, height: 982.0, main: true } },
+            .SpaceUpdated { space: Space { id: space, display, index: 0, visible: true, fullscreen: false } },
+            .AppUpdated { app: plain_app(mail, "Mail") },
+            .AppStalled { app: mail, stalled: true },
+            .AppBadge { app: mail, text: "3" },
+            .WindowUpdated { window: Window { id: inbox, app: mail, title: "Inbox" } },
+            .AppFocused { app: mail },
+            .WindowFocused { window: inbox },
+            .ModifiersChanged { held: Modifiers { bits: LEFT_COMMAND }, time_ns: 5 },
+            .WatchChanged { watch: .Modifiers, running: true },
+            .PermissionChanged { granted: true },
+            .SecureInputChanged { on: true, app: .Some(mail) },
+            .SystemShortcutChanged { shortcut: .NextApp, enabled: false },
+            .LoginItemChanged { on: true },
+        ]
+        for i in 0..lasting.len() { Mac.FakeControl.emit(lasting[lasting.len() - 1 - i]) }
+        let _ = drain()
+        let first = Mac.send(.Rescan)
+        let whole: Vec<Event> = [.ScanStarted]
+        for e in lasting { whole.push(e.clone()) }
+        whole.push(.ScanEnded)
+        whole.push(.Done { ticket: first, outcome: .Ok })
+        assert drain() == whole
+
+        Mac.FakeControl.quit_app(mail)
+        Mac.FakeControl.emit(.SpaceClosed { space })
+        Mac.FakeControl.emit(.DisplayClosed { display })
+        let _ = drain()
+        let second = Mac.send(.Rescan)
+        let left: Vec<Event> = [.ScanStarted]
+        for e in lasting { if e is .ModifiersChanged { .. } || e is .WatchChanged { .. } || e is .PermissionChanged { .. } || e is .SystemShortcutChanged { .. } || e is .LoginItemChanged { .. } { left.push(e.clone()) } }
+        left.push(.ScanEnded)
+        left.push(.Done { ticket: second, outcome: .Ok })
+        assert drain() == left
     }
 }
 

@@ -3,6 +3,9 @@
 /// `Mac.FakeControl` plays the user and the other apps: it opens windows, switches between them and
 /// quits apps. Commands sent through `Mac` act on the same windows and answer with the same events
 /// that the real Mac layer sends.
+///
+/// When the front window or app closes, hides or is minimized, macOS picks what comes next. The fake
+/// doesn't: nothing is in front until the test says so.
 namespace bridge
 
 priv struct FakeState {
@@ -109,6 +112,9 @@ priv fn ends(gone: Event, f: Event) -> bool {
         .WindowClosed { window } => subject(f) == .Some(.Window { id: window }) || f == .WindowFocused { window }
         .AppClosed { app } => subject(f) == .Some(.App { id: app }) || subject(f) == .Some(.Stalled { id: app })
             || subject(f) == .Some(.Badge { id: app }) || f == .AppFocused { app }
+            || f == .SecureInputChanged { on: true, app: .Some(app) }
+        .WindowUpdated { window } => window.minimized && f == .WindowFocused { window: window.id }
+        .AppUpdated { app } => app.hidden && f == .AppFocused { app: app.id }
         _ => false
     }
 }
@@ -123,15 +129,36 @@ priv fn tell(mut s: FakeState, move event: Event) {
             .None => s.facts.push(event.clone())
         }
     }
-    if event is .WindowFocused { window } {
-        // Its window is now in front of the others.
-        let front: Vec<Event> = []
-        for f in s.facts { if subject(f) == .Some(.Window { id: window }) { front.push(f.clone()) } }
-        s.facts.retain { f => subject(f) != .Some(.Window { id: window }) }
-        for f in s.facts { front.push(f.clone()) }
-        s.facts = front
+    match event {
+        .WindowFocused { window } => to_front(mut s, window)
+        .AppFocused { app } => {
+            // A window of another app can't keep the keyboard.
+            let theirs = windows_of(s, app)
+            s.facts.retain { f => if f is .WindowFocused { window } { theirs.contains(window) } else { true } }
+        }
+        .AppUpdated { app } => if app.hidden {
+            let theirs = windows_of(s, app.id)
+            s.facts.retain { f => if f is .WindowFocused { window } { !theirs.contains(window) } else { true } }
+        }
+        _ => {}
     }
     s.events.push(move event)
+}
+
+/// Front to back.
+priv fn windows_of(s: FakeState, app: AppId) -> Vec<WindowId> {
+    let ids: Vec<WindowId> = []
+    for f in s.facts { if f is .WindowUpdated { window } && window.app == app { ids.push(window.id) } }
+    ids
+}
+
+/// Moves a window in front of all others.
+priv fn to_front(mut s: FakeState, id: WindowId) {
+    let about: Option<Subject> = .Some(.Window { id })
+    let sorted: Vec<Event> = []
+    for f in s.facts { if subject(f) == about { sorted.push(f.clone()) } }
+    for f in s.facts { if subject(f) != about { sorted.push(f.clone()) } }
+    s.facts = sorted
 }
 
 priv fn app(s: FakeState, id: AppId) -> Option<App> {
@@ -178,16 +205,22 @@ priv fn hide(mut s: FakeState, id: AppId, on: bool) -> Outcome {
 
 priv fn activate(mut s: FakeState, id: AppId) -> Outcome {
     if app(s, id) is .None { return .Gone }
-    let _ = hide(mut s, id, false)
-    tell(mut s, .AppFocused { app: id })
-    .Ok
+    let theirs = windows_of(s, id)
+    if theirs.is_empty() {
+        let _ = hide(mut s, id, false)
+        tell(mut s, .AppFocused { app: id })
+        return .Ok
+    }
+    // All of them come forward in the order they had. With none on the screen, one that is minimized returns.
+    let shown = theirs.clone()
+    shown.retain { w => if window(s, w) is .Some(known) { !known.minimized } else { false } }
+    for i in 0..theirs.len() { to_front(mut s, theirs[theirs.len() - 1 - i]) }
+    focus(mut s, if shown.is_empty() { theirs[0] } else { shown[0] })
 }
 
 priv fn quit(mut s: FakeState, id: AppId) -> Outcome {
     if app(s, id) is .None { return .Gone }
-    let ids: Vec<WindowId> = []
-    for f in s.facts { if f is .WindowUpdated { window } && window.app == id { ids.push(window.id) } }
-    for w in ids { let _ = close(mut s, w) }
+    for w in windows_of(s, id) { let _ = close(mut s, w) }
     tell(mut s, .AppClosed { app: id })
     .Ok
 }
