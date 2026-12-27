@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="568" height="430" font-family="Inter, -apple-system, 'Helvetica Neue', sans-serif">
+<rect width="100%" height="100%" fill="#0b0d11"/>
+<g transform="translate(24 24)">
+<rect x="0.5" y="0.5" width="519" height="381" rx="10" fill="#1c1d20" stroke="#3b3d42" stroke-width="1"/>
+<rect x="6" y="10.5" width="508" height="19" rx="0" fill="#1c1d20"/>
+<rect x="32.21" y="10.5" width="1.5" height="19" rx="0" fill="#e8e9ec" fill-opacity="0.95"/>
+<rect x="6" y="36.5" width="508" height="1" rx="0" fill="#3b3d42"/>
+<rect x="6" y="40" width="508" height="28" rx="6" fill="#2a5db8"/>
+<rect x="109.87" y="45.5" width="18.21" height="17" rx="2" fill="#163a7a"/>
+<rect x="123.34" y="73.5" width="18.21" height="17" rx="2" fill="#5c4a12"/>
+<rect x="123.34" y="101.5" width="18.21" height="17" rx="2" fill="#5c4a12"/>
+<rect x="89.09" y="129.5" width="10.63" height="17" rx="2" fill="#5c4a12"/>
+<rect x="136.72" y="129.5" width="7.58" height="17" rx="2" fill="#5c4a12"/>
+<rect x="14" y="44" width="20" height="20" rx="4.4" fill="#e08a3c"/><text x="24" y="58.4" font-size="12.4" text-anchor="middle" fill="#ffffff">T</text>
+<rect x="14" y="72" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="86.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="100" width="20" height="20" rx="4.4" fill="#3f9fae"/><text x="24" y="114.4" font-size="12.4" text-anchor="middle" fill="#ffffff">S</text>
+<rect x="14" y="128" width="20" height="20" rx="4.4" fill="#4fa66a"/><text x="24" y="142.4" font-size="12.4" text-anchor="middle" fill="#ffffff">G</text>
+<text x="14" y="24.55" font-size="13" fill="#e8e9ec">we</text>
+<text x="42" y="58.55" font-size="13" fill="#ffffff">~/projects/</text>
+<text x="109.87" y="58.55" font-size="13" fill="#ffffff">we</text>
+<text x="128.09" y="58.55" font-size="13" fill="#ffffff">bsite</text>
+<text x="452.47" y="58.55" font-size="13" fill="#d3dff5">Terminal</text>
+<text x="42" y="86.55" font-size="13" fill="#e8e9ec">Weather this </text>
+<text x="123.34" y="86.55" font-size="13" fill="#e8e9ec">we</text>
+<text x="141.55" y="86.55" font-size="13" fill="#e8e9ec">ek</text>
+<text x="470.2" y="86.55" font-size="13" fill="#9a9da5">Safari</text>
+<text x="42" y="114.55" font-size="13" fill="#e8e9ec">Weather this </text>
+<text x="123.34" y="114.55" font-size="13" fill="#e8e9ec">we</text>
+<text x="141.55" y="114.55" font-size="13" fill="#e8e9ec">ek 2</text>
+<text x="470.2" y="114.55" font-size="13" fill="#9a9da5">Safari</text>
+<text x="42" y="142.55" font-size="13" fill="#e8e9ec">A page </text>
+<text x="89.09" y="142.55" font-size="13" fill="#e8e9ec">w</text>
+<text x="99.72" y="142.55" font-size="13" fill="#e8e9ec">ith a v</text>
+<text x="136.72" y="142.55" font-size="13" fill="#e8e9ec">e</text>
+<text x="144.3" y="142.55" font-size="13" fill="#e8e9ec">ry long title that says everything there is…</text>
+<text x="409.53" y="142.55" font-size="13" fill="#9a9da5">Google Chrome</text>
+</g>
+</svg>

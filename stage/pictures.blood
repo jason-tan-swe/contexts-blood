@@ -64,6 +64,23 @@ priv fn grouped(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHos
     }
 }
 
+/// The search: open, with letters typed, and with letters that nothing fits.
+priv fn search(folder: str, theme: core.Theme) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
+    provide { bridge.Mac.Fake(), Desk.New() } {
+        bridge.Mac.FakeControl.emit(.DisplayUpdated { display: MAIN_DISPLAY })
+        let _ = open_windows(some_windows(12))
+        let st = settings(theme)
+        st.search.jump = .Never
+        let s = Stage.open(move st)
+        s.hotkey(core.Key { code: 49 }, core.COMMAND)
+        for (name, query) in [("search-empty", ""), ("search", "we"), ("search-nothing", "wexq")] {
+            s.send(.Panel, .Step { input: .Typed { text: query.clone() } })
+            s.turn()
+            if s.shown(.Panel) is .Some(w) { save(folder, name, theme, w)? }
+        }
+    }
+}
+
 /// The sidebar of a Mac with two Spaces: at rest, under the pointer, and with an item's menu.
 priv fn sidebar(folder: str, theme: core.Theme, edge: core.Edge) needs { std.sys.Fs, ui.WindowHost } fails { std.sys.IoError } {
     provide { bridge.Mac.Fake(), Desk.New() } {
@@ -106,6 +123,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             for theme in [core.Theme.Dark, core.Theme.Light] {
                 for count in [1u64, 20, 200] { switcher(args[0], theme, count)? }
                 grouped(args[0], theme)?
+                search(args[0], theme)?
                 for edge in [core.Edge.Left, core.Edge.Right] { sidebar(args[0], theme, edge)? }
             }
         }

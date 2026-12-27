@@ -317,7 +317,7 @@ test "a search closes when the user clicks elsewhere, whatever the switcher does
         let _ = desk()
         let s = Stage.open(core.Settings.default())
         s.hotkey(core.Key { code: 49 }, core.COMMAND)
-        assert s.panel().len() == 3
+        assert s.panel().len() == 4
         s.give_keyboard(.None)
         s.turn()
         assert s.panel() == [] && raised() == []

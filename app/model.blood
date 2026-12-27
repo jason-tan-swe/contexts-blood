@@ -42,6 +42,12 @@ priv struct Shown {
     /// The first row in sight, and how many are.
     top: u64 = 0
     count: u64 = 0
+    /// How many rows there is room for. A search keeps it, so that the panel stays as it is while the user types.
+    room: u64 = 0
+    /// What the user typed, in a search.
+    query: Option<str> = .None
+    /// The letters it found in the rows in sight.
+    marks: Vec<core.Marks> = []
 }
 
 pub struct Model {
@@ -75,9 +81,18 @@ pub struct Model {
 
 pub fn Model.new(move settings: core.Settings) -> Model { Model { engine: core.Engine.new(move settings) } }
 
-priv const PANEL: ui.Id = ui.key("panel")
+const PANEL: ui.Id = ui.key("panel")
+/// The text field of a search.
+fn query_id() -> ui.Id { PANEL.child("query") }
 
 pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.Mac, Desk } {
+    let searched = m.shown.query.is_some()
+    m.take(msg)
+    // Keys go to the part of the window that has the focus. A click takes it away from the search field.
+    if msg is .Keyboard { .. } || msg is .Down { .. } || m.shown.query.is_some() != searched { cmds.focus(if m.shown.query.is_some() { query_id() } else { PANEL }) }
+}
+
+priv fn Model.take(mut m: Model, msg: Msg) needs { bridge.Mac, Desk } {
     match msg {
         .Opened { window } => {
             m.window = window
@@ -111,8 +126,6 @@ pub fn Model.on(mut m: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { bridge.M
             if whole != 0.0 { m.step(.Scroll { by: whole.to_i64() }) }
         }
         .Keyboard { on } => {
-            // Keys go to the part of the window that has the focus.
-            cmds.focus(PANEL)
             if !m.engine.panel.open { return }
             if on {
                 m.had_keyboard = true
@@ -160,6 +173,7 @@ priv fn Model.follow(mut m: Model) {
         m.shown.list = m.engine.panel.list.clone()
         m.shown.selected = m.engine.panel.selected
         m.shown.display = m.engine.panel.display
+        m.shown.query = if m.engine.panel.searching { .Some(m.engine.panel.query.clone()) } else { .None }
     } else {
         let revision: Option<(u64, u64)> = .Some((m.engine.world.revision, m.engine.hotkeys_revision))
         if !m.was_open && m.revision == revision { return }
@@ -167,29 +181,40 @@ priv fn Model.follow(mut m: Model) {
         m.shown.display = m.engine.display()
         m.shown.list = if m.engine.settings.switchers.is_empty() { core.List {} } else { m.engine.world.list(m.engine.settings.switchers[0].list, m.shown.display) }
         m.shown.selected = m.shown.list.start()
+        m.shown.query = .None
     }
     m.was_open = open
-    let height = m.shown.count
+    let room = m.shown.room
+    let most = m.most_rows()
     m.shown.rows = rows(m.shown.list)
-    m.shown.count = std.num.min(m.shown.rows.len(), m.most_rows())
+    m.shown.room = std.num.clamp(if m.shown.query.is_some() { m.engine.findable() } else { m.shown.rows.len() }, 1, most)
+    m.shown.count = std.num.min(m.shown.rows.len(), m.shown.room)
     // The panel stays in the middle, so its rows move under a pointer at rest.
-    if m.shown.count != height { m.pointer = .None }
+    if m.shown.room != room { m.pointer = .None }
     m.shown.top = scrolled(m.shown.rows, m.shown.count, m.shown.top, m.shown.selected)
+    m.shown.marks.clear()
+    if m.shown.query is .Some(q) && !q.is_empty() {
+        for k in 0..m.shown.count { m.shown.marks.push(m.engine.marks(m.shown.top + k)) }
+    }
 }
 
 /// How many rows the panel can have. It is the same on every display that shows it, so that all show the same.
 priv fn Model.most_rows(m: Model) -> u64 {
     let look = m.engine.settings.look
-    let most = rows_that_fit(look, display(m.engine.world, m.shown.display))
+    let head = m.head()
+    let most = rows_that_fit(look, display(m.engine.world, m.shown.display), head)
     if m.engine.settings.show_on == .All {
-        for d in m.engine.world.displays { most = std.num.min(most, rows_that_fit(look, .Some(d))) }
+        for d in m.engine.world.displays { most = std.num.min(most, rows_that_fit(look, .Some(d), head)) }
     }
     most
 }
 
+/// How high the search field is, with the line below it.
+fn Model.head(m: Model) -> f32 { if m.shown.query.is_some() { row_height(m.engine.settings.look) + PANEL_PAD } else { 0.0 } }
+
 /// The item at `y` points below the panel's top.
 fn Model.item_at(m: Model, y: f32) -> Option<core.Target> {
-    let k = row_at(y - PANEL_PAD, row_height(m.engine.settings.look), m.shown.count)?
+    let k = row_at(y - PANEL_PAD - m.head(), row_height(m.engine.settings.look), m.shown.count)?
     match m.shown.rows[m.shown.top + k] {
         .Item { index } => .Some(m.shown.list.items[index].target)
         .Heading { .. } => .None
@@ -218,7 +243,7 @@ pub fn Model.shell(m: Model, mut sh: ui.app.Shell<Win, Msg>) needs { bridge.Mac 
 priv fn Model.panel_spec(m: Model, on: Option<bridge.DisplayId>, focus: ui.PanelFocus, visible: bool) -> ui.app.WindowSpec {
     let look = m.engine.settings.look
     let place = display(m.engine.world, on)
-    let f = panel_frame(look, place, std.num.max(m.shown.count, 1))
+    let f = panel_frame(look, place, m.shown.room, m.head())
     let origin: Option<ui.app.Point> = if place.is_some() { .Some(mac_origin(m.engine.world, f)) } else { .None }
     ui.app.WindowSpec {
         kind: .FloatingPanel { size: ui.app.Size.new(f.w, f.h), origin, focus, visible }

@@ -10,6 +10,7 @@ fn Stage.press(mut s: Stage, chord: str) needs { bridge.Mac, bridge.Mac.FakeCont
     let name = parts[parts.len() - 1].clone()
     let key: i32 = match name {
         "tab" => ui.engine.HOST_KEY_TAB, "enter" => ui.engine.HOST_KEY_ENTER, "escape" => ui.engine.HOST_KEY_ESCAPE
+        "backspace" => ui.engine.HOST_KEY_BACKSPACE, "left" => ui.engine.HOST_KEY_LEFT, "right" => ui.engine.HOST_KEY_RIGHT
         "up" => ui.engine.HOST_KEY_UP, "down" => ui.engine.HOST_KEY_DOWN
         _ => name.byte(0).to_i32()
     }
@@ -57,6 +58,8 @@ struct Seen {
     y: f32
     w: f32
     h: f32
+    /// Its parts that are marked as found in a search.
+    found: Vec<str> = []
 }
 
 /// All text and icons of the last frame.
@@ -71,9 +74,25 @@ fn Window.seen(w: Window) -> Vec<Seen> {
     for r in w.host.core.fb.runs {
         let at = std.simd.f32x4.to_array(r.rect)
         let from = r.byte_off.to_u64()
-        out.push(Seen { text: std.text.from_utf8_lossy(bytes[from..from + r.byte_len.to_u64()]), icon: false, x: at[0], y: at[1], w: at[2], h: at[3] })
+        let text = std.text.from_utf8_lossy(bytes[from..from + r.byte_len.to_u64()])
+        let found: Vec<str> = if w.marked(at[1] + at[3] / 2.0, at[0], at[2], ["5c4a12", "ffe08a", "163a7a"]) { [text.clone()] } else { [] }
+        // Text in several parts, one right after the other, is one text.
+        if out.len() > 0 && !out[out.len() - 1].icon && out[out.len() - 1].y == at[1] && (out[out.len() - 1].x + out[out.len() - 1].w - at[0]).abs() < 0.6 {
+            let k = out.len() - 1
+            out[k].text = "${out[k].text}$text"
+            out[k].w += at[2]
+            for f in found { out[k].found.push(f.clone()) }
+        } else {
+            out.push(Seen { text, icon: false, x: at[0], y: at[1], w: at[2], h: at[3], found })
+        }
     }
     out
+}
+
+/// The parts of a text that are marked as found.
+fn Window.found(w: Window, text: str) -> Vec<str> {
+    for t in w.seen() { if !t.icon && t.text == text { return t.found.clone() } }
+    []
 }
 
 /// What a window says, line by line, from left to right. The selected one starts with `> `,
@@ -89,7 +108,7 @@ fn Window.reads(w: Window) -> Vec<str> {
         if (middle - last).abs() < 3.0 {
             out[out.len() - 1] = "${out[out.len() - 1]} | ${t.text}"
         } else {
-            let mark: str = if w.marked(middle, "2a5db8") { "> " } else if w.marked(middle, "2f3136") || w.marked(middle, "e2e3e7") { "* " } else { "" }
+            let mark: str = if w.barred(middle, ["2a5db8"]) { "> " } else if w.barred(middle, ["2f3136", "e2e3e7"]) { "* " } else { "" }
             out.push("$mark${t.text}")
         }
         last = middle
@@ -97,12 +116,27 @@ fn Window.reads(w: Window) -> Vec<str> {
     out
 }
 
-/// Whether a bar of this color goes from side to side at this height.
-priv fn Window.marked(w: Window, y: f32, color: str) -> bool {
+/// Whether a bar of one of these colors goes from side to side at this height.
+priv fn Window.barred(w: Window, y: f32, colors: Vec<str>) -> bool {
     for q in w.host.core.fb.quads {
         let at = std.simd.f32x4.to_array(q.rect)
-        if at[0] > 0.0 && at[2] > w.size().w / 2.0 && y > at[1] && y < at[1] + at[3] && paint_linear("fill", q.fill).contains(color) { return true }
+        if at[0] > 0.0 && at[2] > w.size().w / 2.0 && y > at[1] && y < at[1] + at[3] && painted(q, colors) { return true }
     }
+    false
+}
+
+/// Whether one of these colors is behind a text of this width at this place.
+priv fn Window.marked(w: Window, y: f32, x: f32, width: f32, colors: Vec<str>) -> bool {
+    for q in w.host.core.fb.quads {
+        let at = std.simd.f32x4.to_array(q.rect)
+        if (at[0] - x).abs() < 0.6 && (at[2] - width).abs() < 0.6 && y > at[1] && y < at[1] + at[3] && painted(q, colors) { return true }
+    }
+    false
+}
+
+priv fn painted(q: ui.engine.QuadInst, colors: Vec<str>) -> bool {
+    let fill = paint_linear("fill", q.fill)
+    for c in colors { if fill.contains(c) { return true } }
     false
 }
 

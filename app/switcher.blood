@@ -1,4 +1,4 @@
-/// The switcher's panel: a plain list of icons and titles.
+/// The switcher's panel: a plain list of icons and titles, and in a search a text field above it.
 namespace app
 
 fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
@@ -6,12 +6,16 @@ fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
     let c = colors(look.theme)
     let st = RowStyles.new(mut v, look)
     let panel = v.style(ui.Style { bg: .Some(c.panel), border: .Some(c.border), border_w: 1.0, radius: PANEL_RADIUS, pad: ui.Insets.all(PANEL_PAD) })
-    let bar = scroll_bar(m.shown.rows.len(), m.shown.top, m.shown.count, v.vp())
+    let bar = scroll_bar(m.shown.rows.len(), m.shown.top, m.shown.count, m.head(), v.vp())
     v.col("panel", ui.Box { h: .Fill, style: panel }) { mut v =>
         if bar is .Some(r) { let _ = v.paint_rect(ui.PaintRect { at: r, fill: c.quiet, radius: r.w / 2.0 }) }
+        if m.shown.query is .Some(q) { m.draw_query(win, q, st, mut v) }
+        if m.shown.query is .Some(_) && m.shown.rows.is_empty() {
+            v.row("empty", ui.Box { h: .Fixed { pt: row_height(look) }, align: .Center, style: st.row }) { mut v => one_line(mut v, "text", "Nothing fits", .Fill, look.font_size, st.quiet) }
+        }
         draw_rows(Listing {
             world: m.engine.world, list: m.shown.list, rows: m.shown.rows, top: m.shown.top, shown: m.shown.count
-            selected: .Some(m.shown.selected), badges: m.engine.settings.badges
+            selected: .Some(m.shown.selected), badges: m.engine.settings.badges, marks: m.shown.marks
         }, st, mut v)
     }
     v.on_input { move e =>
@@ -26,16 +30,41 @@ fn Model.draw_panel(m: Model, win: Win, mut v: ui.View<Msg>) {
     }
 }
 
+/// The search field, and the line below it. It reads what is typed only where the keyboard is.
+priv fn Model.draw_query(m: Model, win: Win, query: str, st: RowStyles, mut v: ui.View<Msg>) {
+    let look = st.look
+    // An empty field shows its label.
+    let style = if query.is_empty() { st.hint } else { st.query }
+    let h = line_height(look.font_size) + 2.0
+    v.rect("above", ui.Box { h: .Fixed { pt: (row_height(look) - h) / 2.0 } })
+    if win == .Panel {
+        v.field("query", "Search", query, ui.FieldSpec { h: .Fixed { pt: h }, style }) { move text => .Step { input: .Typed { text: move text } } }
+        v.on_input { move e =>
+            // All other keys are for the list.
+            match e.kind { .Key { .. } => match press(e.kind, e.mods) {
+                .Some(input) => if input is .Press { key, mods, .. } && m.engine.field_takes(key, mods) { .Pass } else { .Send(.Step { input }) }
+                .None => .Take
+            }, _ => .Pass }
+        }
+    } else {
+        v.text_box("query", if query.is_empty() { "Search" } else { query }, .Fill, .Fixed { pt: h }, style)
+    }
+    v.rect("under", ui.Box { h: .Fixed { pt: (row_height(look) - h) / 2.0 } })
+    v.col("below", ui.Box { h: .Fixed { pt: PANEL_PAD }, pad: ui.Insets.xy(0.0, (PANEL_PAD - 1.0) / 2.0) }) { mut v =>
+        v.col("line", ui.Box { h: .Fixed { pt: 1.0 }, style: st.line }) { mut _ => }
+    }
+}
+
 /// What the UI package reports for one notch of a mouse wheel.
 const WHEEL_NOTCH: f32 = 40.0
 
 priv const BAR_WIDTH: f32 = 2.0
 
 /// Where in the list the rows in sight are, drawn along the right edge. `.None` when all of them are.
-fn scroll_bar(all: u64, top: u64, shown: u64, size: ui.Size) -> Option<ui.Rect> {
+fn scroll_bar(all: u64, top: u64, shown: u64, head: f32, size: ui.Size) -> Option<ui.Rect> {
     if shown >= all { return .None }
-    let room = size.h - 2.0 * PANEL_RADIUS
+    let room = size.h - head - 2.0 * PANEL_RADIUS
     let h = std.num.max(room * shown.to_f32() / all.to_f32(), 8.0)
-    let y = PANEL_RADIUS + (room - h) * top.to_f32() / (all - shown).to_f32()
+    let y = head + PANEL_RADIUS + (room - h) * top.to_f32() / (all - shown).to_f32()
     .Some(ui.Rect.new(size.w - BAR_WIDTH - 2.0, y, BAR_WIDTH, h))
 }
