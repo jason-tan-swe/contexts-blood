@@ -22,3 +22,10 @@ Turned down:
 - `GestureOptions.switcher` stays. There can be any number of switchers, so the gesture has to say which it opens.
 
 Left for C-07, the settings file: refusing a step of 0 and a finger count that makes no sense.
+
+## Round 2
+
+The same four, on commit `22a7365`: all approved, no major finding. Fixed before merging: scrolling wasn't held
+back when the gesture went on after a shortcut's list had come and gone, and was free too early when a shortcut
+had nothing to list. One finger that slides while the other rests now gives scrolling back after two steps. More
+tests hold the limits. Recorded paths and tuning are part of A-01 and A-05, on a real trackpad.

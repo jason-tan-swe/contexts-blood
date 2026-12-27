@@ -148,14 +148,14 @@ priv fn Gesture.follow(mut g: Gesture, options: GestureOptions) -> Option<Gestur
     let position = down / count / options.step
     let sideways = (if aside < 0.0 { 0.0 - aside } else { aside }) / count / options.step
     if g.phase == .Ready {
-        // Whichever comes first decides: a step down, or a step to the side or up. A finger that rests while the
-        // others move is no slide.
+        // Whichever comes first decides: a step down, or a step to the side or up. When a finger rests while
+        // the others move on, it is no slide.
         if position >= 1.0 && position > sideways && least > ALL_MOVE * options.step {
             g.phase = .Following
             g.steps = 1
             return .Some(.Start)
         }
-        if sideways >= 1.0 || position <= -0.5 {
+        if sideways >= 1.0 || position <= -0.5 || position >= 2.0 {
             g.phase = .Over
             return .Some(.Cancel)
         }

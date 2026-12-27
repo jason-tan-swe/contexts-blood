@@ -102,10 +102,12 @@ test "sliding aside or up from the corner isn't it, and gives scrolling back" {
     up.put(0.05, 0.85)
     up.slide((0.05, 0.85), (0.05, 0.9))
     assert up.said == [GestureEvent.Ready, .Cancel]
-    // One jump down and further aside is a slide aside.
+    // One jump down and further aside is a slide aside. The first finger alone is still less than a step.
     let jump = Trackpad {}
     jump.put(0.05, 0.95)
-    for f in 1..=2u32 { jump.touch(f, .Moved, 0.4, 0.75) }
+    for f in 1..=2u32 { jump.touch(f, .Moved, 0.05 + 0.1 * (f - 1).to_f32(), 0.92) }
+    jump.touch(1, .Moved, 0.13, 0.88)
+    jump.touch(2, .Moved, 0.23, 0.88)
     assert jump.said == [GestureEvent.Ready, .Cancel]
     // Later on, moving aside no longer matters.
     let p = Trackpad {}
@@ -268,8 +270,16 @@ test "one finger that slides while the other rests is no slide" {
     let p = Trackpad {}
     p.put(0.05, 0.95)
     for i in 1..=30u32 { p.touch(1, .Moved, 0.05, 0.95 - 0.01 * i.to_f32()) }
-    p.lift()
+    // It is known before they lift, so that scrolling is free again.
     assert p.said == [GestureEvent.Ready, .Cancel]
+    // One that only lags behind is part of the slide.
+    let q = Trackpad {}
+    q.put(0.05, 0.95)
+    for i in 1..=10u32 {
+        q.touch(1, .Moved, 0.05, 0.95 - 0.01 * i.to_f32())
+        q.touch(2, .Moved, 0.15, 0.95 - 0.005 * i.to_f32())
+    }
+    assert q.said == [GestureEvent.Ready, .Start]
 }
 
 /// Both fingers are somewhere else in one event.

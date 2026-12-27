@@ -94,6 +94,8 @@ test "Escape cancels the gesture, and the fingers mean nothing more until they l
         assert !d.engine.panel.open
         d.slide(at(2.0), at(5.0))
         d.slide(at(5.0), at(0.0))
+        d.touch(3, .Began, 0.5, 0.5)
+        d.touch(3, .Ended, 0.5, 0.5)
         // Still no scrolling below.
         assert !d.engine.panel.open && scrolling() == [true]
         d.touch(1, .Ended, 0.05, 0.9)
@@ -213,6 +215,27 @@ test "in a list that a shortcut opened, two fingers from the corner scroll and l
         d.touch(3, .Ended, 0.5, 0.5)
         d.touch(1, .Ended, 0.05, 0.7)
         assert d.engine.panel.open
+    }
+}
+
+test "scrolling is held back for as long as the fingers move the selection" {
+    provide { bridge.Mac.Fake() } {
+        let s = Settings.default()
+        let .Some(rule) = Rule.new(.Some("*"), .None) else { assert false; return }
+        s.switchers.push(Switcher { name: "none", shortcuts: [chord("command+e")], list: ListOptions { ignore: [move rule] } })
+        let d = Desk.open(move s)
+        // A shortcut's list came and went while they waited in the corner.
+        d.put(TOP.0, TOP.1)
+        d.holds(CMD)
+        d.hotkey("command+tab")
+        d.press("command+escape")
+        d.slide(TOP, at(1.0))
+        assert d.engine.panel.open && scrolling() == [true, false, true]
+        // A shortcut with nothing to list doesn't take the list over.
+        d.hotkey("command+e")
+        assert scrolling().len() == 3
+        d.slide(at(1.0), at(2.0))
+        assert d.selected() == window(DRAFT)
     }
 }
 

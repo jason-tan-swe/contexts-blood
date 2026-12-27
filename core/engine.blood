@@ -369,7 +369,7 @@ priv fn Engine.touch(mut e: Engine, t: bridge.Touch, now: u64) needs { bridge.Ma
             .Start => {
                 if !e.panel.open { e.open(e.settings.gesture.switcher, false, .None, now) }
                 // There is nothing to list, or the keyboard was faster.
-                if !e.panel.by_touch { e.hold_scroll(false) }
+                e.hold_scroll(e.panel.by_touch)
             }
             .Move { by } => if e.panel.by_touch { e.scroll(by) }
             .Switch => if e.panel.by_touch { e.choose() }
@@ -440,14 +440,14 @@ priv fn Engine.open(mut e: Engine, switcher: u64, back: bool, by: Option<Binding
     if switcher >= e.settings.switchers.len() { return }
     if e.world.outdated { e.scan() }
     e.watch_touches()
-    // From here on the keyboard has it, so fingers scroll again.
-    if by.is_some() { e.hold_scroll(false) }
     let display = e.display()
     let options = e.settings.switchers[switcher].list
     let app = e.world.current_app()
     let list = e.world.list_for(options, display, app)
     // An open list of another switcher stays.
     if list.items.is_empty() { return }
+    // From here on the keyboard has it, so fingers scroll again.
+    if by.is_some() { e.hold_scroll(false) }
     let count = list.items.len()
     let selected = if back { (list.current.unwrap_or(0) + count - 1) % count } else { list.start() }
     let nothing = Mods {}
