@@ -393,16 +393,15 @@ void system_login_item(BOOL on, Finish finish) {
 
 // MARK: The input source
 
-// The one to go back to. The input source calls only work on the main thread, and so does this.
+// The one to go back to. macOS takes a moment to switch, and then an older switch can win over a newer one, so
+// going back is looked at again. The input source calls only work on the main thread, and so does this.
 static id input_source_before;
 
 void system_input_source_back(void) {
-    // It can lose to a switch that macOS is still busy with.
-    for (int tries = 0; tries < 5 && NSThread.isMainThread && input_source_before; tries++) {
-        TISSelectInputSource((__bridge TISInputSourceRef)input_source_before);
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+    for (int looks = 0; looks < 8 && NSThread.isMainThread && input_source_before; looks++) {
         id now = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
-        if ([now isEqual:input_source_before]) break;
+        if (looks == 0 || ![now isEqual:input_source_before]) TISSelectInputSource((__bridge TISInputSourceRef)input_source_before);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.03, false);
     }
     input_source_before = nil;
 }
@@ -421,6 +420,13 @@ void system_input_source(NSString *identifier, Finish finish) {
             if (!wanted) return finish(OutcomeCode_Ok);
         }
         finish(TISSelectInputSource((__bridge TISInputSourceRef)wanted) == noErr ? OutcomeCode_Ok : OutcomeCode_Refused);
+        if (input_source_before) return;
+        on_hub_after(0.2, ^{
+            on_main(^{
+                id now = CFBridgingRelease(TISCopyCurrentKeyboardInputSource());
+                if (!input_source_before && ![now isEqual:wanted]) TISSelectInputSource((__bridge TISInputSourceRef)wanted);
+            });
+        });
     });
 }
 
