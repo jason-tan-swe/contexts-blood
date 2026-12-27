@@ -35,7 +35,19 @@
      float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
      if (s->window) {
          float bs = (float)s->window.backingScaleFactor;
-@@ -4307,8 +4308,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
+@@ -2937,8 +2938,9 @@ static uint64_t poll_headless_shell(
+             if (consumed > 0u && ev.kind == 2u) {
+                 float rw = (float)ev.a / 16.0f;
+                 float rh = (float)ev.b / 16.0f;
+-                if (rw < 10.0f) rw = 10.0f;
+-                if (rh < 10.0f) rh = 10.0f;
++                float least = cur->is_panel ? 1.0f : 10.0f;
++                if (rw < least) rw = least;
++                if (rh < least) rh = least;
+                 if (cur->min_w_pt > rw) rw = cur->min_w_pt;
+                 if (cur->min_h_pt > rh) rh = cur->min_h_pt;
+                 if (rw > 16384.0f) rw = 16384.0f;
+@@ -4307,8 +4309,8 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
          NSRect old_f = s->window.frame;
          CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
          CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
@@ -46,7 +58,7 @@
          CGFloat top_y = old_f.origin.y + old_f.size.height;
          CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
          if (s->is_panel && !s->has_origin) {
-@@ -4362,7 +4363,8 @@ float blood_ui_ui_scale(uint64_t host) {
+@@ -4362,7 +4364,8 @@ float blood_ui_ui_scale(uint64_t host) {
  
  void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
      BORROW_SHELL(s, host);
@@ -56,7 +68,7 @@
      uint32_t min_w_u = s->min_w_pt > 0.0f ? (uint32_t)ceilf(s->min_w_pt) : 0u;
      uint32_t min_h_u = s->min_h_pt > 0.0f ? (uint32_t)ceilf(s->min_h_pt) : 0u;
      if (w_pt < min_w_u) w_pt = min_w_u;
-@@ -4386,8 +4388,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
+@@ -4386,8 +4389,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
          NSRect old_f = s->window.frame;
          CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
          CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);

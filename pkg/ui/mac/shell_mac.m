@@ -2941,8 +2941,9 @@ static uint64_t poll_headless_shell(
             if (consumed > 0u && ev.kind == 2u) {
                 float rw = (float)ev.a / 16.0f;
                 float rh = (float)ev.b / 16.0f;
-                if (rw < 10.0f) rw = 10.0f;
-                if (rh < 10.0f) rh = 10.0f;
+                float least = cur->is_panel ? 1.0f : 10.0f;
+                if (rw < least) rw = least;
+                if (rh < least) rh = least;
                 if (cur->min_w_pt > rw) rw = cur->min_w_pt;
                 if (cur->min_h_pt > rh) rh = cur->min_h_pt;
                 if (rw > 16384.0f) rw = 16384.0f;
