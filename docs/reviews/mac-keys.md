@@ -74,3 +74,9 @@ After everything was merged, the tests of the Mac layer crashed on macOS 15 and 
 `input_stop` told the input thread to end and then looked up in that thread's dictionary what to wait for, but the
 dictionary goes with the thread. When the thread was quick, nothing was left there and the wait crashed. It is looked up
 first now. The user would have seen the app crash while quitting, after macOS had its shortcuts back.
+
+Four checkers with the usual models looked at commit `efd0a9e`, and none had a finding that needed a change. The tests of
+the Mac layer then passed on macOS 15, 26 and 27.
+
+Two checks of `mac/trial` failed once each on a busy hosted macOS 26 and passed when run again: "windows that stay open are
+never said to be closed" and "a raise that never works says so". Whether that is the check or the layer isn't known yet.
